@@ -604,7 +604,7 @@ function ShotCoachMainApp() {
               </View>
               <Text style={styles.permTitle}>ShotCoach AI cần quyền Camera</Text>
               <Text style={styles.permDesc}>
-                Mở camera để sử dụng AI căn góc trực quan, chạm lấy nét/đo sáng, lưu nháp nhanh và
+                Mở camera để sử dụng AI căn góc trực quan, chạm lấy nét/đo sáng và
                 chấm điểm chọn ảnh đẹp trong Thư viện.
               </Text>
               <Pressable style={styles.permPrimaryBtn} onPress={requestPermission}>
@@ -715,7 +715,7 @@ function ShotCoachMainApp() {
                 <View pointerEvents="none" style={styles.draftToastWrap}>
                   <View style={styles.draftToast}>
                     <Ionicons name="checkmark-circle" size={14} color="#34D399" />
-                    <Text style={styles.draftToastText}>Đã lưu vào ảnh nháp</Text>
+                    <Text style={styles.draftToastText}>Đã lưu vào Thư viện</Text>
                   </View>
                 </View>
               )}
@@ -914,9 +914,7 @@ function ShotCoachMainApp() {
                   </ScrollView>
 
                   <View style={styles.lensRow}>
-                    <Pressable style={styles.utilCircle} onPress={() => setActiveTab('album')}>
-                      <Ionicons name="images-outline" size={18} color="#FFFFFF" />
-                    </Pressable>
+                    <View style={styles.utilSpacer} />
 
                     <View style={styles.lensCluster}>
                       {(['0.5x', '1x', '2x'] as RecommendedLens[]).map((item) => {
@@ -1428,6 +1426,10 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255,255,255,0.12)',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  utilSpacer: {
+    width: 38,
+    height: 38,
   },
   lensCluster: {
     flexDirection: 'row',

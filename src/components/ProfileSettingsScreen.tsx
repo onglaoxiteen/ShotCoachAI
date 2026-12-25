@@ -107,12 +107,12 @@ export const ProfileSettingsScreen: React.FC<ProfileSettingsScreenProps> = ({
           <View style={styles.statsRow}>
             <View style={styles.statBox}>
               <Text style={styles.statNum}>{draftCount}</Text>
-              <Text style={styles.statLbl}>Ảnh nháp</Text>
+              <Text style={styles.statLbl}>Trong Thư viện</Text>
             </View>
             <View style={styles.statDivider} />
             <View style={styles.statBox}>
               <Text style={styles.statNum}>{savedCount}</Text>
-              <Text style={styles.statLbl}>Đã lưu</Text>
+              <Text style={styles.statLbl}>Đã lưu máy</Text>
             </View>
           </View>
         </View>
@@ -219,16 +219,16 @@ export const ProfileSettingsScreen: React.FC<ProfileSettingsScreenProps> = ({
           </Pressable>
         </View>
 
-        {/* Section: Thư viện nháp */}
-        <Text style={styles.sectionLabel}>Thư viện nháp</Text>
+        {/* Section: Thư viện */}
+        <Text style={styles.sectionLabel}>Thư viện</Text>
         <View style={styles.groupCard}>
           <Pressable
             style={[styles.row, savedCount === 0 && { opacity: 0.45 }]}
             disabled={savedCount === 0}
             onPress={() => {
               Alert.alert(
-                'Dọn ảnh nháp đã lưu?',
-                `Sẽ xóa ${savedCount} ảnh nháp đã lưu vào thư viện Ảnh iPhone để giải phóng bộ nhớ.`,
+                'Dọn ảnh đã lưu?',
+                `Sẽ xóa ${savedCount} ảnh đã lưu vào Ảnh iPhone khỏi Thư viện app để giải phóng bộ nhớ.`,
                 [
                   { text: 'Hủy', style: 'cancel' },
                   { text: 'Dọn dẹp', style: 'destructive', onPress: onClearSavedDrafts },
@@ -238,9 +238,9 @@ export const ProfileSettingsScreen: React.FC<ProfileSettingsScreenProps> = ({
           >
             <View style={{ flex: 1 }}>
               <Text style={[styles.rowTitle, { color: '#FB7185' }]}>
-                Dọn ảnh nháp đã lưu vào máy ({savedCount})
+                Dọn ảnh đã lưu vào máy ({savedCount})
               </Text>
-              <Text style={styles.rowSub}>Chỉ xóa bản nháp trong app, ảnh gốc trong iPhone còn nguyên</Text>
+              <Text style={styles.rowSub}>Chỉ xóa bản trong Thư viện app, ảnh gốc trong iPhone còn nguyên</Text>
             </View>
             <Ionicons name="trash-outline" size={18} color="#FB7185" />
           </Pressable>
@@ -258,7 +258,7 @@ export const ProfileSettingsScreen: React.FC<ProfileSettingsScreenProps> = ({
             <Text style={styles.guideTitle}>Quy trình chụp nhanh</Text>
             <Text style={styles.guideLine}>1. Chạm chủ thể để lấy nét & kéo mặt trời chỉnh EV.</Text>
             <Text style={styles.guideLine}>2. Bấm AI Compose để quét góc → xoay dấu + vào vòng tròn.</Text>
-            <Text style={styles.guideLine}>3. Bấm chụp liên tục — ảnh tự lưu vào Thư viện nháp.</Text>
+            <Text style={styles.guideLine}>3. Bấm chụp liên tục — ảnh tự lưu vào Thư viện.</Text>
             <Text style={styles.guideLine}>4. Mở tab ảnh nhỏ ở đáy để chấm điểm AI & lựa ảnh lưu máy.</Text>
           </View>
         </View>
