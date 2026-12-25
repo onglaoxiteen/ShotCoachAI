@@ -139,11 +139,6 @@ export default {
       return jsonResponse({ error: 'Image payload too large' }, 413, corsOrigin);
     }
 
-    const model = env.AI_MODEL || 'gemini-3.5-flash-lite';
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-      model,
-    )}:generateContent`;
-
     const boxSchema = {
       type: 'OBJECT',
       required: ['ymin', 'xmin', 'ymax', 'xmax'],
@@ -231,48 +226,86 @@ export default {
       },
     };
 
-    const upstream = await fetch(endpoint, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': env.GEMINI_API_KEY.trim(),
-      },
-      body: JSON.stringify({
-        contents: [
-          {
-            role: 'user',
-            parts: [
-              { text: buildSystemPrompt(body) },
-              {
-                inlineData: {
-                  mimeType: body.mime_type || 'image/jpeg',
-                  data: body.image_base64,
-                },
+    const primaryModel = env.AI_MODEL || 'gemini-3.5-flash-lite';
+    const candidateModels = Array.from(
+      new Set([
+        primaryModel,
+        'gemini-3.1-flash-lite',
+        'gemini-2.5-flash-lite',
+        'gemini-3.6-flash',
+      ]),
+    );
+
+    const requestBody = JSON.stringify({
+      contents: [
+        {
+          role: 'user',
+          parts: [
+            { text: buildSystemPrompt(body) },
+            {
+              inlineData: {
+                mimeType: body.mime_type || 'image/jpeg',
+                data: body.image_base64,
               },
-            ],
-          },
-        ],
-        generationConfig: {
-          responseMimeType: 'application/json',
-          responseSchema,
+            },
+          ],
         },
-      }),
+      ],
+      generationConfig: {
+        responseMimeType: 'application/json',
+        responseSchema,
+      },
     });
 
-    if (!upstream.ok) {
-      const errText = await upstream.text().catch(() => '');
+    let lastStatus = 502;
+    let lastDetail = '';
+    let chosenModel = primaryModel;
+    let payload: {
+      candidates?: Array<{
+        content?: { parts?: Array<{ text?: string; thought?: boolean }> };
+      }>;
+    } | null = null;
+
+    for (const candidate of candidateModels) {
+      const candidateUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+        candidate,
+      )}:generateContent`;
+
+      const upstream = await fetch(candidateUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': env.GEMINI_API_KEY.trim(),
+        },
+        body: requestBody,
+      });
+
+      if (upstream.ok) {
+        chosenModel = candidate;
+        payload = (await upstream.json()) as {
+          candidates?: Array<{
+            content?: { parts?: Array<{ text?: string; thought?: boolean }> };
+          }>;
+        };
+        break;
+      }
+
+      lastStatus = upstream.status;
+      lastDetail = (await upstream.text().catch(() => '')).slice(0, 300);
+
+      // Fail over automatically on transient overload / quota / missing model alias
+      if (upstream.status !== 503 && upstream.status !== 429 && upstream.status !== 404) {
+        break;
+      }
+    }
+
+    if (!payload) {
       return jsonResponse(
-        { error: 'Upstream AI error', status: upstream.status, detail: errText.slice(0, 300) },
+        { error: 'Upstream AI error', status: lastStatus, detail: lastDetail },
         502,
         corsOrigin,
       );
     }
-
-    const payload = (await upstream.json()) as {
-      candidates?: Array<{
-        content?: { parts?: Array<{ text?: string; thought?: boolean }> };
-      }>;
-    };
 
     const parts = payload.candidates?.[0]?.content?.parts ?? [];
     const rawText = parts.find((p) => typeof p.text === 'string' && !p.thought)?.text;
@@ -281,8 +314,8 @@ export default {
     }
 
     try {
-      const parsed = JSON.parse(rawText);
-      return jsonResponse(parsed, 200, corsOrigin);
+      const parsed = JSON.parse(rawText) as Record<string, unknown>;
+      return jsonResponse({ ...parsed, model_used: chosenModel }, 200, corsOrigin);
     } catch {
       return jsonResponse(
         { error: 'AI returned non-JSON text', preview: rawText.slice(0, 200) },
