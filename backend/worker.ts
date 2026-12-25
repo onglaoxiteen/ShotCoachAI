@@ -140,11 +140,64 @@ export default {
     const model = env.AI_MODEL || 'gemini-3.5-flash-lite';
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
       model,
-    )}:generateContent?key=${encodeURIComponent(env.GEMINI_API_KEY)}`;
+    )}:generateContent`;
+
+    const responseSchema = {
+      type: 'OBJECT',
+      required: [
+        'scene_detected',
+        'lighting_note',
+        'recommended_lens',
+        'recommended_angle',
+        'recommended_angle_label',
+        'composition_score',
+        'angle_tip',
+        'composition_tip',
+        'pose_tip',
+        'subject_voice_prompt',
+        'avoid_warning',
+        'recommended_grid',
+        'suggested_poses',
+      ],
+      properties: {
+        scene_detected: { type: 'STRING' },
+        lighting_note: { type: 'STRING' },
+        recommended_lens: { type: 'STRING', enum: ['0.5x', '1x', '2x'] },
+        recommended_angle: {
+          type: 'STRING',
+          enum: ['low_angle', 'eye_level', 'high_angle', 'top_down', 'over_shoulder'],
+        },
+        recommended_angle_label: { type: 'STRING' },
+        composition_score: { type: 'INTEGER', minimum: 0, maximum: 100 },
+        angle_tip: { type: 'STRING' },
+        composition_tip: { type: 'STRING' },
+        pose_tip: { type: 'STRING' },
+        subject_voice_prompt: { type: 'STRING' },
+        avoid_warning: { type: 'STRING' },
+        recommended_grid: { type: 'STRING', enum: ['thirds', 'golden', 'diagonal', 'off'] },
+        suggested_poses: {
+          type: 'ARRAY',
+          minItems: 1,
+          maxItems: 3,
+          items: {
+            type: 'OBJECT',
+            required: ['pose_id', 'label', 'reason'],
+            properties: {
+              pose_id: { type: 'STRING' },
+              label: { type: 'STRING' },
+              reason: { type: 'STRING' },
+            },
+          },
+        },
+      },
+    };
 
     const upstream = await fetch(endpoint, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': env.GEMINI_API_KEY,
+      },
       body: JSON.stringify({
         contents: [
           {
@@ -161,8 +214,8 @@ export default {
           },
         ],
         generationConfig: {
-          temperature: 0.45,
           responseMimeType: 'application/json',
+          responseSchema,
         },
       }),
     });
@@ -178,11 +231,12 @@ export default {
 
     const payload = (await upstream.json()) as {
       candidates?: Array<{
-        content?: { parts?: Array<{ text?: string }> };
+        content?: { parts?: Array<{ text?: string; thought?: boolean }> };
       }>;
     };
 
-    const rawText = payload.candidates?.[0]?.content?.parts?.[0]?.text;
+    const parts = payload.candidates?.[0]?.content?.parts ?? [];
+    const rawText = parts.find((p) => typeof p.text === 'string' && !p.thought)?.text;
     if (!rawText) {
       return jsonResponse({ error: 'Empty AI response' }, 502, corsOrigin);
     }
