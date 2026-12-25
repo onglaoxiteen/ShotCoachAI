@@ -1,6 +1,12 @@
 name = "shotcoach-ai-proxy"
 main = "worker.ts"
 compatibility_date = "2026-12-01"
+workers_dev = true
+preview_urls = false
+
+# Pin execution away from unsupported Gemini regions (e.g., HKG edge routing from Vietnam)
+[placement]
+region = "gcp:us-east4"
 
 [vars]
 AI_MODEL = "gemini-3.5-flash-lite"

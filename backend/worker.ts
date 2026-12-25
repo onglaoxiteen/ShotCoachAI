@@ -103,8 +103,14 @@ export default {
     }
 
     if (request.method === 'GET' && url.pathname === '/health') {
+      const cf = (request as Request & { cf?: { colo?: string } }).cf;
       return jsonResponse(
-        { ok: true, model: env.AI_MODEL || 'gemini-3.5-flash-lite', version: 'v2-visual-ar' },
+        {
+          ok: true,
+          model: env.AI_MODEL || 'gemini-3.5-flash-lite',
+          version: 'v2-visual-ar',
+          colo: cf?.colo || 'unknown',
+        },
         200,
         corsOrigin,
       );
