@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -9,6 +9,7 @@ import {
   PanResponder,
   Pressable,
   ScrollView,
+  StatusBar,
   StyleSheet,
   Text,
   View,
@@ -31,14 +32,125 @@ interface AlbumScreenProps {
   onDetailVisibilityChange: (open: boolean) => void;
 }
 
-const { width: SCREEN_W, height: SCREEN_H } = Dimensions.get('window');
+const { width: SCREEN_W } = Dimensions.get('window');
 const GRID_GAP = 3;
 const TILE_SIZE = Math.floor((SCREEN_W - GRID_GAP * 2) / 3);
+const PAGE_GAP = 14;
+const PAGE_STEP = SCREEN_W + PAGE_GAP;
 
-interface OriginOffset {
-  dx: number;
-  dy: number;
+interface ImageDims {
+  w: number;
+  h: number;
 }
+
+/**
+ * Computes the exact rendered rectangle of a resizeMode="contain" image inside a container.
+ * Guarantees AI crop/clutter boxes never spill into black letterbox margins.
+ */
+function getContainedRect(
+  containerW: number,
+  containerH: number,
+  imgW: number,
+  imgH: number,
+) {
+  if (containerW <= 0 || containerH <= 0 || imgW <= 0 || imgH <= 0) {
+    return { x: 0, y: 0, width: containerW, height: containerH };
+  }
+  const containerRatio = containerW / containerH;
+  const imgRatio = imgW / imgH;
+  if (imgRatio > containerRatio) {
+    const width = containerW;
+    const height = containerW / imgRatio;
+    return { x: 0, y: (containerH - height) / 2, width, height };
+  }
+  const height = containerH;
+  const width = containerH * imgRatio;
+  return { x: (containerW - width) / 2, y: 0, width, height };
+}
+
+interface PhotoSlideProps {
+  draft: DraftPhoto;
+  stageW: number;
+  stageH: number;
+  showOverlay: boolean;
+  imageDims: ImageDims | undefined;
+  onImageLoaded: (id: string, w: number, h: number) => void;
+}
+
+const PhotoSlide: React.FC<PhotoSlideProps> = React.memo(
+  ({ draft, stageW, stageH, showOverlay, imageDims, onImageLoaded }) => {
+    const result = draft.aiResult ?? null;
+    const rect = getContainedRect(
+      stageW,
+      stageH,
+      imageDims?.w ?? 3,
+      imageDims?.h ?? 4,
+    );
+
+    return (
+      <View style={[styles.slidePage, { width: SCREEN_W, height: stageH }]}>
+        <Image
+          source={{ uri: draft.uri }}
+          style={styles.detailImage}
+          resizeMode="contain"
+          fadeDuration={0}
+          onLoad={(e) => {
+            const { width, height } = e.nativeEvent.source;
+            if (width > 0 && height > 0) {
+              onImageLoaded(draft.id, width, height);
+            }
+          }}
+        />
+
+        {result && showOverlay && stageW > 0 && stageH > 0 && imageDims && (
+          <View
+            pointerEvents="none"
+            style={[
+              styles.exactOverlayFrame,
+              {
+                left: rect.x,
+                top: rect.y,
+                width: rect.width,
+                height: rect.height,
+              },
+            ]}
+          >
+            {result.clutter_boxes.map((box, idx) => (
+              <View
+                key={idx}
+                style={[
+                  styles.clutterBox,
+                  {
+                    left: (box.xmin / 1000) * rect.width,
+                    top: (box.ymin / 1000) * rect.height,
+                    width: ((box.xmax - box.xmin) / 1000) * rect.width,
+                    height: ((box.ymax - box.ymin) / 1000) * rect.height,
+                  },
+                ]}
+              >
+                <Text style={styles.clutterText} numberOfLines={1}>
+                  {box.label || 'Rìa rối'}
+                </Text>
+              </View>
+            ))}
+
+            <View
+              style={[
+                styles.cropBox,
+                {
+                  left: (result.best_crop.xmin / 1000) * rect.width,
+                  top: (result.best_crop.ymin / 1000) * rect.height,
+                  width: ((result.best_crop.xmax - result.best_crop.xmin) / 1000) * rect.width,
+                  height: ((result.best_crop.ymax - result.best_crop.ymin) / 1000) * rect.height,
+                },
+              ]}
+            />
+          </View>
+        )}
+      </View>
+    );
+  },
+);
 
 export const AlbumScreen: React.FC<AlbumScreenProps> = ({
   drafts,
@@ -58,39 +170,31 @@ export const AlbumScreen: React.FC<AlbumScreenProps> = ({
   const [checkedIds, setCheckedIds] = useState<string[]>([]);
   const [showOverlay, setShowOverlay] = useState(true);
   const [panelExpanded, setPanelExpanded] = useState(true);
-  const [previewSize, setPreviewSize] = useState({ width: 0, height: 0 });
+  const [stageSize, setStageSize] = useState({ width: SCREEN_W, height: 420 });
+  const [imageDimsMap, setImageDimsMap] = useState<Record<string, ImageDims>>({});
 
-  // Refs to measure tapped tile screen coordinates for smooth expand/collapse animation
-  const tileRefs = useRef<
-    Record<
-      string,
-      { measureInWindow?: (cb: (x: number, y: number, w: number, h: number) => void) => void } | null
-    >
-  >({});
-  const originRef = useRef<OriginOffset>({ dx: 0, dy: 0 });
   const isClosingRef = useRef(false);
+  const isAnimatingPageRef = useRef(false);
   const gestureAxisRef = useRef<'none' | 'vertical' | 'horizontal'>('none');
 
-  // Animation values (native driver for silky 60 FPS gestures)
+  // Native-driver animations (60 FPS silky gestures)
   const openProgress = useRef(new Animated.Value(0)).current;
   const dragX = useRef(new Animated.Value(0)).current;
   const dragY = useRef(new Animated.Value(0)).current;
-  const originX = useRef(new Animated.Value(0)).current;
-  const originY = useRef(new Animated.Value(0)).current;
 
   const selectedIndex = useMemo(
     () => (selectedId ? drafts.findIndex((d) => d.id === selectedId) : -1),
     [drafts, selectedId],
   );
   const activeDraft = selectedIndex >= 0 ? drafts[selectedIndex] : null;
+  const prevDraft = selectedIndex > 0 ? drafts[selectedIndex - 1] : null;
+  const nextDraft =
+    selectedIndex >= 0 && selectedIndex < drafts.length - 1
+      ? drafts[selectedIndex + 1]
+      : null;
 
-  // Keep latest navigation state in ref for PanResponder closures
-  const navRef = useRef({
-    drafts,
-    selectedIndex,
-    canPrev: false,
-    canNext: false,
-  });
+  // Keep latest state in ref for PanResponder closures
+  const navRef = useRef({ drafts, selectedIndex, canPrev: false, canNext: false });
   navRef.current = {
     drafts,
     selectedIndex,
@@ -98,118 +202,84 @@ export const AlbumScreen: React.FC<AlbumScreenProps> = ({
     canNext: selectedIndex >= 0 && selectedIndex < drafts.length - 1,
   };
 
-  const animateOpenFromTile = (id: string) => {
-    const tileView = tileRefs.current[id];
-    const runOpen = (dx: number, dy: number) => {
-      originRef.current = { dx, dy };
-      originX.setValue(dx);
-      originY.setValue(dy);
+  // Snap dragX back to 0 synchronously before paint right after selectedId changes to avoid any 1-frame jump
+  useLayoutEffect(() => {
+    if (selectedId && isAnimatingPageRef.current) {
       dragX.setValue(0);
-      dragY.setValue(0);
-      openProgress.setValue(0);
-      isClosingRef.current = false;
-
-      setSelectedId(id);
-      setPanelExpanded(true);
-      onDetailVisibilityChange(true);
-
-      Animated.spring(openProgress, {
-        toValue: 1,
-        friction: 9,
-        tension: 92,
-        useNativeDriver: true,
-      }).start();
-    };
-
-    if (tileView && typeof tileView.measureInWindow === 'function') {
-      tileView.measureInWindow((x, y, w, h) => {
-        const dx = x + w / 2 - SCREEN_W / 2;
-        const dy = y + h / 2 - SCREEN_H * 0.42;
-        runOpen(dx, dy);
-      });
-    } else {
-      runOpen(0, 60);
+      isAnimatingPageRef.current = false;
     }
+  }, [dragX, selectedId]);
+
+  const handleImageLoaded = useCallback((id: string, w: number, h: number) => {
+    setImageDimsMap((prev) => {
+      const existing = prev[id];
+      if (existing && existing.w === w && existing.h === h) return prev;
+      return { ...prev, [id]: { w, h } };
+    });
+  }, []);
+
+  const openDetail = (id: string) => {
+    isClosingRef.current = false;
+    isAnimatingPageRef.current = false;
+    dragX.setValue(0);
+    dragY.setValue(0);
+    openProgress.setValue(0);
+    setSelectedId(id);
+    setPanelExpanded(true);
+    onDetailVisibilityChange(true);
+
+    Animated.spring(openProgress, {
+      toValue: 1,
+      friction: 9,
+      tension: 95,
+      useNativeDriver: true,
+    }).start();
   };
 
-  const closeDetailAnimated = (targetId?: string) => {
+  const closeDetailAnimated = () => {
     if (isClosingRef.current) return;
     isClosingRef.current = true;
-    const idToMeasure = targetId ?? navRef.current.drafts[navRef.current.selectedIndex]?.id;
-    const finish = () => {
+    Animated.timing(openProgress, {
+      toValue: 0,
+      duration: 210,
+      useNativeDriver: true,
+    }).start(() => {
       setSelectedId(null);
       onDetailVisibilityChange(false);
       isClosingRef.current = false;
       dragX.setValue(0);
       dragY.setValue(0);
-    };
-
-    const runClose = (dx: number, dy: number) => {
-      originX.setValue(dx);
-      originY.setValue(dy);
-      Animated.parallel([
-        Animated.timing(openProgress, {
-          toValue: 0,
-          duration: 210,
-          useNativeDriver: true,
-        }),
-        Animated.timing(dragX, {
-          toValue: 0,
-          duration: 180,
-          useNativeDriver: true,
-        }),
-        Animated.timing(dragY, {
-          toValue: 0,
-          duration: 180,
-          useNativeDriver: true,
-        }),
-      ]).start(() => finish());
-    };
-
-    const tileView = idToMeasure ? tileRefs.current[idToMeasure] : null;
-    if (tileView && typeof tileView.measureInWindow === 'function') {
-      tileView.measureInWindow((x, y, w, h) => {
-        if (w === 0 && h === 0) {
-          runClose(originRef.current.dx, originRef.current.dy);
-          return;
-        }
-        runClose(x + w / 2 - SCREEN_W / 2, y + h / 2 - SCREEN_H * 0.42);
-      });
-    } else {
-      runClose(originRef.current.dx, originRef.current.dy);
-    }
+    });
   };
 
-  const switchPhotoAnimated = (direction: 'next' | 'prev') => {
+  const commitPageSwitch = (direction: 'next' | 'prev') => {
     const { drafts: list, selectedIndex: idx } = navRef.current;
     const targetIdx = direction === 'next' ? idx + 1 : idx - 1;
     if (targetIdx < 0 || targetIdx >= list.length) {
       Animated.spring(dragX, {
         toValue: 0,
-        friction: 7,
+        friction: 8,
         tension: 120,
         useNativeDriver: true,
       }).start();
       return;
     }
 
-    const outTo = direction === 'next' ? -SCREEN_W : SCREEN_W;
-    const enterFrom = direction === 'next' ? SCREEN_W * 0.42 : -SCREEN_W * 0.42;
+    isAnimatingPageRef.current = true;
+    const targetX = direction === 'next' ? -PAGE_STEP : PAGE_STEP;
     const nextId = list[targetIdx].id;
 
     Animated.timing(dragX, {
-      toValue: outTo,
-      duration: 150,
+      toValue: targetX,
+      duration: 200,
       useNativeDriver: true,
-    }).start(() => {
-      setSelectedId(nextId);
-      dragX.setValue(enterFrom);
-      Animated.spring(dragX, {
-        toValue: 0,
-        friction: 9,
-        tension: 110,
-        useNativeDriver: true,
-      }).start();
+    }).start(({ finished }) => {
+      if (finished) {
+        setSelectedId(nextId);
+      } else {
+        isAnimatingPageRef.current = false;
+        dragX.setValue(0);
+      }
     });
   };
 
@@ -218,9 +288,8 @@ export const AlbumScreen: React.FC<AlbumScreenProps> = ({
       PanResponder.create({
         onStartShouldSetPanResponder: () => false,
         onMoveShouldSetPanResponder: (_evt, g) => {
-          if (isClosingRef.current) return false;
-          // Engage cleanly for intentional horizontal swipe OR downward swipe
-          const horizontal = Math.abs(g.dx) > 10 && Math.abs(g.dx) > Math.abs(g.dy) * 1.15;
+          if (isClosingRef.current || isAnimatingPageRef.current) return false;
+          const horizontal = Math.abs(g.dx) > 8 && Math.abs(g.dx) > Math.abs(g.dy) * 1.1;
           const verticalDown = g.dy > 10 && Math.abs(g.dy) > Math.abs(g.dx) * 1.15;
           return horizontal || verticalDown;
         },
@@ -229,16 +298,12 @@ export const AlbumScreen: React.FC<AlbumScreenProps> = ({
         },
         onPanResponderMove: (_evt, g) => {
           if (gestureAxisRef.current === 'none') {
-            if (Math.abs(g.dy) > Math.abs(g.dx) && g.dy > 0) {
-              gestureAxisRef.current = 'vertical';
-            } else {
-              gestureAxisRef.current = 'horizontal';
-            }
+            gestureAxisRef.current =
+              Math.abs(g.dy) > Math.abs(g.dx) && g.dy > 0 ? 'vertical' : 'horizontal';
           }
-
           if (gestureAxisRef.current === 'vertical') {
             dragY.setValue(Math.max(0, g.dy));
-            dragX.setValue(g.dx * 0.35);
+            dragX.setValue(0);
           } else {
             const { canPrev, canNext } = navRef.current;
             const atEdge = (g.dx > 0 && !canPrev) || (g.dx < 0 && !canNext);
@@ -253,19 +318,20 @@ export const AlbumScreen: React.FC<AlbumScreenProps> = ({
             if (g.dy > 105 || g.vy > 0.72) {
               closeDetailAnimated();
             } else {
-              Animated.parallel([
-                Animated.spring(dragX, { toValue: 0, friction: 8, tension: 110, useNativeDriver: true }),
-                Animated.spring(dragY, { toValue: 0, friction: 8, tension: 110, useNativeDriver: true }),
-              ]).start();
+              Animated.spring(dragY, {
+                toValue: 0,
+                friction: 8,
+                tension: 110,
+                useNativeDriver: true,
+              }).start();
             }
             return;
           }
 
-          // Horizontal swipe prev/next
-          if (g.dx < -65 || g.vx < -0.45) {
-            switchPhotoAnimated('next');
-          } else if (g.dx > 65 || g.vx > 0.45) {
-            switchPhotoAnimated('prev');
+          if (g.dx < -SCREEN_W * 0.2 || g.vx < -0.45) {
+            commitPageSwitch('next');
+          } else if (g.dx > SCREEN_W * 0.2 || g.vx > 0.45) {
+            commitPageSwitch('prev');
           } else {
             Animated.spring(dragX, {
               toValue: 0,
@@ -312,70 +378,47 @@ export const AlbumScreen: React.FC<AlbumScreenProps> = ({
     );
   };
 
-  const handlePreviewLayout = (e: LayoutChangeEvent) => {
-    setPreviewSize({
+  const handleStageLayout = (e: LayoutChangeEvent) => {
+    setStageSize({
       width: e.nativeEvent.layout.width,
       height: e.nativeEvent.layout.height,
     });
   };
 
-  // Interpolated transforms for open/close + interactive swipe-down shrink
+  // Smooth zoom/fade animations (no wrong-tile jumping!)
   const dragDismissScale = dragY.interpolate({
     inputRange: [0, 320],
-    outputRange: [1, 0.7],
+    outputRange: [1, 0.72],
     extrapolate: 'clamp',
   });
-  const dragBackdropOpacity = dragY.interpolate({
-    inputRange: [0, 260],
-    outputRange: [1, 0.12],
-    extrapolate: 'clamp',
-  });
-  const backdropOpacity = Animated.multiply(openProgress, dragBackdropOpacity);
-
-  const stageOpenScale = openProgress.interpolate({
+  const openScale = openProgress.interpolate({
     inputRange: [0, 1],
-    outputRange: [0.34, 1],
+    outputRange: [0.84, 1],
   });
-  const stageTranslateX = Animated.add(
-    originX.interpolate({
-      inputRange: [-SCREEN_W, SCREEN_W],
-      outputRange: [-SCREEN_W, SCREEN_W],
+  const backdropOpacity = Animated.multiply(
+    openProgress,
+    dragY.interpolate({
+      inputRange: [0, 260],
+      outputRange: [1, 0.1],
+      extrapolate: 'clamp',
     }),
-    0,
   );
-  const openOffsetX = openProgress.interpolate({
-    inputRange: [0, 1],
-    outputRange: [1, 0],
-  });
-  const openOffsetY = openProgress.interpolate({
-    inputRange: [0, 1],
-    outputRange: [1, 0],
-  });
-  const combinedTranslateX = Animated.add(
-    Animated.multiply(stageTranslateX, openOffsetX),
-    dragX,
-  );
-  const combinedTranslateY = Animated.add(
-    Animated.multiply(originY, openOffsetY),
-    dragY,
-  );
-  const combinedScale = Animated.multiply(stageOpenScale, dragDismissScale);
-
   const chromeOpacity = Animated.multiply(
     openProgress.interpolate({
-      inputRange: [0, 0.45, 1],
+      inputRange: [0, 0.35, 1],
       outputRange: [0, 0, 1],
     }),
     dragY.interpolate({
-      inputRange: [0, 120],
+      inputRange: [0, 110],
       outputRange: [1, 0],
       extrapolate: 'clamp',
     }),
   );
+  const combinedScale = Animated.multiply(openScale, dragDismissScale);
 
   return (
     <SafeAreaView edges={['top']} style={styles.root}>
-      {/* GRID VIEW (always mounted underneath for silky zoom-out reveal!) */}
+      {/* GRID VIEW */}
       <View style={styles.header}>
         <View>
           <Text style={styles.pageTitle}>Thư viện</Text>
@@ -422,39 +465,29 @@ export const AlbumScreen: React.FC<AlbumScreenProps> = ({
           {drafts.map((draft) => {
             const checked = checkedIds.includes(draft.id);
             const score = draft.aiResult?.composition_score;
-            const isHiddenOrigin = activeDraft?.id === draft.id;
             return (
-              <View
+              <Pressable
                 key={draft.id}
-                ref={(el) => {
-                  tileRefs.current[draft.id] = el;
-                }}
-                collapsable={false}
+                style={styles.tile}
+                onPress={() => (selectMode ? toggleCheck(draft.id) : openDetail(draft.id))}
               >
-                <Pressable
-                  style={[styles.tile, isHiddenOrigin && { opacity: 0.18 }]}
-                  onPress={() =>
-                    selectMode ? toggleCheck(draft.id) : animateOpenFromTile(draft.id)
-                  }
-                >
-                  <Image source={{ uri: draft.uri }} style={styles.tileImg} />
-                  {score !== undefined && (
-                    <View style={styles.tileScore}>
-                      <Text style={styles.tileScoreText}>{score}</Text>
-                    </View>
-                  )}
-                  {draft.savedToLibrary && (
-                    <View style={styles.tileSaved}>
-                      <Ionicons name="checkmark" size={11} color="#111114" />
-                    </View>
-                  )}
-                  {selectMode && (
-                    <View style={[styles.tileCheck, checked && styles.tileCheckActive]}>
-                      {checked && <Ionicons name="checkmark" size={14} color="#111114" />}
-                    </View>
-                  )}
-                </Pressable>
-              </View>
+                <Image source={{ uri: draft.uri }} style={styles.tileImg} />
+                {score !== undefined && (
+                  <View style={styles.tileScore}>
+                    <Text style={styles.tileScoreText}>{score}</Text>
+                  </View>
+                )}
+                {draft.savedToLibrary && (
+                  <View style={styles.tileSaved}>
+                    <Ionicons name="checkmark" size={11} color="#111114" />
+                  </View>
+                )}
+                {selectMode && (
+                  <View style={[styles.tileCheck, checked && styles.tileCheckActive]}>
+                    {checked && <Ionicons name="checkmark" size={14} color="#111114" />}
+                  </View>
+                )}
+              </Pressable>
             );
           })}
         </ScrollView>
@@ -480,7 +513,7 @@ export const AlbumScreen: React.FC<AlbumScreenProps> = ({
         </View>
       )}
 
-      {/* ANIMATED INLINE DETAIL OVERLAY (Swipe down to close · Swipe left/right to browse) */}
+      {/* SEAMLESS 3-SLOT CAROUSEL DETAIL VIEW */}
       {activeDraft && (() => {
         const result = activeDraft.aiResult ?? null;
         const isAnalyzing = analyzingDraftId === activeDraft.id;
@@ -495,12 +528,13 @@ export const AlbumScreen: React.FC<AlbumScreenProps> = ({
 
         return (
           <View style={styles.detailOverlayRoot}>
+            <StatusBar barStyle="light-content" />
             <Animated.View style={[styles.detailBackdrop, { opacity: backdropOpacity }]} />
 
             <SafeAreaView edges={['top', 'bottom']} style={styles.detailSafe}>
               {/* Header */}
               <Animated.View style={[styles.detailHeader, { opacity: chromeOpacity }]}>
-                <Pressable style={styles.headerIconBtn} onPress={() => closeDetailAnimated()}>
+                <Pressable style={styles.headerIconBtn} onPress={closeDetailAnimated}>
                   <Ionicons name="chevron-back" size={24} color="#FFFFFF" />
                 </Pressable>
                 <View style={styles.counterCol}>
@@ -549,65 +583,49 @@ export const AlbumScreen: React.FC<AlbumScreenProps> = ({
                 </View>
               </Animated.View>
 
-              {/* Gesture-driven Photo Stage */}
+              {/* 3-slot Adjacent Carousel (NO black gap when swiping!) */}
               <View
                 style={styles.previewStage}
-                onLayout={handlePreviewLayout}
+                onLayout={handleStageLayout}
                 {...panResponder.panHandlers}
               >
                 <Animated.View
                   style={[
-                    styles.animatedPhotoWrap,
+                    styles.carouselTrack,
                     {
+                      opacity: openProgress,
                       transform: [
-                        { translateX: combinedTranslateX },
-                        { translateY: combinedTranslateY },
+                        { translateX: dragX },
+                        { translateY: dragY },
                         { scale: combinedScale },
                       ],
                     },
                   ]}
                 >
-                  <Image
-                    source={{ uri: activeDraft.uri }}
-                    style={styles.detailImage}
-                    resizeMode="contain"
-                  />
-
-                  {result && showOverlay && previewSize.width > 0 && previewSize.height > 0 && (
-                    <View pointerEvents="none" style={styles.overlayLayer}>
-                      {result.clutter_boxes.map((box, idx) => (
-                        <View
-                          key={idx}
-                          style={[
-                            styles.clutterBox,
-                            {
-                              left: (box.xmin / 1000) * previewSize.width,
-                              top: (box.ymin / 1000) * previewSize.height,
-                              width: ((box.xmax - box.xmin) / 1000) * previewSize.width,
-                              height: ((box.ymax - box.ymin) / 1000) * previewSize.height,
-                            },
-                          ]}
-                        >
-                          <Text style={styles.clutterText}>{box.label || 'Rìa rối'}</Text>
-                        </View>
-                      ))}
+                  {[
+                    prevDraft ? { draft: prevDraft, offset: -PAGE_STEP } : null,
+                    { draft: activeDraft, offset: 0 },
+                    nextDraft ? { draft: nextDraft, offset: PAGE_STEP } : null,
+                  ]
+                    .filter((item): item is { draft: DraftPhoto; offset: number } => item !== null)
+                    .map(({ draft, offset }) => (
                       <View
+                        key={draft.id}
                         style={[
-                          styles.cropBox,
-                          {
-                            left: (result.best_crop.xmin / 1000) * previewSize.width,
-                            top: (result.best_crop.ymin / 1000) * previewSize.height,
-                            width:
-                              ((result.best_crop.xmax - result.best_crop.xmin) / 1000) *
-                              previewSize.width,
-                            height:
-                              ((result.best_crop.ymax - result.best_crop.ymin) / 1000) *
-                              previewSize.height,
-                          },
+                          styles.slot,
+                          { left: offset, width: SCREEN_W, height: stageSize.height },
                         ]}
-                      />
-                    </View>
-                  )}
+                      >
+                        <PhotoSlide
+                          draft={draft}
+                          stageW={SCREEN_W}
+                          stageH={stageSize.height}
+                          showOverlay={showOverlay}
+                          imageDims={imageDimsMap[draft.id]}
+                          onImageLoaded={handleImageLoaded}
+                        />
+                      </View>
+                    ))}
                 </Animated.View>
               </View>
 
@@ -940,7 +958,7 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
   },
-  // Animated Detail Overlay
+  // Seamless Detail Carousel
   detailOverlayRoot: {
     position: 'absolute',
     top: 0,
@@ -1008,35 +1026,38 @@ const styles = StyleSheet.create({
   previewStage: {
     flex: 1,
     overflow: 'hidden',
-    justifyContent: 'center',
   },
-  animatedPhotoWrap: {
+  carouselTrack: {
     flex: 1,
+  },
+  slot: {
+    position: 'absolute',
+    top: 0,
+  },
+  slidePage: {
     justifyContent: 'center',
+    alignItems: 'center',
   },
   detailImage: {
     width: '100%',
     height: '100%',
   },
-  overlayLayer: {
+  exactOverlayFrame: {
     position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
+    overflow: 'hidden',
   },
   cropBox: {
     position: 'absolute',
     borderWidth: 2,
     borderColor: '#5EEAD4',
-    borderRadius: 12,
+    borderRadius: 10,
   },
   clutterBox: {
     position: 'absolute',
     borderWidth: 1.5,
     borderStyle: 'dashed',
     borderColor: '#FB7185',
-    backgroundColor: 'rgba(251,113,133,0.14)',
+    backgroundColor: 'rgba(251,113,133,0.16)',
     borderRadius: 8,
     padding: 3,
   },
@@ -1051,7 +1072,7 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.12)',
     paddingHorizontal: 14,
     paddingVertical: 10,
-    maxHeight: 230,
+    maxHeight: 225,
   },
   analyzingRow: {
     flexDirection: 'row',

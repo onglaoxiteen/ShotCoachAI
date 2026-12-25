@@ -131,6 +131,7 @@ function ShotCoachMainApp() {
 
   const [activePoseId, setActivePoseId] = useState<string | null>(null);
   const [poseMirrored, setPoseMirrored] = useState(false);
+  const [viewportSize, setViewportSize] = useState({ width: 0, height: 0 });
   const [viewSize, setViewSize] = useState({ width: 0, height: 0 });
 
   const [isSpeaking, setIsSpeaking] = useState(false);
@@ -182,10 +183,28 @@ function ShotCoachMainApp() {
     saveSettings(next).catch(() => {});
   }, []);
 
+  const handleViewportLayout = (event: LayoutChangeEvent) => {
+    const { width, height } = event.nativeEvent.layout;
+    setViewportSize({ width, height });
+  };
+
   const handleLayout = (event: LayoutChangeEvent) => {
     const { width, height } = event.nativeEvent.layout;
     setViewSize({ width, height });
   };
+
+  // Match iOS AVCapturePhotoOutput native 4:3 portrait sensor (3:4) so preview == saved photo
+  const stageFrame = useMemo(() => {
+    const { width: vw, height: vh } = viewportSize;
+    if (vw <= 0 || vh <= 0) return null;
+    const targetRatio = 3 / 4;
+    if (vw / vh > targetRatio) {
+      const height = vh;
+      return { width: height * targetRatio, height };
+    }
+    const width = vw;
+    return { width, height: width / targetRatio };
+  }, [viewportSize]);
 
   const handleCameraReady = useCallback(async () => {
     if (Platform.OS !== 'ios' || !cameraRef.current) return;
@@ -242,7 +261,7 @@ function ShotCoachMainApp() {
     (event: GestureResponderEvent) => {
       if (composePhase === 'scanning' || viewSize.width <= 0 || viewSize.height <= 0) return;
       const { locationX, locationY } = event.nativeEvent;
-      if (locationY < 86 || locationY > viewSize.height - 20) return;
+      if (locationY < 16 || locationY > viewSize.height - 16) return;
 
       setFocusTap({ x: locationX, y: locationY });
       setFocusNormalized({
@@ -618,7 +637,95 @@ function ShotCoachMainApp() {
           </SafeAreaView>
         ) : (
           <View style={styles.root}>
-            <View style={styles.cameraStage} onLayout={handleLayout}>
+            {/* Top HUD sits above the 3:4 viewfinder so preview is unobstructed and exact */}
+            <SafeAreaView edges={['top']} style={styles.topSafe}>
+              {!isComposeMode ? (
+                <BlurView intensity={36} tint="dark" style={styles.topBar}>
+                  <Pressable style={styles.topChip} onPress={cycleFlash}>
+                    <Ionicons
+                      name={
+                        flash === 'on'
+                          ? 'flash'
+                          : flash === 'auto'
+                            ? 'flash-outline'
+                            : 'flash-off'
+                      }
+                      size={18}
+                      color={flash === 'off' ? 'rgba(255,255,255,0.75)' : '#F5C451'}
+                    />
+                  </Pressable>
+
+                  <Pressable style={styles.topChip} onPress={cycleGrid}>
+                    <Ionicons name="grid-outline" size={16} color="#FFFFFF" />
+                    <Text style={styles.topChipText}>{GRID_LABELS[gridMode]}</Text>
+                  </Pressable>
+
+                  <Pressable style={styles.topChip} onPress={cycleTimer}>
+                    <Ionicons
+                      name="timer-outline"
+                      size={16}
+                      color={timerSec > 0 ? '#F5C451' : '#FFFFFF'}
+                    />
+                    <Text style={[styles.topChipText, timerSec > 0 && { color: '#F5C451' }]}>
+                      {timerSec === 0 ? 'Tắt' : `${timerSec}s`}
+                    </Text>
+                  </Pressable>
+
+                  <Pressable
+                    style={styles.topChip}
+                    onPress={() =>
+                      persistSettings({ ...settings, showHorizon: !settings.showHorizon })
+                    }
+                  >
+                    <Ionicons
+                      name="analytics-outline"
+                      size={16}
+                      color={settings.showHorizon ? '#34D399' : 'rgba(255,255,255,0.6)'}
+                    />
+                  </Pressable>
+
+                  <Pressable style={styles.topChip} onPress={() => setActiveTab('me')}>
+                    <Ionicons name="settings-outline" size={18} color="#FFFFFF" />
+                  </Pressable>
+                </BlurView>
+              ) : (
+                <View style={styles.composeTopBar}>
+                  <View style={styles.composeBadgePill}>
+                    <Ionicons name="sparkles" size={13} color="#5EEAD4" />
+                    <Text style={styles.composeBadgeText} numberOfLines={1}>
+                      {composePhase === 'scanning'
+                        ? 'Đang phân tích...'
+                        : aiResult?.scene_detected || 'AI Compose'}
+                    </Text>
+                  </View>
+                  <View style={styles.composeTopActions}>
+                    {composePhase !== 'scanning' && (
+                      <Pressable
+                        style={styles.composeMiniBtn}
+                        onPress={() => runLiveCompose()}
+                      >
+                        <Ionicons name="refresh" size={16} color="#FFFFFF" />
+                      </Pressable>
+                    )}
+                    <Pressable style={styles.composeMiniBtn} onPress={handleExitCompose}>
+                      <Ionicons name="close" size={18} color="#FFFFFF" />
+                    </Pressable>
+                  </View>
+                </View>
+              )}
+            </SafeAreaView>
+
+            {/* Centered 3:4 WYSIWYG Viewfinder */}
+            <View style={styles.cameraViewport} onLayout={handleViewportLayout}>
+              <View
+                style={[
+                  styles.cameraStage,
+                  stageFrame
+                    ? { width: stageFrame.width, height: stageFrame.height }
+                    : styles.cameraStageFallback,
+                ]}
+                onLayout={handleLayout}
+              >
               <CameraView
                 ref={cameraRef}
                 style={StyleSheet.absoluteFill}
@@ -720,96 +827,19 @@ function ShotCoachMainApp() {
                 </View>
               )}
 
-              {/* Top HUD */}
-              <SafeAreaView edges={['top']} style={styles.topSafe} pointerEvents="box-none">
+              {/* Lightweight floating top overlay inside the 3:4 frame */}
+              <View style={styles.stageTopOverlay} pointerEvents="box-none">
                 {!isComposeMode ? (
-                  <>
-                    <BlurView intensity={36} tint="dark" style={styles.topBar}>
-                      <Pressable style={styles.topChip} onPress={cycleFlash}>
-                        <Ionicons
-                          name={
-                            flash === 'on'
-                              ? 'flash'
-                              : flash === 'auto'
-                                ? 'flash-outline'
-                                : 'flash-off'
-                          }
-                          size={18}
-                          color={flash === 'off' ? 'rgba(255,255,255,0.75)' : '#F5C451'}
-                        />
-                      </Pressable>
-
-                      <Pressable style={styles.topChip} onPress={cycleGrid}>
-                        <Ionicons name="grid-outline" size={16} color="#FFFFFF" />
-                        <Text style={styles.topChipText}>{GRID_LABELS[gridMode]}</Text>
-                      </Pressable>
-
-                      <Pressable style={styles.topChip} onPress={cycleTimer}>
-                        <Ionicons
-                          name="timer-outline"
-                          size={16}
-                          color={timerSec > 0 ? '#F5C451' : '#FFFFFF'}
-                        />
-                        <Text style={[styles.topChipText, timerSec > 0 && { color: '#F5C451' }]}>
-                          {timerSec === 0 ? 'Tắt' : `${timerSec}s`}
-                        </Text>
-                      </Pressable>
-
-                      <Pressable
-                        style={styles.topChip}
-                        onPress={() =>
-                          persistSettings({ ...settings, showHorizon: !settings.showHorizon })
-                        }
-                      >
-                        <Ionicons
-                          name="analytics-outline"
-                          size={16}
-                          color={settings.showHorizon ? '#34D399' : 'rgba(255,255,255,0.6)'}
-                        />
-                      </Pressable>
-
-                      <Pressable style={styles.topChip} onPress={() => setActiveTab('me')}>
-                        <Ionicons name="settings-outline" size={18} color="#FFFFFF" />
-                      </Pressable>
-                    </BlurView>
-
-                    <View style={styles.horizonWrap} pointerEvents="none">
-                      <HorizonLevel
-                        rollDeg={sensors.rollDeg}
-                        pitchDeg={sensors.pitchDeg}
-                        isLevel={sensors.isLevel}
-                        angleLabel={sensors.angleLabel}
-                        visible={settings.showHorizon}
-                      />
-                    </View>
-                  </>
-                ) : (
-                  <View style={styles.composeTopBar}>
-                    <View style={styles.composeBadgePill}>
-                      <Ionicons name="sparkles" size={13} color="#5EEAD4" />
-                      <Text style={styles.composeBadgeText} numberOfLines={1}>
-                        {composePhase === 'scanning'
-                          ? 'Đang phân tích...'
-                          : aiResult?.scene_detected || 'AI Compose'}
-                      </Text>
-                    </View>
-                    <View style={styles.composeTopActions}>
-                      {composePhase !== 'scanning' && (
-                        <Pressable
-                          style={styles.composeMiniBtn}
-                          onPress={() => runLiveCompose()}
-                        >
-                          <Ionicons name="refresh" size={16} color="#FFFFFF" />
-                        </Pressable>
-                      )}
-                      <Pressable style={styles.composeMiniBtn} onPress={handleExitCompose}>
-                        <Ionicons name="close" size={18} color="#FFFFFF" />
-                      </Pressable>
-                    </View>
+                  <View style={styles.horizonWrap} pointerEvents="none">
+                    <HorizonLevel
+                      rollDeg={sensors.rollDeg}
+                      pitchDeg={sensors.pitchDeg}
+                      isLevel={sensors.isLevel}
+                      angleLabel={sensors.angleLabel}
+                      visible={settings.showHorizon}
+                    />
                   </View>
-                )}
-
-                {composePhase === 'ready' && aiResult && (
+                ) : composePhase === 'ready' && aiResult ? (
                   <Pressable style={styles.readyPill} onPress={() => setShowCoachSheet(true)}>
                     <View style={styles.readyScoreBadge}>
                       <Text style={styles.readyScoreText}>{aiResult.composition_score}</Text>
@@ -819,8 +849,8 @@ function ShotCoachMainApp() {
                     </Text>
                     <Ionicons name="chevron-forward" size={14} color="rgba(255,255,255,0.7)" />
                   </Pressable>
-                )}
-              </SafeAreaView>
+                ) : null}
+              </View>
 
               {/* Floating info above bottom deck */}
               <View style={styles.floatingInfo} pointerEvents="box-none">
@@ -879,6 +909,7 @@ function ShotCoachMainApp() {
                     </Text>
                   </View>
                 ) : null}
+              </View>
               </View>
             </View>
 
@@ -1155,12 +1186,28 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
   },
-  cameraStage: {
+  cameraViewport: {
     flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#09090B',
+  },
+  cameraStage: {
     overflow: 'hidden',
-    borderBottomLeftRadius: 24,
-    borderBottomRightRadius: 24,
+    borderRadius: 18,
     backgroundColor: '#000000',
+  },
+  cameraStageFallback: {
+    width: '100%',
+    aspectRatio: 3 / 4,
+  },
+  stageTopOverlay: {
+    position: 'absolute',
+    top: 10,
+    left: 12,
+    right: 12,
+    alignItems: 'center',
+    gap: 8,
   },
   shutterBlink: {
     position: 'absolute',
@@ -1209,9 +1256,10 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   topSafe: {
+    backgroundColor: '#09090B',
     paddingHorizontal: 14,
-    paddingTop: 6,
-    gap: 10,
+    paddingTop: 4,
+    paddingBottom: 8,
   },
   topBar: {
     flexDirection: 'row',
