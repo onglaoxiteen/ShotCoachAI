@@ -1,0 +1,115 @@
+import React from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+
+interface HorizonLevelProps {
+  rollDeg: number;
+  pitchDeg: number;
+  isLevel: boolean;
+  angleLabel: string;
+  visible: boolean;
+}
+
+export const HorizonLevel: React.FC<HorizonLevelProps> = ({
+  rollDeg,
+  pitchDeg,
+  isLevel,
+  angleLabel,
+  visible,
+}) => {
+  if (!visible) return null;
+
+  const accent = isLevel ? '#34D399' : '#F5C451';
+  const clampedDisplayRoll = Math.max(-25, Math.min(25, rollDeg));
+
+  return (
+    <View pointerEvents="none" style={styles.wrapper}>
+      <View style={styles.gaugeRow}>
+        <View style={[styles.wing, { borderColor: isLevel ? '#34D399' : 'rgba(255,255,255,0.4)' }]} />
+        <View style={styles.centerBarWrap}>
+          <View
+            style={[
+              styles.rotatingBar,
+              {
+                backgroundColor: accent,
+                transform: [{ rotate: `${-clampedDisplayRoll}deg` }],
+              },
+            ]}
+          />
+          <View style={[styles.centerDot, { backgroundColor: accent }]} />
+        </View>
+        <View style={[styles.wing, { borderColor: isLevel ? '#34D399' : 'rgba(255,255,255,0.4)' }]} />
+      </View>
+
+      <View style={styles.pill}>
+        <Text style={[styles.pillText, { color: accent }]}>
+          {isLevel ? 'THẲNG 0°' : `${rollDeg > 0 ? '+' : ''}${rollDeg.toFixed(1)}°`}
+        </Text>
+        <Text style={styles.divider}>•</Text>
+        <Text style={styles.angleText}>
+          {angleLabel} ({pitchDeg > 0 ? '+' : ''}
+          {pitchDeg}°)
+        </Text>
+      </View>
+    </View>
+  );
+};
+
+const styles = StyleSheet.create({
+  wrapper: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  gaugeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: 170,
+  },
+  wing: {
+    width: 24,
+    borderTopWidth: 1.5,
+  },
+  centerBarWrap: {
+    width: 96,
+    height: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  rotatingBar: {
+    width: 78,
+    height: 2,
+    borderRadius: 2,
+  },
+  centerDot: {
+    position: 'absolute',
+    width: 5,
+    height: 5,
+    borderRadius: 2.5,
+  },
+  pill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(10,10,14,0.62)',
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.14)',
+  },
+  pillText: {
+    fontSize: 11,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+  },
+  divider: {
+    color: 'rgba(255,255,255,0.4)',
+    fontSize: 10,
+  },
+  angleText: {
+    color: 'rgba(255,255,255,0.9)',
+    fontSize: 11,
+    fontWeight: '500',
+  },
+});

@@ -1,0 +1,82 @@
+name: Build Unsigned iOS IPA (SideStore)
+
+on:
+  workflow_dispatch:
+    inputs:
+      clean_prebuild:
+        description: 'Run clean expo prebuild for iOS'
+        required: false
+        default: 'true'
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  build-unsigned-ipa:
+    name: Build Unsigned IPA on macOS
+    runs-on: macos-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install JavaScript dependencies
+        run: npm ci
+
+      - name: Generate native iOS project (Expo Prebuild)
+        run: npx expo prebuild --platform ios --clean --no-install
+
+      - name: Install CocoaPods dependencies
+        working-directory: ios
+        run: pod install
+
+      - name: Detect Xcode workspace and scheme
+        id: xcode-info
+        working-directory: ios
+        run: |
+          WORKSPACE=$(ls -d *.xcworkspace | head -n 1)
+          SCHEME="${WORKSPACE%.xcworkspace}"
+          echo "workspace=$WORKSPACE" >> "$GITHUB_OUTPUT"
+          echo "scheme=$SCHEME" >> "$GITHUB_OUTPUT"
+          echo "Detected workspace: $WORKSPACE, scheme: $SCHEME"
+
+      - name: Build unsigned Release .app (device arm64)
+        working-directory: ios
+        run: |
+          xcodebuild \
+            -workspace "${{ steps.xcode-info.outputs.workspace }}" \
+            -scheme "${{ steps.xcode-info.outputs.scheme }}" \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            DEVELOPMENT_TEAM="" \
+            PROVISIONING_PROFILE_SPECIFIER="" \
+            ONLY_ACTIVE_ARCH=NO
+
+      - name: Package unsigned .ipa for SideStore
+        working-directory: ios
+        run: |
+          APP_PATH=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
+          echo "Packaging app: $APP_PATH"
+          rm -rf ../output Payload
+          mkdir -p Payload ../output
+          cp -r "$APP_PATH" Payload/
+          zip -r -y ../output/ShotCoachAI-unsigned.ipa Payload
+          ls -lh ../output/ShotCoachAI-unsigned.ipa
+
+      - name: Upload ShotCoachAI-unsigned.ipa artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ShotCoachAI-unsigned-ipa
+          path: output/ShotCoachAI-unsigned.ipa
+          retention-days: 14

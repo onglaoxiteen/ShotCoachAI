@@ -1,23 +1,54 @@
 {
   "expo": {
-    "name": "ShotCoachAI",
-    "slug": "ShotCoachAI",
+    "name": "ShotCoach AI",
+    "slug": "shotcoach-ai",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "dark",
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": false,
+      "bundleIdentifier": "com.shotcoach.ai",
+      "buildNumber": "1",
+      "infoPlist": {
+        "NSCameraUsageDescription": "ShotCoach AI cần quyền truy cập camera để hiển thị lưới bố cục, khung tạo dáng và phân tích khung hình bằng AI khi bạn yêu cầu.",
+        "NSPhotoLibraryUsageDescription": "ShotCoach AI cần quyền chọn ảnh từ thư viện để phân tích bố cục và gợi ý góc máy cho ảnh có sẵn.",
+        "NSPhotoLibraryAddUsageDescription": "ShotCoach AI cần quyền lưu ảnh đã chụp vào thư viện Ảnh trên iPhone.",
+        "NSMicrophoneUsageDescription": "ShotCoach AI sử dụng quyền micro khi cần hỗ trợ ghi âm hướng dẫn trong tương lai.",
+        "NSMotionUsageDescription": "ShotCoach AI đọc cảm biến nghiêng máy để hiển thị thước cân bằng đường chân trời và nhận biết góc chụp cao/thấp."
+      }
     },
     "android": {
+      "package": "com.shotcoach.ai",
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#09090B",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false
     },
+    "plugins": [
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "ShotCoach AI cần quyền camera để hướng dẫn bố cục, góc máy và tạo dáng."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "ShotCoach AI cần quyền chọn ảnh để phân tích bằng AI."
+        }
+      ],
+      [
+        "expo-media-library",
+        {
+          "photosPermission": "Cho phép đọc thư viện ảnh.",
+          "savePhotosPermission": "Cho phép lưu ảnh vừa chụp vào iPhone."
+        }
+      ]
+    ],
     "web": {
       "favicon": "./assets/favicon.png"
     }
