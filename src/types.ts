@@ -19,6 +19,28 @@ export type CameraAngleType =
   | 'top_down'
   | 'over_shoulder';
 
+/** Normalized point in [0..1000] image coordinate space */
+export interface NormalizedPoint {
+  x: number;
+  y: number;
+}
+
+/** Normalized bounding box in [0..1000] image coordinate space */
+export interface NormalizedBox {
+  ymin: number;
+  xmin: number;
+  ymax: number;
+  xmax: number;
+  label?: string;
+}
+
+export type AIComposePhase =
+  | 'idle'
+  | 'scanning'
+  | 'aim_ring'
+  | 'zoom_frame'
+  | 'ready';
+
 export interface PoseJointPath {
   type: 'circle' | 'line' | 'path';
   cx?: number;
@@ -52,10 +74,22 @@ export interface AISuggestedPose {
 export interface AICoachResult {
   source: 'cloud_ai' | 'demo_mode';
   scene_detected: string;
+  has_person: boolean;
   lighting_note: string;
+  one_line_reason: string;
   recommended_lens: RecommendedLens;
+  /** Suggested digital/optical zoom multiplier relative to current preview (1.0 - 2.6) */
+  recommended_zoom: number;
   recommended_angle: CameraAngleType;
   recommended_angle_label: string;
+  /** Target pitch angle in degrees (+ = tilt slightly upward/low angle, - = downward/flat-lay) */
+  target_pitch_deg: number;
+  /** Best crop rectangle in [0..1000] image coordinates used for Doka-style aim ring & zoom box */
+  best_crop: NormalizedBox;
+  /** Detected main subject center in [0..1000] */
+  subject_point: NormalizedPoint;
+  /** Distracting clutter zones to avoid or crop out */
+  clutter_boxes: NormalizedBox[];
   composition_score: number;
   angle_tip: string;
   composition_tip: string;

@@ -1,6 +1,12 @@
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { POSE_CATALOG } from '../data/poseCatalog';
-import { AICoachResult, ContextHint, GridMode } from '../types';
+import {
+  AICoachResult,
+  ContextHint,
+  GridMode,
+  NormalizedBox,
+  NormalizedPoint,
+} from '../types';
 
 export interface AnalyzeFrameInput {
   imageUri: string;
@@ -8,6 +14,7 @@ export interface AnalyzeFrameInput {
   rollDeg: number;
   pitchDeg: number;
   proxyUrl: string;
+  focusPoint?: NormalizedPoint | null;
   activePoseId?: string | null;
 }
 
@@ -18,6 +25,35 @@ const ANGLE_LABELS: Record<AICoachResult['recommended_angle'], string> = {
   top_down: 'Từ trên xuống (90°)',
   over_shoulder: 'Qua vai / góc nghiêng',
 };
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value));
+}
+
+function normalizeBox(raw: unknown, fallback: NormalizedBox): NormalizedBox {
+  if (!raw || typeof raw !== 'object') return fallback;
+  const r = raw as Record<string, unknown>;
+  const ymin = typeof r.ymin === 'number' ? clamp(r.ymin, 0, 960) : fallback.ymin;
+  const xmin = typeof r.xmin === 'number' ? clamp(r.xmin, 0, 960) : fallback.xmin;
+  const ymax = typeof r.ymax === 'number' ? clamp(r.ymax, ymin + 180, 1000) : fallback.ymax;
+  const xmax = typeof r.xmax === 'number' ? clamp(r.xmax, xmin + 180, 1000) : fallback.xmax;
+  if (ymax - ymin < 180 || xmax - xmin < 180) return fallback;
+  return {
+    ymin: Math.round(ymin),
+    xmin: Math.round(xmin),
+    ymax: Math.round(ymax),
+    xmax: Math.round(xmax),
+    label: typeof r.label === 'string' ? r.label : undefined,
+  };
+}
+
+function normalizePoint(raw: unknown, fallback: NormalizedPoint): NormalizedPoint {
+  if (!raw || typeof raw !== 'object') return fallback;
+  const r = raw as Record<string, unknown>;
+  const x = typeof r.x === 'number' ? clamp(r.x, 0, 1000) : fallback.x;
+  const y = typeof r.y === 'number' ? clamp(r.y, 0, 1000) : fallback.y;
+  return { x: Math.round(x), y: Math.round(y) };
+}
 
 /**
  * Resize and compress the camera frame locally before uploading to the Cloud AI proxy.
@@ -42,210 +78,99 @@ function buildDemoCoaching(
   contextHint: ContextHint,
   rollDeg: number,
   pitchDeg: number,
+  focusPoint?: NormalizedPoint | null,
 ): AICoachResult {
+  const fx = focusPoint ? clamp(focusPoint.x, 220, 780) : 590;
+  const fy = focusPoint ? clamp(focusPoint.y, 240, 760) : 440;
+  const halfW = contextHint === 'landscape' ? 430 : 300;
+  const halfH = contextHint === 'landscape' ? 420 : 340;
+
+  const demoCrop: NormalizedBox = {
+    xmin: Math.round(clamp(fx - halfW, 30, 420)),
+    xmax: Math.round(clamp(fx + halfW, 580, 970)),
+    ymin: Math.round(clamp(fy - halfH, 40, 380)),
+    ymax: Math.round(clamp(fy + halfH, 600, 960)),
+  };
+
+  const cropRatio = (demoCrop.xmax - demoCrop.xmin) / 1000;
+  const demoZoom = Number(clamp(1 / Math.max(0.45, cropRatio), 1.0, 2.0).toFixed(1));
   const tiltNote =
     Math.abs(rollDeg) > 1.8
-      ? `Máy đang nghiêng ${Math.abs(rollDeg).toFixed(1)}° — xoay lại cho đường chân trời thật thẳng.`
-      : 'Độ cân bằng ngang đang tốt, giữ chắc tay khi bấm chụp.';
+      ? `Máy hơi nghiêng ${Math.abs(rollDeg).toFixed(1)}° — xoay lại cho thẳng.`
+      : 'Độ cân bằng ngang đang đẹp.';
 
-  const templates: Record<ContextHint, Omit<AICoachResult, 'source' | 'analyzed_at'>> = {
-    auto: {
-      scene_detected: 'Khung cảnh đời thường (bản thử nghiệm UX)',
-      lighting_note: 'Ưu tiên quay chủ thể về phía ánh sáng mềm để da/vật thể nổi bật.',
-      recommended_lens: '1x',
-      recommended_angle: pitchDeg < -35 ? 'top_down' : 'eye_level',
-      recommended_angle_label:
-        pitchDeg < -35 ? ANGLE_LABELS.top_down : ANGLE_LABELS.eye_level,
-      composition_score: Math.abs(rollDeg) <= 1.5 ? 78 : 64,
-      angle_tip:
-        pitchDeg < -35
-          ? 'Giữ máy song song mặt phẳng bên dưới, lùi nhẹ để lấy đủ viền.'
-          : `Hạ nhẹ máy ngang ngực để chủ thể cân đối hơn. ${tiltNote}`,
-      composition_tip: 'Đặt điểm nhấn vào giao điểm lưới 1/3 và chừa khoảng thoáng phía trên.',
-      pose_tip: 'Nếu có người: xoay vai 45°, một chân bước nhẹ lên trước để tự nhiên hơn.',
-      subject_voice_prompt:
-        'Xoay nhẹ vai qua một bên, thả lỏng tay và nhìn lệch khỏi ống kính một chút nhé.',
-      avoid_warning: 'Tránh để cạnh bàn, cột điện hoặc rìa khung cắt ngang khớp cổ tay, đầu gối.',
-      recommended_grid: 'thirds',
-      suggested_poses: [
-        {
-          pose_id: 'portrait_3_4_angle',
-          label: 'Nghiêng vai 45°',
-          reason: 'An toàn, dễ đẹp với hầu hết ánh sáng và bối cảnh.',
-        },
-        {
-          pose_id: 'full_leg_extension',
-          label: 'Kéo chân góc thấp',
-          reason: 'Tối ưu tỉ lệ cơ thể khi muốn lấy toàn thân.',
-        },
-        {
-          pose_id: 'seated_table_prop',
-          label: 'Ngồi bàn cầm đạo cụ',
-          reason: 'Tạo chiều sâu khi có bàn, ly nước hoặc vật cầm tay.',
-        },
-      ],
-    },
-    portrait: {
-      scene_detected: 'Chân dung / bán thân (bản thử nghiệm UX)',
-      lighting_note: 'Chuyển sang 2x giúp mặt thon và nền phía sau gọn hơn.',
-      recommended_lens: '2x',
-      recommended_angle: 'eye_level',
-      recommended_angle_label: ANGLE_LABELS.eye_level,
-      composition_score: Math.abs(rollDeg) <= 1.5 ? 81 : 67,
-      angle_tip: `Lùi lại 1 bước, dùng tiêu cự 2x và giữ máy ngang tầm mắt mẫu. ${tiltNote}`,
-      composition_tip: 'Canh mắt ở đường ngang 1/3 phía trên, chừa khoảng trống 10% trên đỉnh đầu.',
-      pose_tip: 'Hạ thấp cằm nhẹ, đưa 1 tay chạm hờ má hoặc tóc cho đỡ gượng.',
-      subject_voice_prompt: 'Em xoay mặt nhẹ về phía sáng, đặt hờ một tay gần má rồi cười nhẹ nha.',
-      avoid_warning: 'Tránh dí sát góc rộng 0.5x vào mặt và tránh ngược sáng mạnh sau lưng.',
-      recommended_grid: 'golden',
-      suggested_poses: [
-        {
-          pose_id: 'portrait_3_4_angle',
-          label: 'Nghiêng vai 45°',
-          reason: 'Tạo đường nét khuôn mặt rõ và tự nhiên.',
-        },
-        {
-          pose_id: 'portrait_chin_rest',
-          label: 'Chống cằm tự nhiên',
-          reason: 'Che khuyết điểm khung bàn chật, ánh mắt thu hút.',
-        },
-        {
-          pose_id: 'portrait_over_shoulder',
-          label: 'Ngoái nhìn qua vai',
-          reason: 'Có cảm giác chuyển động tự nhiên, không bị cứng.',
-        },
-      ],
-    },
-    full_body: {
-      scene_detected: 'Toàn thân / kéo chân (bản thử nghiệm UX)',
-      lighting_note: 'Chú ý đừng để bóng đổ cắt ngang khuôn mặt khi chụp ngoài trời.',
-      recommended_lens: '1x',
-      recommended_angle: 'low_angle',
-      recommended_angle_label: ANGLE_LABELS.low_angle,
-      composition_score: pitchDeg > 8 && Math.abs(rollDeg) <= 1.5 ? 85 : 69,
-      angle_tip: 'Hạ máy xuống ngang hông hoặc thấp hơn, hơi ngửa ống kính nhẹ lên.',
-      composition_tip: 'Đặt mũi chân sát mép dưới khung (5–10% lề), chừa nền rộng phía trên đầu.',
-      pose_tip: 'Dồn trọng tâm chân sau, mũi chân trước hướng về phía máy để chân dài hơn.',
-      subject_voice_prompt: 'Em bước nhẹ một chân về trước, thả lỏng vai và nghiêng người qua trái một chút.',
-      avoid_warning: 'Không cắt ngang mắt cá chân hoặc đầu gối ở mép dưới khung.',
-      recommended_grid: 'thirds',
-      suggested_poses: [
-        {
-          pose_id: 'full_leg_extension',
-          label: 'Kéo chân góc thấp',
-          reason: 'Tối đa hóa tỉ lệ đôi chân tự nhiên.',
-        },
-        {
-          pose_id: 'full_lean_wall',
-          label: 'Tựa nhẹ tường / lan can',
-          reason: 'Rất hợp khi có vách tường, cột hoặc lan can bên cạnh.',
-        },
-        {
-          pose_id: 'dynamic_walk_candid',
-          label: 'Bước đi tự nhiên',
-          reason: 'Tránh cảm giác đứng tạo dáng cứng.',
-        },
-      ],
-    },
-    group: {
-      scene_detected: 'Cặp đôi / nhóm người (bản thử nghiệm UX)',
-      lighting_note: 'Đảm bảo ánh sáng phủ đều cả nhóm, không có người bị tối mặt.',
-      recommended_lens: '0.5x',
-      recommended_angle: 'eye_level',
-      recommended_angle_label: ANGLE_LABELS.eye_level,
-      composition_score: Math.abs(rollDeg) <= 1.5 ? 80 : 62,
-      angle_tip: `Chuyển 0.5x hoặc lùi xa hơn 1 bước, giữ máy thật thẳng ngang ngực nhóm. ${tiltNote}`,
-      composition_tip: 'Xếp đội hình tam giác hoặc cao thấp so le thay vì đứng một hàng ngang.',
-      pose_tip: 'Cho mọi người khép sát vai về tâm, đếm 3-2-1 chụp 2–3 tấm liên tiếp.',
-      subject_voice_prompt: 'Cả nhà nghiêng nhẹ về giữa, mở to mắt cười tươi nào: một, hai, ba!',
-      avoid_warning: 'Không đứng sát rìa ngoài ống kính góc rộng (dễ bị méo mặt).',
-      recommended_grid: 'thirds',
-      suggested_poses: [
-        {
-          pose_id: 'couple_side_lean',
-          label: 'Cặp đôi tựa vai',
-          reason: 'Tạo sự kết nối tự nhiên cho 2 người.',
-        },
-        {
-          pose_id: 'group_triangle_3',
-          label: 'Nhóm 3 người tam giác',
-          reason: 'Đội hình cân đối, ai cũng nổi bật.',
-        },
-        {
-          pose_id: 'group_row_4',
-          label: 'Gia đình 4 người so le',
-          reason: 'Không ai bị che mặt trong khung hẹp.',
-        },
-      ],
-    },
-    landscape: {
-      scene_detected: 'Phong cảnh / kiến trúc (bản thử nghiệm UX)',
-      lighting_note: 'Ưu tiên giữ trời không cháy sáng — chạm giữ vào vùng sáng nếu cần.',
-      recommended_lens: '0.5x',
-      recommended_angle: 'eye_level',
-      recommended_angle_label: ANGLE_LABELS.eye_level,
-      composition_score: Math.abs(rollDeg) <= 1 ? 86 : 63,
-      angle_tip: `Căn thật thẳng đường chân trời (hiện tại ${rollDeg.toFixed(1)}°).`,
-      composition_tip: 'Áp dụng tỉ lệ 1/3: trời đẹp lấy 2/3 trên, tiền cảnh đẹp lấy 2/3 dưới.',
-      pose_tip: 'Nếu muốn thêm người làm điểm nhấn, cho đứng nhỏ ở giao điểm 1/3 phía dưới.',
-      subject_voice_prompt: 'Bạn đứng xoay lưng nhìn ra khung cảnh nhé, đứng yên 2 giây thôi.',
-      avoid_warning: 'Tránh để đường chân trời cắt ngay giữa khung 50/50 thiếu điểm nhấn.',
-      recommended_grid: 'diagonal',
-      suggested_poses: [
-        {
-          pose_id: 'full_wide_scenery',
-          label: 'Nhỏ giữa khung cảnh rộng',
-          reason: 'Giữ trọn vẻ hùng vĩ của bối cảnh.',
-        },
-        {
-          pose_id: 'dynamic_walk_candid',
-          label: 'Bước đi tự nhiên',
-          reason: 'Thêm sức sống cho ảnh du lịch / phố.',
-        },
-        {
-          pose_id: 'full_lean_wall',
-          label: 'Tựa nhẹ lan can',
-          reason: 'Đẹp cho ảnh view ban công, cầu, bờ kè.',
-        },
-      ],
-    },
-    object_food: {
-      scene_detected: 'Đồ ăn / đồ vật / góc bàn (bản thử nghiệm UX)',
-      lighting_note: 'Ánh sáng xiên từ bên cạnh giúp món ăn/sản phẩm có khối rõ nét hơn.',
-      recommended_lens: '2x',
-      recommended_angle: 'high_angle',
-      recommended_angle_label: ANGLE_LABELS.high_angle,
-      composition_score: 79,
-      angle_tip: 'Đồ phẳng (bánh, sổ, bàn nhiều món) chụp 90° từ trên; ly nước chụp chếch 45°.',
-      composition_tip: 'Dùng tiêu cự 2x để tránh méo ly/đĩa, chừa khoảng trống thoáng 1 bên.',
-      pose_tip: 'Thử đưa một bàn tay vào khung (cầm ly, kéo đĩa nhẹ) để ảnh có câu chuyện.',
-      subject_voice_prompt: 'Cầm nhẹ tay vào quai ly rồi giữ yên một chút để lấy nét nhé.',
-      avoid_warning: 'Tránh để bóng điện thoại đổ thẳng lên mặt bàn hoặc đĩa thức ăn.',
-      recommended_grid: 'golden',
-      suggested_poses: [
-        {
-          pose_id: 'seated_table_prop',
-          label: 'Ngồi bàn cầm đạo cụ',
-          reason: 'Kết hợp gọn giữa người và món/đồ trên bàn.',
-        },
-        {
-          pose_id: 'portrait_chin_rest',
-          label: 'Chống cằm tự nhiên',
-          reason: 'Kéo nét người vào gần vật thể tạo cảm giác ấm áp.',
-        },
-        {
-          pose_id: 'portrait_3_4_angle',
-          label: 'Nghiêng vai 45°',
-          reason: 'Đẹp nếu muốn chuyển sang chụp chân dung cùng bàn.',
-        },
-      ],
-    },
-  };
+  const hasPerson = contextHint !== 'landscape' && contextHint !== 'object_food';
+
+  const basePoses = {
+    auto: [
+      { pose_id: 'portrait_3_4_angle', label: 'Nghiêng vai 45°', reason: 'Dễ đẹp với mọi bối cảnh.' },
+      { pose_id: 'full_leg_extension', label: 'Kéo chân góc thấp', reason: 'Tối ưu tỉ lệ toàn thân.' },
+      { pose_id: 'seated_table_prop', label: 'Ngồi bàn cầm đạo cụ', reason: 'Tự nhiên khi ngồi bàn.' },
+    ],
+    portrait: [
+      { pose_id: 'portrait_3_4_angle', label: 'Nghiêng vai 45°', reason: 'Gọn mặt, dễ bắt sáng.' },
+      { pose_id: 'portrait_chin_rest', label: 'Chống cằm tự nhiên', reason: 'Gọn khung bán thân.' },
+      { pose_id: 'portrait_over_shoulder', label: 'Ngoái qua vai', reason: 'Tạo chuyển động tự nhiên.' },
+    ],
+    full_body: [
+      { pose_id: 'full_leg_extension', label: 'Kéo chân góc thấp', reason: 'Đôi chân trông dài hơn.' },
+      { pose_id: 'full_lean_wall', label: 'Tựa nhẹ tường', reason: 'Thư giãn, không bị cứng.' },
+      { pose_id: 'dynamic_walk_candid', label: 'Bước đi tự nhiên', reason: 'Bắt khoảnh khắc sống động.' },
+    ],
+    group: [
+      { pose_id: 'couple_side_lean', label: 'Cặp đôi tựa vai', reason: 'Gắn kết tự nhiên 2 người.' },
+      { pose_id: 'group_triangle_3', label: 'Nhóm 3 tam giác', reason: 'Cân đối không che nhau.' },
+      { pose_id: 'group_row_4', label: 'Gia đình so le', reason: 'Cao thấp rõ ràng.' },
+    ],
+    landscape: [
+      { pose_id: 'full_wide_scenery', label: 'Nhỏ giữa cảnh rộng', reason: 'Giữ trọn nền đẹp.' },
+      { pose_id: 'dynamic_walk_candid', label: 'Bước qua khung', reason: 'Tạo sức sống cho cảnh.' },
+      { pose_id: 'full_lean_wall', label: 'Tựa lan can', reason: 'Hợp góc phố, cầu, biển.' },
+    ],
+    object_food: [
+      { pose_id: 'seated_table_prop', label: 'Cầm ly / đạo cụ', reason: 'Thêm tay tạo chiều sâu.' },
+      { pose_id: 'portrait_chin_rest', label: 'Chống cằm bên bàn', reason: 'Ghép người cùng món.' },
+      { pose_id: 'portrait_3_4_angle', label: 'Nghiêng vai 45°', reason: 'Dễ chuyển sang chân dung.' },
+    ],
+  }[contextHint];
 
   return {
     source: 'demo_mode',
+    scene_detected: 'Chế độ thử nghiệm AR',
+    has_person: hasPerson,
+    lighting_note: 'Hướng mặt chủ thể về nguồn sáng mềm để nổi khối.',
+    one_line_reason: focusPoint
+      ? 'Lấy chủ thể bạn vừa chạm làm trung tâm bố cục 1/3.'
+      : 'Thu gọn rìa thừa để chủ thể nổi bật ở điểm nhấn.',
+    recommended_lens: contextHint === 'portrait' ? '2x' : contextHint === 'landscape' ? '0.5x' : '1x',
+    recommended_zoom: demoZoom,
+    recommended_angle:
+      contextHint === 'full_body'
+        ? 'low_angle'
+        : contextHint === 'object_food'
+          ? 'high_angle'
+          : pitchDeg < -35
+            ? 'top_down'
+            : 'eye_level',
+    recommended_angle_label:
+      contextHint === 'full_body'
+        ? ANGLE_LABELS.low_angle
+        : contextHint === 'object_food'
+          ? ANGLE_LABELS.high_angle
+          : ANGLE_LABELS.eye_level,
+    target_pitch_deg: contextHint === 'full_body' ? 12 : contextHint === 'object_food' ? -30 : 0,
+    best_crop: demoCrop,
+    subject_point: { x: Math.round(fx), y: Math.round(fy) },
+    clutter_boxes: [{ ymin: 760, xmin: 0, ymax: 980, xmax: 300, label: 'Vùng rìa dễ rối' }],
+    composition_score: Math.abs(rollDeg) <= 1.5 ? 82 : 68,
+    angle_tip: tiltNote,
+    composition_tip: 'Canh chủ thể vào khung sáng vừa thu gọn.',
+    pose_tip: 'Xoay vai 45° nhẹ và thả lỏng bàn tay.',
+    subject_voice_prompt: 'Xoay vai nhẹ sang bên, thả lỏng tay và mỉm cười tự nhiên nhé!',
+    avoid_warning: 'Tránh để đồ vật lộn xộn sát rìa dưới khung hình.',
+    recommended_grid: contextHint === 'portrait' ? 'golden' : 'thirds',
+    suggested_poses: basePoses,
     analyzed_at: new Date().toISOString(),
-    ...templates[contextHint],
   };
 }
 
@@ -272,10 +197,14 @@ function normalizeAngle(val: unknown): AICoachResult['recommended_angle'] {
 export async function analyzeCameraFrame(input: AnalyzeFrameInput): Promise<AICoachResult> {
   const trimmedUrl = input.proxyUrl.trim().replace(/\/+$/, '');
 
-  // If no backend proxy is configured yet, return realistic demo guidance so UX can be tested immediately.
   if (!trimmedUrl) {
-    await new Promise((resolve) => setTimeout(resolve, 900));
-    return buildDemoCoaching(input.contextHint, input.rollDeg, input.pitchDeg);
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+    return buildDemoCoaching(
+      input.contextHint,
+      input.rollDeg,
+      input.pitchDeg,
+      input.focusPoint,
+    );
   }
 
   const imageBase64 = await compressFrameForAI(input.imageUri);
@@ -296,6 +225,7 @@ export async function analyzeCameraFrame(input: AnalyzeFrameInput): Promise<AICo
           roll_deg: input.rollDeg,
           pitch_deg: input.pitchDeg,
         },
+        focus_point: input.focusPoint ?? null,
         active_pose_id: input.activePoseId ?? null,
         available_poses: POSE_CATALOG.map((p) => ({
           id: p.id,
@@ -333,6 +263,13 @@ export async function analyzeCameraFrame(input: AnalyzeFrameInput): Promise<AICo
         };
       });
 
+    const fallback = buildDemoCoaching(
+      input.contextHint,
+      input.rollDeg,
+      input.pitchDeg,
+      input.focusPoint,
+    );
+
     const angle = normalizeAngle(data.recommended_angle);
     const lens =
       data.recommended_lens === '0.5x' ||
@@ -341,16 +278,54 @@ export async function analyzeCameraFrame(input: AnalyzeFrameInput): Promise<AICo
         ? data.recommended_lens
         : '1x';
 
+    const bestCrop = normalizeBox(data.best_crop, fallback.best_crop);
+    const cropCenterX = (bestCrop.xmin + bestCrop.xmax) / 2;
+    const cropCenterY = (bestCrop.ymin + bestCrop.ymax) / 2;
+    const subjectPoint = normalizePoint(data.subject_point, {
+      x: Math.round(cropCenterX),
+      y: Math.round(cropCenterY),
+    });
+
+    const rawClutter = Array.isArray(data.clutter_boxes) ? data.clutter_boxes : [];
+    const clutterBoxes = rawClutter
+      .slice(0, 2)
+      .map((box) => normalizeBox(box, { ymin: 0, xmin: 0, ymax: 0, xmax: 0 }))
+      .filter((box) => box.ymax - box.ymin >= 120 && box.xmax - box.xmin >= 120);
+
+    const cropSpan = Math.max(
+      (bestCrop.xmax - bestCrop.xmin) / 1000,
+      (bestCrop.ymax - bestCrop.ymin) / 1000,
+    );
+    const derivedZoom = clamp(1 / Math.max(0.42, cropSpan), 1.0, 2.4);
+    const recommendedZoom =
+      typeof data.recommended_zoom === 'number'
+        ? Number(clamp(data.recommended_zoom, 1.0, 2.6).toFixed(2))
+        : Number(derivedZoom.toFixed(2));
+
+    const targetPitchDeg =
+      typeof data.target_pitch_deg === 'number'
+        ? Math.round(clamp(data.target_pitch_deg, -90, 45))
+        : fallback.target_pitch_deg;
+
     return {
       source: 'cloud_ai',
       scene_detected: String(data.scene_detected ?? 'Khung cảnh đã phân tích'),
+      has_person: typeof data.has_person === 'boolean' ? data.has_person : true,
       lighting_note: String(data.lighting_note ?? 'Chú ý hướng sáng chính chiếu vào chủ thể.'),
+      one_line_reason: String(
+        data.one_line_reason ?? data.composition_tip ?? 'Bố cục gọn gàng, chủ thể nổi bật.',
+      ),
       recommended_lens: lens,
+      recommended_zoom: recommendedZoom,
       recommended_angle: angle,
       recommended_angle_label:
         typeof data.recommended_angle_label === 'string'
           ? data.recommended_angle_label
           : ANGLE_LABELS[angle],
+      target_pitch_deg: targetPitchDeg,
+      best_crop: bestCrop,
+      subject_point: subjectPoint,
+      clutter_boxes: clutterBoxes,
       composition_score:
         typeof data.composition_score === 'number'
           ? Math.max(0, Math.min(100, Math.round(data.composition_score)))
@@ -363,10 +338,7 @@ export async function analyzeCameraFrame(input: AnalyzeFrameInput): Promise<AICo
       ),
       avoid_warning: String(data.avoid_warning ?? 'Tránh cắt sát khớp hoặc ngược sáng mạnh.'),
       recommended_grid: normalizeGrid(data.recommended_grid),
-      suggested_poses:
-        suggestedPoses.length > 0
-          ? suggestedPoses
-          : buildDemoCoaching(input.contextHint, input.rollDeg, input.pitchDeg).suggested_poses,
+      suggested_poses: suggestedPoses.length > 0 ? suggestedPoses : fallback.suggested_poses,
       analyzed_at: new Date().toISOString(),
     };
   } finally {

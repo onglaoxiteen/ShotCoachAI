@@ -1,8 +1,10 @@
 /**
  * ShotCoach AI — Cloudflare Worker Proxy for Cloud Multimodal AI (Gemini API)
  *
+ * Returns Doka-style visual composition coordinates (best_crop, subject_point, clutter_boxes,
+ * target_pitch_deg, recommended_zoom) plus Vietnamese pose & voice guidance.
+ *
  * Keeps GEMINI_API_KEY strictly on the server (never inside the iOS .ipa).
- * Deploy free on Cloudflare Workers (100,000 req/day free tier).
  */
 
 export interface Env {
@@ -27,6 +29,11 @@ interface CoachRequestBody {
     roll_deg?: number;
     pitch_deg?: number;
   };
+  /** User-tapped focus/metering point in [0..1000] space */
+  focus_point?: {
+    x: number;
+    y: number;
+  } | null;
   active_pose_id?: string | null;
   available_poses?: IncomingPose[];
 }
@@ -57,43 +64,33 @@ function buildSystemPrompt(body: CoachRequestBody): string {
 
   const roll = body.sensors?.roll_deg ?? 0;
   const pitch = body.sensors?.pitch_deg ?? 0;
+  const focusNote = body.focus_point
+    ? `Người dùng VỪA CHẠM màn hình tại tọa độ (x=${Math.round(body.focus_point.x)}, y=${Math.round(body.focus_point.y)}) trên thang [0..1000]. HÃY coi đối tượng/vùng tại đó là CHỦ THỂ CHÍNH khi tính best_crop và subject_point.`
+    : 'Người dùng chưa chạm chọn chủ thể cụ thể — tự xác định chủ thể nổi bật nhất trong khung.';
 
-  return `Bạn là chuyên gia hướng dẫn chụp ảnh bằng iPhone thân thiện, nói tiếng Việt tự nhiên cho người dùng phổ thông.
-Hãy quan sát khung hình hiện tại (bất kỳ bối cảnh nào: người, nhóm bạn, đồ ăn, vật thể, kiến trúc, phong cảnh, đường phố, quán nước, trong nhà...) và đưa ra lời khuyên ngắn gọn, thực tế ngay lúc bấm máy.
+  return `Bạn là đạo diễn bố cục camera AI trực quan cho người dùng iPhone phổ thông tại Việt Nam.
+Mục tiêu quan trọng nhất là TRẢ TỌA ĐỘ HÌNH HỌC CHÍNH XÁC để app vẽ khung dẫn đường trực tiếp trên camera (người dùng chỉ xoay cổ tay và zoom, hạn chế tối đa đọc chữ!).
 
-Thông số cảm biến iPhone hiện tại:
-- Độ nghiêng ngang (roll): ${roll.toFixed(1)}° (gần 0° là thẳng)
-- Góc máy dọc (pitch): ${pitch}° (> 14° là góc thấp hướng lên, < -18° là góc cao chúi xuống, < -55° là chụp từ trên xuống 90°)
-- Gợi ý chế độ người dùng chọn: ${body.context_hint ?? 'auto'}
+Thông số hiện tại:
+- Roll (nghiêng ngang): ${roll.toFixed(1)}° (gần 0° là thẳng)
+- Pitch (góc máy dọc): ${pitch}° (> 14° là góc thấp hướng lên, < -18° là góc cao chúi xuống, < -55° là chụp từ trên xuống 90°)
+- Gợi ý chế độ: ${body.context_hint ?? 'auto'}
+- ${focusNote}
 
-Danh sách khung dáng có sẵn trong app (chỉ được chọn pose_id nằm trong danh sách này):
+Danh sách khung dáng (chỉ được chọn pose_id có trong danh sách này):
 ${poseList || '- portrait_3_4_angle: Nghiêng vai 45°\n- full_leg_extension: Kéo chân góc thấp\n- seated_table_prop: Ngồi bàn cầm đạo cụ'}
 
-Quy tắc bắt buộc:
-1. Trả về DUY NHẤT JSON hợp lệ khớp schema, KHÔNG bọc markdown.
-2. Mỗi lời khuyên ngắn gọn, súc tích (tối đa 16–20 chữ), dễ đọc lướt ngoài trời nắng.
-3. Dùng ngôn ngữ đời thường ("xóa phông nhẹ", "hạ máy ngang hông", "quay về phía cửa sổ"), tránh thuật ngữ hàn lâm.
-4. Nếu trong ảnh không có người, pose_tip vẫn đưa gợi ý tương tác (ví dụ thêm bàn tay cầm đồ vật, hướng chụp) và chọn pose_id dự phòng gần nhất.
-5. subject_voice_prompt là 1 câu ngắn dễ thương để đọc trực tiếp cho người được chụp.
-
-Schema JSON bắt buộc:
-{
-  "scene_detected": "Tên bối cảnh ngắn gọn bằng tiếng Việt",
-  "lighting_note": "Nhận xét nhanh về ánh sáng và cách xử lý",
-  "recommended_lens": "0.5x" | "1x" | "2x",
-  "recommended_angle": "low_angle" | "eye_level" | "high_angle" | "top_down" | "over_shoulder",
-  "recommended_angle_label": "Mô tả góc máy ngắn",
-  "composition_score": 0-100,
-  "angle_tip": "Chỉ dẫn cụ thể cho người cầm máy",
-  "composition_tip": "Chỉ dẫn sắp xếp bố cục cụ thể",
-  "pose_tip": "Chỉ dẫn tạo dáng hoặc đặt chủ thể cụ thể",
-  "subject_voice_prompt": "Câu ngắn đọc cho mẫu ảnh",
-  "avoid_warning": "1 lỗi cụ thể cần tránh trong khung hình này",
-  "recommended_grid": "thirds" | "golden" | "diagonal" | "off",
-  "suggested_poses": [
-    { "pose_id": "<id hợp lệ>", "label": "Tên ngắn", "reason": "Vì sao hợp cảnh này" }
-  ]
-}`;
+Quy tắc tọa độ [0..1000] (gốc trên-trái x=0,y=0; dưới-phải x=1000,y=1000):
+1. subject_point: tâm của chủ thể chính (người, khuôn mặt, ly cà phê, bình hoa, điểm nhấn cảnh...).
+2. best_crop: khung cắt ĐẸP NHẤT (tỉ lệ dọc gần với ảnh gốc, nằm trọn trong [0..1000]) giúp bố cục gọn, loại bỏ vùng lộn xộn ở rìa và đặt chủ thể đúng điểm nhấn (1/3 hoặc trung tâm cân đối).
+   - Nếu bố cục hiện tại đã rất đẹp, đặt best_crop gần [0..950].
+   - Nếu thừa nền/đồ rối, thu gọn best_crop vào vùng đẹp (ví dụ rộng 500–750) để app zoom mượt vào đó.
+   - Đảm bảo ymin < ymax, xmin < xmax, chiều rộng và chiều cao tối thiểu 380.
+3. recommended_zoom: mức zoom phù hợp tương ứng kích thước best_crop (1.0 đến 2.4).
+4. clutter_boxes: tối đa 2 vùng vật thể rối/thừa ở rìa hoặc tiền cảnh cần tránh (nếu khung sạch thì trả mảng rỗng []).
+5. has_person: true nếu có người rõ trong khung, false nếu chỉ là đồ vật/cảnh/đồ ăn.
+6. target_pitch_deg: góc dọc mong muốn (chân dung toàn thân kéo chân: +8 đến +16; ngang mắt: 0; bàn ăn/ly nước: -25 đến -45; flat-lay: -78 đến -90).
+7. Các câu chữ (one_line_reason, angle_tip, composition_tip, pose_tip, lighting_note, avoid_warning) PHẢI cực ngắn, tự nhiên tiếng Việt (tối đa 12–16 chữ).`;
 }
 
 export default {
@@ -107,7 +104,7 @@ export default {
 
     if (request.method === 'GET' && url.pathname === '/health') {
       return jsonResponse(
-        { ok: true, model: env.AI_MODEL || 'gemini-3.5-flash-lite' },
+        { ok: true, model: env.AI_MODEL || 'gemini-3.5-flash-lite', version: 'v2-visual-ar' },
         200,
         corsOrigin,
       );
@@ -132,7 +129,6 @@ export default {
       return jsonResponse({ error: 'image_base64 is required' }, 400, corsOrigin);
     }
 
-    // Rough guard (~2MB base64 limit)
     if (body.image_base64.length > 2_500_000) {
       return jsonResponse({ error: 'Image payload too large' }, 413, corsOrigin);
     }
@@ -142,14 +138,33 @@ export default {
       model,
     )}:generateContent`;
 
+    const boxSchema = {
+      type: 'OBJECT',
+      required: ['ymin', 'xmin', 'ymax', 'xmax'],
+      properties: {
+        ymin: { type: 'INTEGER', minimum: 0, maximum: 1000 },
+        xmin: { type: 'INTEGER', minimum: 0, maximum: 1000 },
+        ymax: { type: 'INTEGER', minimum: 0, maximum: 1000 },
+        xmax: { type: 'INTEGER', minimum: 0, maximum: 1000 },
+        label: { type: 'STRING' },
+      },
+    };
+
     const responseSchema = {
       type: 'OBJECT',
       required: [
         'scene_detected',
+        'has_person',
         'lighting_note',
+        'one_line_reason',
         'recommended_lens',
+        'recommended_zoom',
         'recommended_angle',
         'recommended_angle_label',
+        'target_pitch_deg',
+        'best_crop',
+        'subject_point',
+        'clutter_boxes',
         'composition_score',
         'angle_tip',
         'composition_tip',
@@ -161,13 +176,31 @@ export default {
       ],
       properties: {
         scene_detected: { type: 'STRING' },
+        has_person: { type: 'BOOLEAN' },
         lighting_note: { type: 'STRING' },
+        one_line_reason: { type: 'STRING' },
         recommended_lens: { type: 'STRING', enum: ['0.5x', '1x', '2x'] },
+        recommended_zoom: { type: 'NUMBER', minimum: 1, maximum: 2.6 },
         recommended_angle: {
           type: 'STRING',
           enum: ['low_angle', 'eye_level', 'high_angle', 'top_down', 'over_shoulder'],
         },
         recommended_angle_label: { type: 'STRING' },
+        target_pitch_deg: { type: 'INTEGER', minimum: -90, maximum: 45 },
+        best_crop: boxSchema,
+        subject_point: {
+          type: 'OBJECT',
+          required: ['x', 'y'],
+          properties: {
+            x: { type: 'INTEGER', minimum: 0, maximum: 1000 },
+            y: { type: 'INTEGER', minimum: 0, maximum: 1000 },
+          },
+        },
+        clutter_boxes: {
+          type: 'ARRAY',
+          maxItems: 2,
+          items: boxSchema,
+        },
         composition_score: { type: 'INTEGER', minimum: 0, maximum: 100 },
         angle_tip: { type: 'STRING' },
         composition_tip: { type: 'STRING' },
@@ -196,7 +229,7 @@ export default {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'x-goog-api-key': env.GEMINI_API_KEY,
+        'x-goog-api-key': env.GEMINI_API_KEY.trim(),
       },
       body: JSON.stringify({
         contents: [
