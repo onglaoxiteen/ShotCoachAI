@@ -110,6 +110,18 @@ export interface AppSettings {
   showHorizon: boolean;
 }
 
+export type AppTab = 'camera' | 'album' | 'me';
+
+export interface DraftPhoto {
+  id: string;
+  uri: string;
+  createdAt: string;
+  savedToLibrary: boolean;
+  contextHint: ContextHint;
+  source: 'camera' | 'imported';
+  aiResult?: AICoachResult | null;
+}
+
 export interface ContextOption {
   id: ContextHint;
   label: string;

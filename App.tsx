@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -36,21 +36,30 @@ import { DotScanOverlay } from './src/components/DotScanOverlay';
 import { ARComposeOverlay } from './src/components/ARComposeOverlay';
 import { FocusReticle } from './src/components/FocusReticle';
 import { ComposeBottomStrip } from './src/components/ComposeBottomStrip';
+import { FloatingTabBar } from './src/components/FloatingTabBar';
+import { AlbumScreen } from './src/components/AlbumScreen';
+import { ProfileSettingsScreen } from './src/components/ProfileSettingsScreen';
 import { AIConsentModal } from './src/components/AIConsentModal';
 import { CoachSuggestionSheet } from './src/components/CoachSuggestionSheet';
 import { PosePickerModal } from './src/components/PosePickerModal';
-import { SettingsModal } from './src/components/SettingsModal';
-import { PhotoReviewModal } from './src/components/PhotoReviewModal';
 import { getPoseById } from './src/data/poseCatalog';
 import { useCameraSensors } from './src/hooks/useCameraSensors';
 import { analyzeCameraFrame } from './src/services/aiCoach';
+import {
+  deleteDraftsFromStore,
+  loadDrafts,
+  saveDraftFromTempUri,
+  updateDraftInStore,
+} from './src/services/draftStore';
 import { DEFAULT_SETTINGS, loadSettings, saveSettings } from './src/services/storage';
 import {
   AICoachResult,
   AIComposePhase,
   AppSettings,
+  AppTab,
   CONTEXT_OPTIONS,
   ContextHint,
+  DraftPhoto,
   GridMode,
   NormalizedPoint,
   RecommendedLens,
@@ -71,15 +80,25 @@ const LENS_FALLBACK_ZOOM: Record<RecommendedLens, number> = {
 };
 
 function zoomMultiplierToValue(multiplier: number): number {
-  // Smooth mapping: 1.0x -> 0, 2.0x -> 0.22, 2.6x -> 0.34
   const clamped = Math.max(1.0, Math.min(2.6, multiplier));
   return Number(((clamped - 1.0) * 0.21).toFixed(3));
 }
 
-function CameraCoachApp() {
+function ShotCoachMainApp() {
   const cameraRef = useRef<CameraView | null>(null);
   const [permission, requestPermission] = useCameraPermissions();
 
+  // Main Doka-style 3-tab shell: Camera | Album | Me
+  const [activeTab, setActiveTab] = useState<AppTab>('camera');
+  const [albumDetailOpen, setAlbumDetailOpen] = useState(false);
+
+  // Persistent Draft Library
+  const [drafts, setDrafts] = useState<DraftPhoto[]>([]);
+  const [analyzingDraftId, setAnalyzingDraftId] = useState<string | null>(null);
+  const [savingIds, setSavingIds] = useState<string[]>([]);
+  const [savedToast, setSavedToast] = useState(false);
+
+  // Settings & Camera Controls
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [gridMode, setGridMode] = useState<GridMode>('thirds');
   const [contextHint, setContextHint] = useState<ContextHint>('auto');
@@ -92,19 +111,20 @@ function CameraCoachApp() {
   const [timerSec, setTimerSec] = useState<0 | 3 | 5>(0);
   const [countdown, setCountdown] = useState<number | null>(null);
 
-  // Tap-to-focus & Exposure Metering state
+  // Tap-to-focus & EV Metering state
   const [focusTap, setFocusTap] = useState<{ x: number; y: number } | null>(null);
   const [focusNormalized, setFocusNormalized] = useState<NormalizedPoint | null>(null);
   const [focusVisible, setFocusVisible] = useState(false);
   const [focusLocked, setFocusLocked] = useState(false);
   const [evValue, setEvValue] = useState(0);
   const focusHideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isAdjustingEvRef = useRef(false);
 
-  // Subtle dark shutter blink (zero harsh white strobe at night)
+  // Subtle dark shutter blink
   const shutterBlink = useRef(new Animated.Value(0)).current;
 
-  // 4-step Doka-style AI Compose state
+  // Focused 4-step AI Compose state
   const [composePhase, setComposePhase] = useState<AIComposePhase>('idle');
   const [tipCycleIdx, setTipCycleIdx] = useState(0);
   const zoomAnimTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -114,31 +134,32 @@ function CameraCoachApp() {
   const [viewSize, setViewSize] = useState({ width: 0, height: 0 });
 
   const [isSpeaking, setIsSpeaking] = useState(false);
-  const [isAnalyzingStatic, setIsAnalyzingStatic] = useState(false);
   const [aiResult, setAiResult] = useState<AICoachResult | null>(null);
   const [showCoachSheet, setShowCoachSheet] = useState(false);
   const [showPosePicker, setShowPosePicker] = useState(false);
-  const [showSettings, setShowSettings] = useState(false);
   const [showConsentModal, setShowConsentModal] = useState(false);
-  const [pendingAnalyzeUri, setPendingAnalyzeUri] = useState<string | null>(null);
+  const [pendingConsentAction, setPendingConsentAction] = useState<
+    { kind: 'compose' } | { kind: 'draft'; draft: DraftPhoto } | null
+  >(null);
 
-  const [reviewUri, setReviewUri] = useState<string | null>(null);
-  const [isSavingPhoto, setIsSavingPhoto] = useState(false);
-  const [photoSaved, setPhotoSaved] = useState(false);
-
-  const sensors = useCameraSensors(settings.showHorizon || composePhase !== 'idle');
-  const activePose = getPoseById(activePoseId);
-  const isAnalyzing = composePhase === 'scanning' || isAnalyzingStatic;
   const isComposeMode = composePhase !== 'idle';
+  const cameraActive = activeTab === 'camera';
+  const sensors = useCameraSensors(cameraActive && (settings.showHorizon || isComposeMode));
+  const activePose = getPoseById(activePoseId);
+
+  const savedCount = useMemo(
+    () => drafts.filter((d) => d.savedToLibrary).length,
+    [drafts],
+  );
 
   useEffect(() => {
     loadSettings().then((loaded) => {
       setSettings(loaded);
       setGridMode(loaded.defaultGrid);
     });
+    loadDrafts().then(setDrafts);
   }, []);
 
-  // Rotate concise 1-line tip pill every 4s in ready state
   useEffect(() => {
     if (composePhase !== 'ready') return;
     const id = setInterval(() => {
@@ -151,6 +172,7 @@ function CameraCoachApp() {
     return () => {
       if (focusHideTimerRef.current) clearTimeout(focusHideTimerRef.current);
       if (zoomAnimTimerRef.current) clearInterval(zoomAnimTimerRef.current);
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     };
   }, []);
 
@@ -169,15 +191,13 @@ function CameraCoachApp() {
     if (Platform.OS !== 'ios' || !cameraRef.current) return;
     try {
       const lenses = await cameraRef.current.getAvailableLensesAsync();
-      if (Array.isArray(lenses)) {
-        setAvailableLenses(lenses);
-      }
+      if (Array.isArray(lenses)) setAvailableLenses(lenses);
     } catch {
-      // Fallback silently to software zoom mapping
+      // Graceful fallback
     }
   }, []);
 
-  const getSelectedLensDeviceType = (): string | undefined => {
+  const selectedLensDeviceType = useMemo(() => {
     if (Platform.OS !== 'ios' || facing !== 'back' || availableLenses.length === 0) {
       return undefined;
     }
@@ -187,11 +207,8 @@ function CameraCoachApp() {
         : lens === '2x'
           ? 'AVCaptureDeviceTypeBuiltInTelephotoCamera'
           : 'AVCaptureDeviceTypeBuiltInWideAngleCamera';
-    const match = availableLenses.find((l) => l.deviceType === targetType);
-    return match?.deviceType;
-  };
-
-  const selectedLensDeviceType = getSelectedLensDeviceType();
+    return availableLenses.find((l) => l.deviceType === targetType)?.deviceType;
+  }, [availableLenses, facing, lens]);
 
   const applyLens = useCallback(
     (nextLens: RecommendedLens) => {
@@ -216,7 +233,6 @@ function CameraCoachApp() {
     if (locked || isAdjustingEvRef.current) return;
     focusHideTimerRef.current = setTimeout(() => {
       setFocusVisible(false);
-      // Clear pinned focus point when reticle auto-dismisses so hint never gets stuck
       setFocusNormalized(null);
       setEvValue(0);
     }, 3400);
@@ -226,7 +242,6 @@ function CameraCoachApp() {
     (event: GestureResponderEvent) => {
       if (composePhase === 'scanning' || viewSize.width <= 0 || viewSize.height <= 0) return;
       const { locationX, locationY } = event.nativeEvent;
-      // Ignore taps right at top bar edges
       if (locationY < 86 || locationY > viewSize.height - 20) return;
 
       setFocusTap({ x: locationX, y: locationY });
@@ -239,12 +254,10 @@ function CameraCoachApp() {
       setEvValue(0);
       Haptics.selectionAsync().catch(() => {});
 
-      // Pulse iOS autofocus mode briefly to re-trigger focus sweep
       if (Platform.OS === 'ios') {
         setAutofocusMode('on');
         setTimeout(() => setAutofocusMode('off'), 260);
       }
-
       scheduleFocusHide(false);
     },
     [composePhase, scheduleFocusHide, viewSize.height, viewSize.width],
@@ -290,8 +303,7 @@ function CameraCoachApp() {
     setComposePhase('zoom_frame');
     if (aiResult) {
       setGridMode(aiResult.recommended_grid);
-      const desiredZoomVal = zoomMultiplierToValue(aiResult.recommended_zoom);
-      smoothZoomTo(desiredZoomVal);
+      smoothZoomTo(zoomMultiplierToValue(aiResult.recommended_zoom));
     }
   }, [aiResult, smoothZoomTo]);
 
@@ -309,26 +321,6 @@ function CameraCoachApp() {
       });
     }
   }, [aiResult, settings.voiceEnabled]);
-
-  const cycleGrid = () => {
-    const nextIdx = (GRID_ORDER.indexOf(gridMode) + 1) % GRID_ORDER.length;
-    const nextGrid = GRID_ORDER[nextIdx];
-    setGridMode(nextGrid);
-    persistSettings({ ...settings, defaultGrid: nextGrid });
-    Haptics.selectionAsync().catch(() => {});
-  };
-
-  const cycleFlash = () => {
-    const order: FlashMode[] = ['off', 'auto', 'on'];
-    setFlash(order[(order.indexOf(flash) + 1) % order.length]);
-    Haptics.selectionAsync().catch(() => {});
-  };
-
-  const cycleTimer = () => {
-    const order: (0 | 3 | 5)[] = [0, 3, 5];
-    setTimerSec(order[(order.indexOf(timerSec) + 1) % order.length]);
-    Haptics.selectionAsync().catch(() => {});
-  };
 
   const speakVietnamese = useCallback(async (text: string) => {
     try {
@@ -351,109 +343,109 @@ function CameraCoachApp() {
     }
   }, []);
 
-  const runAIAnalysis = useCallback(
-    async (explicitUri?: string) => {
-      const isStaticPhoto = !!explicitUri;
-      if (isStaticPhoto) {
-        setIsAnalyzingStatic(true);
-      } else {
-        setComposePhase('scanning');
-        setFocusVisible(false);
-      }
-
-      try {
-        let targetUri = explicitUri;
-        if (!targetUri) {
-          if (!cameraRef.current) {
-            setComposePhase('idle');
-            Alert.alert('Chưa sẵn sàng', 'Hãy mở camera hoặc chọn ảnh từ thư viện để AI phân tích.');
-            return;
-          }
-          const frame = await cameraRef.current.takePictureAsync({
-            quality: 0.5,
-            skipProcessing: true,
-          });
-          if (!frame?.uri) {
-            throw new Error('Không lấy được khung hình từ camera.');
-          }
-          targetUri = frame.uri;
-        }
-
-        const result = await analyzeCameraFrame({
-          imageUri: targetUri,
-          contextHint,
-          rollDeg: sensors.rollDeg,
-          pitchDeg: sensors.pitchDeg,
-          proxyUrl: settings.proxyUrl,
-          focusPoint: isStaticPhoto ? null : focusNormalized,
-          activePoseId,
-        });
-
-        setAiResult(result);
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-
-        if (isStaticPhoto) {
-          setShowCoachSheet(true);
-        } else {
-          // Enter Doka-style visual AR coaching flow directly on live camera!
-          setComposePhase('aim_ring');
-        }
-      } catch (err) {
-        if (!isStaticPhoto) setComposePhase('idle');
-        const message =
-          err instanceof Error ? err.message : 'Không thể phân tích khung hình lúc này.';
-        Alert.alert('Lỗi AI gợi ý', message);
-      } finally {
-        if (isStaticPhoto) setIsAnalyzingStatic(false);
-      }
-    },
-    [
-      activePoseId,
-      contextHint,
-      focusNormalized,
-      sensors.pitchDeg,
-      sensors.rollDeg,
-      settings.proxyUrl,
-    ],
-  );
-
-  const handleRequestAI = useCallback(
-    (explicitUri?: string) => {
-      if (!explicitUri && composePhase !== 'idle') {
-        handleExitCompose();
+  const runLiveCompose = useCallback(async () => {
+    setComposePhase('scanning');
+    setFocusVisible(false);
+    try {
+      if (!cameraRef.current) {
+        setComposePhase('idle');
+        Alert.alert('Chưa sẵn sàng', 'Hãy mở camera để AI quét khung cảnh.');
         return;
       }
+      const frame = await cameraRef.current.takePictureAsync({
+        quality: 0.5,
+        skipProcessing: true,
+      });
+      if (!frame?.uri) throw new Error('Không lấy được khung hình từ camera.');
+
+      const result = await analyzeCameraFrame({
+        imageUri: frame.uri,
+        contextHint,
+        rollDeg: sensors.rollDeg,
+        pitchDeg: sensors.pitchDeg,
+        proxyUrl: settings.proxyUrl,
+        focusPoint: focusNormalized,
+        activePoseId,
+      });
+
+      setAiResult(result);
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      setComposePhase('aim_ring');
+    } catch (err) {
+      setComposePhase('idle');
+      const message =
+        err instanceof Error ? err.message : 'Không thể phân tích khung hình lúc này.';
+      Alert.alert('Lỗi AI gợi ý', message);
+    }
+  }, [
+    activePoseId,
+    contextHint,
+    focusNormalized,
+    sensors.pitchDeg,
+    sensors.rollDeg,
+    settings.proxyUrl,
+  ]);
+
+  const runDraftAnalysis = useCallback(
+    async (draft: DraftPhoto) => {
+      setAnalyzingDraftId(draft.id);
+      try {
+        const result = await analyzeCameraFrame({
+          imageUri: draft.uri,
+          contextHint: draft.contextHint,
+          rollDeg: 0,
+          pitchDeg: 0,
+          proxyUrl: settings.proxyUrl,
+        });
+        const updated = await updateDraftInStore(draft.id, { aiResult: result });
+        setDrafts(updated);
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Không thể chấm điểm ảnh lúc này.';
+        Alert.alert('Lỗi chấm điểm AI', msg);
+      } finally {
+        setAnalyzingDraftId(null);
+      }
+    },
+    [settings.proxyUrl],
+  );
+
+  const ensureConsentThenRun = useCallback(
+    (action: { kind: 'compose' } | { kind: 'draft'; draft: DraftPhoto }) => {
       if (settings.aiConsentAccepted === null) {
-        setPendingAnalyzeUri(explicitUri ?? null);
+        setPendingConsentAction(action);
         setShowConsentModal(true);
         return;
       }
       if (settings.aiConsentAccepted === false && settings.proxyUrl.trim()) {
         Alert.alert(
           'Đang ở chế độ offline',
-          'Bạn đã chọn không gửi ảnh lên AI bên thứ ba. Mở Cài đặt nếu muốn bật lại.',
+          'Bạn đã chọn không gửi ảnh lên AI bên thứ ba. Mở tab "Tôi" để bật lại.',
           [
             { text: 'Đóng', style: 'cancel' },
-            { text: 'Mở Cài đặt', onPress: () => setShowSettings(true) },
+            { text: 'Mở tab Tôi', onPress: () => setActiveTab('me') },
           ],
         );
         return;
       }
-      runAIAnalysis(explicitUri);
+      if (action.kind === 'compose') {
+        runLiveCompose();
+      } else {
+        runDraftAnalysis(action.draft);
+      }
     },
-    [composePhase, handleExitCompose, runAIAnalysis, settings.aiConsentAccepted, settings.proxyUrl],
+    [runDraftAnalysis, runLiveCompose, settings.aiConsentAccepted, settings.proxyUrl],
   );
 
-  const handlePickLibraryPhoto = async () => {
-    const picked = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
-      quality: 0.85,
-    });
-    if (picked.canceled || !picked.assets[0]?.uri) return;
-    setReviewUri(picked.assets[0].uri);
-    setPhotoSaved(true);
+  const handleComposeButton = () => {
+    if (isComposeMode) {
+      handleExitCompose();
+      return;
+    }
+    ensureConsentThenRun({ kind: 'compose' });
   };
 
+  // Shutter silently saves into the in-app Draft Library so user can keep shooting smoothly
   const takePhotoNow = useCallback(async () => {
     if (!cameraRef.current) return;
     try {
@@ -468,14 +460,23 @@ function CameraCoachApp() {
         quality: 0.92,
       });
       if (photo?.uri) {
-        setReviewUri(photo.uri);
-        setPhotoSaved(false);
+        const draft = await saveDraftFromTempUri({
+          tempUri: photo.uri,
+          contextHint,
+          source: 'camera',
+          aiResult: composePhase === 'ready' ? aiResult : null,
+        });
+        setDrafts((prev) => [draft, ...prev]);
+
+        if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+        setSavedToast(true);
+        toastTimerRef.current = setTimeout(() => setSavedToast(false), 1400);
       }
     } catch {
       shutterBlink.setValue(0);
       Alert.alert('Không chụp được ảnh', 'Vui lòng thử lại.');
     }
-  }, [shutterBlink]);
+  }, [aiResult, composePhase, contextHint, shutterBlink]);
 
   const handleShutterPress = () => {
     if (countdown !== null || composePhase === 'scanning') return;
@@ -499,529 +500,588 @@ function CameraCoachApp() {
     }, 1000);
   };
 
-  const handleSavePhoto = async () => {
-    if (!reviewUri) return;
-    setIsSavingPhoto(true);
+  const handleImportFromLibrary = async () => {
+    const picked = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      quality: 0.88,
+    });
+    if (picked.canceled || !picked.assets[0]?.uri) return;
+    const draft = await saveDraftFromTempUri({
+      tempUri: picked.assets[0].uri,
+      contextHint,
+      source: 'imported',
+    });
+    setDrafts((prev) => [draft, ...prev]);
+    setActiveTab('album');
+  };
+
+  const handleSaveDraftsToPhotos = async (ids: string[]) => {
+    const targets = drafts.filter((d) => ids.includes(d.id) && !d.savedToLibrary);
+    if (targets.length === 0) return;
+    setSavingIds((prev) => Array.from(new Set([...prev, ...targets.map((t) => t.id)])));
     try {
       const perm = await MediaLibrary.requestPermissionsAsync(true);
       if (!perm.granted) {
         Alert.alert('Cần quyền Thư viện Ảnh', 'Hãy cho phép ứng dụng lưu ảnh vào iPhone.');
         return;
       }
-      await MediaLibrary.Asset.create(reviewUri);
-      setPhotoSaved(true);
+      let nextList = drafts;
+      for (const item of targets) {
+        await MediaLibrary.Asset.create(item.uri);
+        nextList = await updateDraftInStore(item.id, { savedToLibrary: true });
+      }
+      setDrafts(nextList);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      if (targets.length > 1) {
+        Alert.alert('Đã lưu', `Đã lưu ${targets.length} ảnh vào thư viện Ảnh iPhone.`);
+      }
     } catch (err) {
       const detail = err instanceof Error ? err.message : 'Lỗi không xác định.';
       Alert.alert('Lưu thất bại', `Không thể lưu ảnh vào thư viện: ${detail}`);
     } finally {
-      setIsSavingPhoto(false);
+      setSavingIds((prev) => prev.filter((id) => !ids.includes(id)));
     }
   };
 
-  const handleApplyLensAndGrid = (nextLens: RecommendedLens, nextGrid: GridMode) => {
-    applyLens(nextLens);
-    setGridMode(nextGrid);
-    Haptics.selectionAsync().catch(() => {});
-    setShowCoachSheet(false);
+  const handleDeleteDrafts = async (ids: string[]) => {
+    const next = await deleteDraftsFromStore(ids);
+    setDrafts(next);
   };
 
-  // Subtle brightness/darkness visual metering overlay while EV slider is adjusted
+  const handleClearSavedDrafts = async () => {
+    const savedIds = drafts.filter((d) => d.savedToLibrary).map((d) => d.id);
+    if (savedIds.length === 0) return;
+    await handleDeleteDrafts(savedIds);
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+  };
+
+  const cycleGrid = () => {
+    const nextGrid = GRID_ORDER[(GRID_ORDER.indexOf(gridMode) + 1) % GRID_ORDER.length];
+    setGridMode(nextGrid);
+    persistSettings({ ...settings, defaultGrid: nextGrid });
+    Haptics.selectionAsync().catch(() => {});
+  };
+
+  const cycleFlash = () => {
+    const order: FlashMode[] = ['off', 'auto', 'on'];
+    setFlash(order[(order.indexOf(flash) + 1) % order.length]);
+    Haptics.selectionAsync().catch(() => {});
+  };
+
+  const cycleTimer = () => {
+    const order: (0 | 3 | 5)[] = [0, 3, 5];
+    setTimerSec(order[(order.indexOf(timerSec) + 1) % order.length]);
+    Haptics.selectionAsync().catch(() => {});
+  };
+
   const evOverlayOpacity = Math.abs(evValue) * 0.14;
   const evOverlayColor = evValue >= 0 ? 'rgba(255,255,245,1)' : 'rgba(0,0,0,1)';
-
-  // Single concise top pill when ready (no walls of text!)
   const readyShortLine = aiResult
     ? tipCycleIdx === 0
       ? aiResult.one_line_reason
       : aiResult.lighting_note
     : '';
 
-  if (!permission) {
-    return (
-      <View style={styles.permissionScreen}>
-        <ActivityIndicator size="large" color="#F5C451" />
-      </View>
-    );
-  }
-
-  if (!permission.granted) {
-    return (
-      <SafeAreaView style={styles.permissionScreen}>
-        <StatusBar barStyle="light-content" />
-        <View style={styles.permissionCard}>
-          <View style={styles.permIcon}>
-            <Ionicons name="camera" size={34} color="#F5C451" />
-          </View>
-          <Text style={styles.permTitle}>ShotCoach AI cần quyền Camera</Text>
-          <Text style={styles.permDesc}>
-            Mở camera để sử dụng AI căn góc trực quan kiểu AR, chạm lấy nét/đo sáng, lưới bố cục và
-            khung tạo dáng cho mọi bối cảnh.
-          </Text>
-          <Pressable style={styles.permPrimaryBtn} onPress={requestPermission}>
-            <Text style={styles.permPrimaryText}>Cho phép dùng Camera</Text>
-          </Pressable>
-          <Pressable style={styles.permSecondaryBtn} onPress={handlePickLibraryPhoto}>
-            <Ionicons name="images-outline" size={18} color="#FFFFFF" />
-            <Text style={styles.permSecondaryText}>Hoặc chọn ảnh từ thư viện để thử AI</Text>
-          </Pressable>
-        </View>
-        <PhotoReviewModal
-          visible={!!reviewUri}
-          photoUri={reviewUri}
-          isSaving={isSavingPhoto}
-          saved={photoSaved}
-          isAnalyzing={isAnalyzingStatic}
-          onSave={handleSavePhoto}
-          onAnalyzePhoto={() => reviewUri && handleRequestAI(reviewUri)}
-          onRetake={() => setReviewUri(null)}
-        />
-        <AIConsentModal
-          visible={showConsentModal}
-          hasProxyConfigured={!!settings.proxyUrl.trim()}
-          onAccept={() => {
-            persistSettings({ ...settings, aiConsentAccepted: true });
-            setShowConsentModal(false);
-            const uri = pendingAnalyzeUri;
-            setPendingAnalyzeUri(null);
-            runAIAnalysis(uri ?? undefined);
-          }}
-          onDecline={() => {
-            persistSettings({ ...settings, aiConsentAccepted: false });
-            setShowConsentModal(false);
-            setPendingAnalyzeUri(null);
-          }}
-        />
-        <CoachSuggestionSheet
-          visible={showCoachSheet}
-          result={aiResult}
-          activePoseId={activePoseId}
-          isSpeaking={isSpeaking}
-          onClose={() => setShowCoachSheet(false)}
-          onSelectPose={(id) => setActivePoseId(id)}
-          onApplyLensAndGrid={handleApplyLensAndGrid}
-          onSpeakPrompt={speakVietnamese}
-        />
-      </SafeAreaView>
-    );
-  }
+  const showFloatingTabBar =
+    !(activeTab === 'camera' && isComposeMode) &&
+    !(activeTab === 'album' && albumDetailOpen);
 
   return (
     <View style={styles.root}>
       <StatusBar barStyle="light-content" />
 
-      {/* Camera Viewfinder */}
-      <View style={styles.cameraStage} onLayout={handleLayout}>
-        <CameraView
-          ref={cameraRef}
-          style={StyleSheet.absoluteFill}
-          facing={facing}
-          flash={flash}
-          zoom={cameraZoom}
-          autofocus={autofocusMode}
-          selectedLens={selectedLensDeviceType}
-          animateShutter={false}
-          onCameraReady={handleCameraReady}
-        />
-
-        {/* Subtle visual EV metering preview tint */}
-        {focusVisible && Math.abs(evValue) > 0.05 && (
-          <View
-            pointerEvents="none"
-            style={[
-              styles.absFill,
-              {
-                backgroundColor: evOverlayColor,
-                opacity: evOverlayOpacity,
-              },
-            ]}
-          />
-        )}
-
-        {/* Transparent tap layer for tap-to-focus & subject selection */}
-        <Pressable style={styles.absFill} onPress={handleStageTap} />
-
-        <CompositionGrid mode={gridMode} width={viewSize.width} height={viewSize.height} />
-
-        <PoseOverlay
-          pose={activePose}
-          opacity={settings.poseOpacity}
-          width={viewSize.width}
-          height={viewSize.height}
-          mirrored={poseMirrored}
-        />
-
-        {/* Doka-style scanning dot matrix */}
-        <DotScanOverlay
-          visible={composePhase === 'scanning'}
-          width={viewSize.width}
-          height={viewSize.height}
-        />
-
-        {/* Doka-style AR Aim Ring, Expanding Crop Frame, Clutter Warning & Pitch Gauge */}
-        <ARComposeOverlay
-          phase={composePhase}
-          result={aiResult}
-          width={viewSize.width}
-          height={viewSize.height}
-          livePitchDeg={sensors.pitchDeg}
-          onAimLocked={handleAimLocked}
-          onZoomFrameDone={handleZoomFrameDone}
-        />
-
-        {/* Tap-to-Focus yellow square + EV Sun Slider */}
-        {focusTap && (
-          <FocusReticle
-            x={focusTap.x}
-            y={focusTap.y}
-            visible={focusVisible}
-            evValue={evValue}
-            locked={focusLocked}
-            stageWidth={viewSize.width}
-            onChangeEV={(next) => {
-              setEvValue(next);
-              scheduleFocusHide(focusLocked);
-            }}
-            onToggleLock={() => {
-              const nextLock = !focusLocked;
-              setFocusLocked(nextLock);
-              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-              scheduleFocusHide(nextLock);
-            }}
-            onInteractionStart={() => {
-              isAdjustingEvRef.current = true;
-              if (focusHideTimerRef.current) clearTimeout(focusHideTimerRef.current);
-            }}
-            onInteractionEnd={() => {
-              isAdjustingEvRef.current = false;
-              scheduleFocusHide(focusLocked);
-            }}
-          />
-        )}
-
-        {/* Soft dark shutter blink instead of blinding white strobe */}
-        <Animated.View
-          pointerEvents="none"
-          style={[styles.shutterBlink, { opacity: shutterBlink }]}
-        />
-
-        {countdown !== null && (
-          <View style={styles.countdownOverlay}>
-            <Text style={styles.countdownText}>{countdown}</Text>
+      {/* TAB 1: CAMERA */}
+      {activeTab === 'camera' && (
+        !permission ? (
+          <View style={styles.permissionScreen}>
+            <ActivityIndicator size="large" color="#F5C451" />
           </View>
-        )}
+        ) : !permission.granted ? (
+          <SafeAreaView style={styles.permissionScreen}>
+            <View style={styles.permissionCard}>
+              <View style={styles.permIcon}>
+                <Ionicons name="camera" size={34} color="#F5C451" />
+              </View>
+              <Text style={styles.permTitle}>ShotCoach AI cần quyền Camera</Text>
+              <Text style={styles.permDesc}>
+                Mở camera để sử dụng AI căn góc trực quan, chạm lấy nét/đo sáng, lưu nháp nhanh và
+                chấm điểm chọn ảnh đẹp trong Thư viện.
+              </Text>
+              <Pressable style={styles.permPrimaryBtn} onPress={requestPermission}>
+                <Text style={styles.permPrimaryText}>Cho phép dùng Camera</Text>
+              </Pressable>
+              <Pressable style={styles.permSecondaryBtn} onPress={handleImportFromLibrary}>
+                <Ionicons name="images-outline" size={18} color="#FFFFFF" />
+                <Text style={styles.permSecondaryText}>Hoặc nhập ảnh từ thư viện để chấm điểm</Text>
+              </Pressable>
+            </View>
+          </SafeAreaView>
+        ) : (
+          <View style={styles.root}>
+            <View style={styles.cameraStage} onLayout={handleLayout}>
+              <CameraView
+                ref={cameraRef}
+                style={StyleSheet.absoluteFill}
+                facing={facing}
+                flash={flash}
+                zoom={cameraZoom}
+                autofocus={autofocusMode}
+                selectedLens={selectedLensDeviceType}
+                animateShutter={false}
+                active={cameraActive}
+                onCameraReady={handleCameraReady}
+              />
 
-        {/* Top HUD: Normal Camera vs Focused AI Compose Mode */}
-        <SafeAreaView edges={['top']} style={styles.topSafe} pointerEvents="box-none">
-          {!isComposeMode ? (
-            <>
-              <BlurView intensity={36} tint="dark" style={styles.topBar}>
-                <Pressable style={styles.topChip} onPress={cycleFlash}>
-                  <Ionicons
-                    name={
-                      flash === 'on' ? 'flash' : flash === 'auto' ? 'flash-outline' : 'flash-off'
-                    }
-                    size={18}
-                    color={flash === 'off' ? 'rgba(255,255,255,0.75)' : '#F5C451'}
-                  />
-                </Pressable>
-
-                <Pressable style={styles.topChip} onPress={cycleGrid}>
-                  <Ionicons name="grid-outline" size={16} color="#FFFFFF" />
-                  <Text style={styles.topChipText}>{GRID_LABELS[gridMode]}</Text>
-                </Pressable>
-
-                <Pressable style={styles.topChip} onPress={cycleTimer}>
-                  <Ionicons
-                    name="timer-outline"
-                    size={16}
-                    color={timerSec > 0 ? '#F5C451' : '#FFFFFF'}
-                  />
-                  <Text style={[styles.topChipText, timerSec > 0 && { color: '#F5C451' }]}>
-                    {timerSec === 0 ? 'Tắt' : `${timerSec}s`}
-                  </Text>
-                </Pressable>
-
-                <Pressable
-                  style={styles.topChip}
-                  onPress={() =>
-                    persistSettings({ ...settings, showHorizon: !settings.showHorizon })
-                  }
-                >
-                  <Ionicons
-                    name="analytics-outline"
-                    size={16}
-                    color={settings.showHorizon ? '#34D399' : 'rgba(255,255,255,0.6)'}
-                  />
-                </Pressable>
-
-                <Pressable style={styles.topChip} onPress={() => setShowSettings(true)}>
-                  <Ionicons name="settings-outline" size={18} color="#FFFFFF" />
-                </Pressable>
-              </BlurView>
-
-              <View style={styles.horizonWrap} pointerEvents="none">
-                <HorizonLevel
-                  rollDeg={sensors.rollDeg}
-                  pitchDeg={sensors.pitchDeg}
-                  isLevel={sensors.isLevel}
-                  angleLabel={sensors.angleLabel}
-                  visible={settings.showHorizon}
+              {focusVisible && Math.abs(evValue) > 0.05 && (
+                <View
+                  pointerEvents="none"
+                  style={[
+                    styles.absFill,
+                    { backgroundColor: evOverlayColor, opacity: evOverlayOpacity },
+                  ]}
                 />
-              </View>
-            </>
-          ) : (
-            <View style={styles.composeTopBar}>
-              <View style={styles.composeBadgePill}>
-                <Ionicons name="sparkles" size={13} color="#5EEAD4" />
-                <Text style={styles.composeBadgeText} numberOfLines={1}>
-                  {composePhase === 'scanning'
-                    ? 'Đang phân tích...'
-                    : aiResult?.scene_detected || 'AI Compose'}
-                </Text>
-              </View>
+              )}
 
-              <View style={styles.composeTopActions}>
-                {composePhase !== 'scanning' && (
-                  <Pressable
-                    style={styles.composeMiniBtn}
-                    onPress={() => runAIAnalysis()}
-                  >
-                    <Ionicons name="refresh" size={16} color="#FFFFFF" />
+              <Pressable style={styles.absFill} onPress={handleStageTap} />
+
+              <CompositionGrid mode={gridMode} width={viewSize.width} height={viewSize.height} />
+
+              <PoseOverlay
+                pose={activePose}
+                opacity={settings.poseOpacity}
+                width={viewSize.width}
+                height={viewSize.height}
+                mirrored={poseMirrored}
+              />
+
+              <DotScanOverlay
+                visible={composePhase === 'scanning'}
+                width={viewSize.width}
+                height={viewSize.height}
+              />
+
+              <ARComposeOverlay
+                phase={composePhase}
+                result={aiResult}
+                width={viewSize.width}
+                height={viewSize.height}
+                livePitchDeg={sensors.pitchDeg}
+                onAimLocked={handleAimLocked}
+                onZoomFrameDone={handleZoomFrameDone}
+              />
+
+              {focusTap && (
+                <FocusReticle
+                  x={focusTap.x}
+                  y={focusTap.y}
+                  visible={focusVisible}
+                  evValue={evValue}
+                  locked={focusLocked}
+                  stageWidth={viewSize.width}
+                  onChangeEV={(next) => {
+                    setEvValue(next);
+                    scheduleFocusHide(focusLocked);
+                  }}
+                  onToggleLock={() => {
+                    const nextLock = !focusLocked;
+                    setFocusLocked(nextLock);
+                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+                    scheduleFocusHide(nextLock);
+                  }}
+                  onInteractionStart={() => {
+                    isAdjustingEvRef.current = true;
+                    if (focusHideTimerRef.current) clearTimeout(focusHideTimerRef.current);
+                  }}
+                  onInteractionEnd={() => {
+                    isAdjustingEvRef.current = false;
+                    scheduleFocusHide(focusLocked);
+                  }}
+                />
+              )}
+
+              <Animated.View
+                pointerEvents="none"
+                style={[styles.shutterBlink, { opacity: shutterBlink }]}
+              />
+
+              {countdown !== null && (
+                <View style={styles.countdownOverlay}>
+                  <Text style={styles.countdownText}>{countdown}</Text>
+                </View>
+              )}
+
+              {/* Subtle toast when photo saved to in-app drafts */}
+              {savedToast && (
+                <View pointerEvents="none" style={styles.draftToastWrap}>
+                  <View style={styles.draftToast}>
+                    <Ionicons name="checkmark-circle" size={14} color="#34D399" />
+                    <Text style={styles.draftToastText}>Đã lưu vào ảnh nháp</Text>
+                  </View>
+                </View>
+              )}
+
+              {/* Top HUD */}
+              <SafeAreaView edges={['top']} style={styles.topSafe} pointerEvents="box-none">
+                {!isComposeMode ? (
+                  <>
+                    <BlurView intensity={36} tint="dark" style={styles.topBar}>
+                      <Pressable style={styles.topChip} onPress={cycleFlash}>
+                        <Ionicons
+                          name={
+                            flash === 'on'
+                              ? 'flash'
+                              : flash === 'auto'
+                                ? 'flash-outline'
+                                : 'flash-off'
+                          }
+                          size={18}
+                          color={flash === 'off' ? 'rgba(255,255,255,0.75)' : '#F5C451'}
+                        />
+                      </Pressable>
+
+                      <Pressable style={styles.topChip} onPress={cycleGrid}>
+                        <Ionicons name="grid-outline" size={16} color="#FFFFFF" />
+                        <Text style={styles.topChipText}>{GRID_LABELS[gridMode]}</Text>
+                      </Pressable>
+
+                      <Pressable style={styles.topChip} onPress={cycleTimer}>
+                        <Ionicons
+                          name="timer-outline"
+                          size={16}
+                          color={timerSec > 0 ? '#F5C451' : '#FFFFFF'}
+                        />
+                        <Text style={[styles.topChipText, timerSec > 0 && { color: '#F5C451' }]}>
+                          {timerSec === 0 ? 'Tắt' : `${timerSec}s`}
+                        </Text>
+                      </Pressable>
+
+                      <Pressable
+                        style={styles.topChip}
+                        onPress={() =>
+                          persistSettings({ ...settings, showHorizon: !settings.showHorizon })
+                        }
+                      >
+                        <Ionicons
+                          name="analytics-outline"
+                          size={16}
+                          color={settings.showHorizon ? '#34D399' : 'rgba(255,255,255,0.6)'}
+                        />
+                      </Pressable>
+
+                      <Pressable style={styles.topChip} onPress={() => setActiveTab('me')}>
+                        <Ionicons name="settings-outline" size={18} color="#FFFFFF" />
+                      </Pressable>
+                    </BlurView>
+
+                    <View style={styles.horizonWrap} pointerEvents="none">
+                      <HorizonLevel
+                        rollDeg={sensors.rollDeg}
+                        pitchDeg={sensors.pitchDeg}
+                        isLevel={sensors.isLevel}
+                        angleLabel={sensors.angleLabel}
+                        visible={settings.showHorizon}
+                      />
+                    </View>
+                  </>
+                ) : (
+                  <View style={styles.composeTopBar}>
+                    <View style={styles.composeBadgePill}>
+                      <Ionicons name="sparkles" size={13} color="#5EEAD4" />
+                      <Text style={styles.composeBadgeText} numberOfLines={1}>
+                        {composePhase === 'scanning'
+                          ? 'Đang phân tích...'
+                          : aiResult?.scene_detected || 'AI Compose'}
+                      </Text>
+                    </View>
+                    <View style={styles.composeTopActions}>
+                      {composePhase !== 'scanning' && (
+                        <Pressable
+                          style={styles.composeMiniBtn}
+                          onPress={() => runLiveCompose()}
+                        >
+                          <Ionicons name="refresh" size={16} color="#FFFFFF" />
+                        </Pressable>
+                      )}
+                      <Pressable style={styles.composeMiniBtn} onPress={handleExitCompose}>
+                        <Ionicons name="close" size={18} color="#FFFFFF" />
+                      </Pressable>
+                    </View>
+                  </View>
+                )}
+
+                {composePhase === 'ready' && aiResult && (
+                  <Pressable style={styles.readyPill} onPress={() => setShowCoachSheet(true)}>
+                    <View style={styles.readyScoreBadge}>
+                      <Text style={styles.readyScoreText}>{aiResult.composition_score}</Text>
+                    </View>
+                    <Text style={styles.readyPillText} numberOfLines={2}>
+                      {readyShortLine}
+                    </Text>
+                    <Ionicons name="chevron-forward" size={14} color="rgba(255,255,255,0.7)" />
                   </Pressable>
                 )}
-                <Pressable style={styles.composeMiniBtn} onPress={handleExitCompose}>
-                  <Ionicons name="close" size={18} color="#FFFFFF" />
-                </Pressable>
-              </View>
-            </View>
-          )}
+              </SafeAreaView>
 
-          {/* Concise 1-line rotating insight pill once locked in Ready phase */}
-          {composePhase === 'ready' && aiResult && (
-            <Pressable style={styles.readyPill} onPress={() => setShowCoachSheet(true)}>
-              <View style={styles.readyScoreBadge}>
-                <Text style={styles.readyScoreText}>{aiResult.composition_score}</Text>
-              </View>
-              <Text style={styles.readyPillText} numberOfLines={2}>
-                {readyShortLine}
-              </Text>
-              <Ionicons name="chevron-forward" size={14} color="rgba(255,255,255,0.7)" />
-            </Pressable>
-          )}
-        </SafeAreaView>
+              {/* Floating info above bottom deck */}
+              <View style={styles.floatingInfo} pointerEvents="box-none">
+                {activePose && (
+                  <View style={styles.poseControlPill}>
+                    <Text style={styles.poseControlName} numberOfLines={1}>
+                      {activePose.name}
+                    </Text>
+                    <Pressable style={styles.miniAction} onPress={() => setPoseMirrored((v) => !v)}>
+                      <Ionicons name="swap-horizontal" size={15} color="#FFFFFF" />
+                    </Pressable>
+                    <Pressable
+                      style={styles.miniAction}
+                      onPress={() => {
+                        const next =
+                          settings.poseOpacity >= 0.85 ? 0.35 : settings.poseOpacity + 0.25;
+                        persistSettings({
+                          ...settings,
+                          poseOpacity: Math.min(1, Number(next.toFixed(2))),
+                        });
+                      }}
+                    >
+                      <Text style={styles.miniOpacityText}>
+                        {Math.round(settings.poseOpacity * 100)}%
+                      </Text>
+                    </Pressable>
+                    <Pressable style={styles.miniAction} onPress={() => setActivePoseId(null)}>
+                      <Ionicons name="close" size={15} color="#FB7185" />
+                    </Pressable>
+                  </View>
+                )}
 
-        {/* Bottom Floating Zone inside Camera View */}
-        <View style={styles.floatingInfo} pointerEvents="box-none">
-          {activePose && (
-            <View style={styles.poseControlPill}>
-              <Text style={styles.poseControlName} numberOfLines={1}>
-                {activePose.name}
-              </Text>
-              <Pressable style={styles.miniAction} onPress={() => setPoseMirrored((v) => !v)}>
-                <Ionicons name="swap-horizontal" size={15} color="#FFFFFF" />
-              </Pressable>
-              <Pressable
-                style={styles.miniAction}
-                onPress={() => {
-                  const next = settings.poseOpacity >= 0.85 ? 0.35 : settings.poseOpacity + 0.25;
-                  persistSettings({
-                    ...settings,
-                    poseOpacity: Math.min(1, Number(next.toFixed(2))),
-                  });
-                }}
-              >
-                <Text style={styles.miniOpacityText}>
-                  {Math.round(settings.poseOpacity * 100)}%
-                </Text>
-              </Pressable>
-              <Pressable style={styles.miniAction} onPress={() => setActivePoseId(null)}>
-                <Ionicons name="close" size={15} color="#FB7185" />
-              </Pressable>
-            </View>
-          )}
-
-          {composePhase === 'ready' && aiResult ? (
-            <ComposeBottomStrip
-              result={aiResult}
-              activePoseId={activePoseId}
-              isSpeaking={isSpeaking}
-              onSelectPose={(id) => {
-                setActivePoseId((prev) => (prev === id ? null : id));
-                Haptics.selectionAsync().catch(() => {});
-              }}
-              onSpeakPrompt={() => speakVietnamese(aiResult.subject_voice_prompt)}
-              onOpenDetails={() => setShowCoachSheet(true)}
-            />
-          ) : composePhase === 'idle' && (focusLocked || (focusVisible && focusNormalized)) ? (
-            <View style={styles.tipPill} pointerEvents="none">
-              <Ionicons
-                name={focusLocked ? 'lock-closed' : 'locate-outline'}
-                size={13}
-                color="#F5C451"
-              />
-              <Text style={styles.tipPillText} numberOfLines={1}>
-                {focusLocked
-                  ? 'Đã khóa nét — bấm "AI Compose" để căn góc'
-                  : 'Đã chọn chủ thể — kéo mặt trời chỉnh sáng'}
-              </Text>
-            </View>
-          ) : null}
-        </View>
-      </View>
-
-      {/* Bottom Camera Controls: Normal vs Focused AI Compose */}
-      <SafeAreaView
-        edges={['bottom']}
-        style={[styles.bottomDeck, isComposeMode && styles.bottomDeckFocused]}
-      >
-        {!isComposeMode ? (
-          <>
-            {/* Optional Scene Hint Chips (defaults to Auto - open to all scenes) */}
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.contextStrip}
-            >
-              {CONTEXT_OPTIONS.map((opt) => {
-                const active = opt.id === contextHint;
-                return (
-                  <Pressable
-                    key={opt.id}
-                    style={[styles.contextChip, active && styles.contextChipActive]}
-                    onPress={() => {
-                      setContextHint(opt.id);
+                {composePhase === 'ready' && aiResult ? (
+                  <ComposeBottomStrip
+                    result={aiResult}
+                    activePoseId={activePoseId}
+                    isSpeaking={isSpeaking}
+                    onSelectPose={(id) => {
+                      setActivePoseId((prev) => (prev === id ? null : id));
                       Haptics.selectionAsync().catch(() => {});
                     }}
-                  >
-                    <Text style={[styles.contextText, active && styles.contextTextActive]}>
-                      {opt.shortLabel}
+                    onSpeakPrompt={() => speakVietnamese(aiResult.subject_voice_prompt)}
+                    onOpenDetails={() => setShowCoachSheet(true)}
+                  />
+                ) : !isComposeMode && (focusLocked || (focusVisible && focusNormalized)) ? (
+                  <View style={styles.tipPill} pointerEvents="none">
+                    <Ionicons
+                      name={focusLocked ? 'lock-closed' : 'locate-outline'}
+                      size={13}
+                      color="#F5C451"
+                    />
+                    <Text style={styles.tipPillText} numberOfLines={1}>
+                      {focusLocked
+                        ? 'Đã khóa nét — bấm "AI Compose" để căn góc'
+                        : 'Đã chọn chủ thể — kéo mặt trời chỉnh sáng'}
                     </Text>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
+                  </View>
+                ) : null}
+              </View>
+            </View>
 
-            {/* Lens & Camera Utility Row */}
-            <View style={styles.lensRow}>
-              <Pressable style={styles.utilCircle} onPress={handlePickLibraryPhoto}>
-                <Ionicons name="images-outline" size={18} color="#FFFFFF" />
-              </Pressable>
+            {/* Camera Controls Deck */}
+            <SafeAreaView
+              edges={isComposeMode ? ['bottom'] : []}
+              style={[styles.bottomDeck, isComposeMode && styles.bottomDeckFocused]}
+            >
+              {!isComposeMode ? (
+                <>
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.contextStrip}
+                  >
+                    {CONTEXT_OPTIONS.map((opt) => {
+                      const active = opt.id === contextHint;
+                      return (
+                        <Pressable
+                          key={opt.id}
+                          style={[styles.contextChip, active && styles.contextChipActive]}
+                          onPress={() => {
+                            setContextHint(opt.id);
+                            Haptics.selectionAsync().catch(() => {});
+                          }}
+                        >
+                          <Text style={[styles.contextText, active && styles.contextTextActive]}>
+                            {opt.shortLabel}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </ScrollView>
 
-              <View style={styles.lensCluster}>
-                {(['0.5x', '1x', '2x'] as RecommendedLens[]).map((item) => {
-                  const selected = lens === item;
-                  return (
+                  <View style={styles.lensRow}>
+                    <Pressable style={styles.utilCircle} onPress={() => setActiveTab('album')}>
+                      <Ionicons name="images-outline" size={18} color="#FFFFFF" />
+                    </Pressable>
+
+                    <View style={styles.lensCluster}>
+                      {(['0.5x', '1x', '2x'] as RecommendedLens[]).map((item) => {
+                        const selected = lens === item;
+                        return (
+                          <Pressable
+                            key={item}
+                            style={[styles.lensBtn, selected && styles.lensBtnActive]}
+                            onPress={() => {
+                              applyLens(item);
+                              Haptics.selectionAsync().catch(() => {});
+                            }}
+                          >
+                            <Text style={[styles.lensText, selected && styles.lensTextActive]}>
+                              {item}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+
                     <Pressable
-                      key={item}
-                      style={[styles.lensBtn, selected && styles.lensBtnActive]}
+                      style={styles.utilCircle}
                       onPress={() => {
-                        applyLens(item);
+                        setFacing((prev) => (prev === 'back' ? 'front' : 'back'));
                         Haptics.selectionAsync().catch(() => {});
                       }}
                     >
-                      <Text style={[styles.lensText, selected && styles.lensTextActive]}>
-                        {item}
-                      </Text>
+                      <Ionicons name="camera-reverse-outline" size={20} color="#FFFFFF" />
                     </Pressable>
-                  );
-                })}
-              </View>
-
-              <Pressable
-                style={styles.utilCircle}
-                onPress={() => {
-                  setFacing((prev) => (prev === 'back' ? 'front' : 'back'));
-                  Haptics.selectionAsync().catch(() => {});
-                }}
-              >
-                <Ionicons name="camera-reverse-outline" size={20} color="#FFFFFF" />
-              </Pressable>
-            </View>
-          </>
-        ) : (
-          <View style={styles.composeLensBar}>
-            <Text style={styles.composeZoomLabel}>
-              {aiResult && composePhase === 'ready'
-                ? `Khung đề xuất · ${aiResult.recommended_zoom.toFixed(1)}x`
-                : 'Chế độ AI Compose'}
-            </Text>
-          </View>
-        )}
-
-        {/* Main Shutter Dock */}
-        <View style={styles.shutterRow}>
-          {isComposeMode ? (
-            aiResult?.has_person ? (
-              <Pressable style={styles.sideAction} onPress={() => setShowPosePicker(true)}>
-                <View style={styles.sideIconCircle}>
-                  <Ionicons name="body-outline" size={22} color="#FFFFFF" />
-                </View>
-                <Text style={styles.sideLabel}>Khung dáng</Text>
-              </Pressable>
-            ) : (
-              <Pressable
-                style={styles.sideAction}
-                onPress={() => runAIAnalysis()}
-                disabled={composePhase === 'scanning'}
-              >
-                <View style={styles.sideIconCircle}>
-                  <Ionicons name="refresh" size={22} color="#5EEAD4" />
-                </View>
-                <Text style={styles.sideLabel}>Quét lại</Text>
-              </Pressable>
-            )
-          ) : (
-            <Pressable style={styles.sideAction} onPress={() => setShowPosePicker(true)}>
-              <View style={styles.sideIconCircle}>
-                <Ionicons name="body-outline" size={22} color="#FFFFFF" />
-              </View>
-              <Text style={styles.sideLabel}>Khung dáng</Text>
-            </Pressable>
-          )}
-
-          <Pressable
-            style={styles.shutterOuter}
-            onPress={handleShutterPress}
-            disabled={isAnalyzing}
-          >
-            <View style={styles.shutterInner} />
-          </Pressable>
-
-          <Pressable
-            style={styles.sideAction}
-            onPress={() => handleRequestAI()}
-            disabled={composePhase === 'scanning'}
-          >
-            <View
-              style={[
-                styles.sideIconCircle,
-                !isComposeMode ? styles.aiIconCircle : styles.exitAiCircle,
-              ]}
-            >
-              {composePhase === 'scanning' ? (
-                <ActivityIndicator size="small" color="#FFFFFF" />
+                  </View>
+                </>
               ) : (
-                <Ionicons
-                  name={!isComposeMode ? 'scan-outline' : 'close'}
-                  size={23}
-                  color={!isComposeMode ? '#111114' : '#FFFFFF'}
-                />
+                <View style={styles.composeLensBar}>
+                  <Text style={styles.composeZoomLabel}>
+                    {aiResult && composePhase === 'ready'
+                      ? `Khung đề xuất · ${aiResult.recommended_zoom.toFixed(1)}x`
+                      : 'Chế độ AI Compose'}
+                  </Text>
+                </View>
               )}
-            </View>
-            <Text
-              style={[
-                styles.sideLabel,
-                { color: !isComposeMode ? '#F5C451' : 'rgba(255,255,255,0.9)' },
-              ]}
-            >
-              {!isComposeMode ? 'AI Compose' : 'Thoát AI'}
-            </Text>
-          </Pressable>
-        </View>
-      </SafeAreaView>
 
-      {/* Modals */}
+              <View style={styles.shutterRow}>
+                {isComposeMode ? (
+                  aiResult?.has_person ? (
+                    <Pressable style={styles.sideAction} onPress={() => setShowPosePicker(true)}>
+                      <View style={styles.sideIconCircle}>
+                        <Ionicons name="body-outline" size={22} color="#FFFFFF" />
+                      </View>
+                      <Text style={styles.sideLabel}>Khung dáng</Text>
+                    </Pressable>
+                  ) : (
+                    <Pressable
+                      style={styles.sideAction}
+                      onPress={() => runLiveCompose()}
+                      disabled={composePhase === 'scanning'}
+                    >
+                      <View style={styles.sideIconCircle}>
+                        <Ionicons name="refresh" size={22} color="#5EEAD4" />
+                      </View>
+                      <Text style={styles.sideLabel}>Quét lại</Text>
+                    </Pressable>
+                  )
+                ) : (
+                  <Pressable style={styles.sideAction} onPress={() => setShowPosePicker(true)}>
+                    <View style={styles.sideIconCircle}>
+                      <Ionicons name="body-outline" size={22} color="#FFFFFF" />
+                    </View>
+                    <Text style={styles.sideLabel}>Khung dáng</Text>
+                  </Pressable>
+                )}
+
+                <Pressable
+                  style={styles.shutterOuter}
+                  onPress={handleShutterPress}
+                  disabled={composePhase === 'scanning'}
+                >
+                  <View style={styles.shutterInner} />
+                </Pressable>
+
+                <Pressable
+                  style={styles.sideAction}
+                  onPress={handleComposeButton}
+                  disabled={composePhase === 'scanning'}
+                >
+                  <View
+                    style={[
+                      styles.sideIconCircle,
+                      !isComposeMode ? styles.aiIconCircle : styles.exitAiCircle,
+                    ]}
+                  >
+                    {composePhase === 'scanning' ? (
+                      <ActivityIndicator size="small" color="#FFFFFF" />
+                    ) : (
+                      <Ionicons
+                        name={!isComposeMode ? 'scan-outline' : 'close'}
+                        size={23}
+                        color={!isComposeMode ? '#111114' : '#FFFFFF'}
+                      />
+                    )}
+                  </View>
+                  <Text
+                    style={[
+                      styles.sideLabel,
+                      { color: !isComposeMode ? '#F5C451' : 'rgba(255,255,255,0.9)' },
+                    ]}
+                  >
+                    {!isComposeMode ? 'AI Compose' : 'Thoát AI'}
+                  </Text>
+                </Pressable>
+              </View>
+            </SafeAreaView>
+          </View>
+        )
+      )}
+
+      {/* TAB 2: DRAFT LIBRARY & INLINE AI REVIEW */}
+      {activeTab === 'album' && (
+        <AlbumScreen
+          drafts={drafts}
+          analyzingDraftId={analyzingDraftId}
+          savingIds={savingIds}
+          isSpeaking={isSpeaking}
+          onImportFromLibrary={handleImportFromLibrary}
+          onAnalyzeDraft={(draft) => ensureConsentThenRun({ kind: 'draft', draft })}
+          onSaveDraftsToPhotos={handleSaveDraftsToPhotos}
+          onDeleteDrafts={handleDeleteDrafts}
+          onSpeakPrompt={speakVietnamese}
+          onGoToCamera={() => setActiveTab('camera')}
+          onDetailVisibilityChange={setAlbumDetailOpen}
+        />
+      )}
+
+      {/* TAB 3: ME / SETTINGS */}
+      {activeTab === 'me' && (
+        <ProfileSettingsScreen
+          settings={settings}
+          draftCount={drafts.length}
+          savedCount={savedCount}
+          onUpdateSettings={persistSettings}
+          onClearSavedDrafts={handleClearSavedDrafts}
+        />
+      )}
+
+      {/* Doka-style Floating 3-Tab Pill */}
+      {showFloatingTabBar && (
+        <SafeAreaView
+          edges={['bottom']}
+          style={activeTab === 'camera' ? styles.tabDockCamera : styles.tabDockOverlay}
+          pointerEvents="box-none"
+        >
+          <FloatingTabBar
+            activeTab={activeTab}
+            latestDraftUri={drafts[0]?.uri ?? null}
+            draftCount={drafts.length}
+            onSelectTab={(tab) => {
+              if (tab !== 'album') setAlbumDetailOpen(false);
+              setActiveTab(tab);
+              Haptics.selectionAsync().catch(() => {});
+            }}
+          />
+        </SafeAreaView>
+      )}
+
+      {/* Modals used ONLY from main Camera screen (never stacked over Album detail!) */}
       <PosePickerModal
         visible={showPosePicker}
         activePoseId={activePoseId}
@@ -1045,7 +1105,11 @@ function CameraCoachApp() {
           Haptics.selectionAsync().catch(() => {});
           setShowCoachSheet(false);
         }}
-        onApplyLensAndGrid={handleApplyLensAndGrid}
+        onApplyLensAndGrid={(nextLens, nextGrid) => {
+          applyLens(nextLens);
+          setGridMode(nextGrid);
+          setShowCoachSheet(false);
+        }}
         onSpeakPrompt={speakVietnamese}
       />
 
@@ -1055,33 +1119,19 @@ function CameraCoachApp() {
         onAccept={() => {
           persistSettings({ ...settings, aiConsentAccepted: true });
           setShowConsentModal(false);
-          const uri = pendingAnalyzeUri;
-          setPendingAnalyzeUri(null);
-          runAIAnalysis(uri ?? undefined);
+          const pending = pendingConsentAction;
+          setPendingConsentAction(null);
+          if (pending?.kind === 'compose') {
+            runLiveCompose();
+          } else if (pending?.kind === 'draft') {
+            runDraftAnalysis(pending.draft);
+          }
         }}
         onDecline={() => {
           persistSettings({ ...settings, aiConsentAccepted: false });
           setShowConsentModal(false);
-          setPendingAnalyzeUri(null);
+          setPendingConsentAction(null);
         }}
-      />
-
-      <SettingsModal
-        visible={showSettings}
-        settings={settings}
-        onSave={persistSettings}
-        onClose={() => setShowSettings(false)}
-      />
-
-      <PhotoReviewModal
-        visible={!!reviewUri}
-        photoUri={reviewUri}
-        isSaving={isSavingPhoto}
-        saved={photoSaved}
-        isAnalyzing={isAnalyzingStatic}
-        onSave={handleSavePhoto}
-        onAnalyzePhoto={() => reviewUri && handleRequestAI(reviewUri)}
-        onRetake={() => setReviewUri(null)}
       />
     </View>
   );
@@ -1090,7 +1140,7 @@ function CameraCoachApp() {
 export default function App() {
   return (
     <SafeAreaProvider>
-      <CameraCoachApp />
+      <ShotCoachMainApp />
     </SafeAreaProvider>
   );
 }
@@ -1121,6 +1171,77 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     backgroundColor: '#000000',
+  },
+  countdownOverlay: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(0,0,0,0.28)',
+  },
+  countdownText: {
+    color: '#FFFFFF',
+    fontSize: 96,
+    fontWeight: '800',
+  },
+  draftToastWrap: {
+    position: 'absolute',
+    top: '22%',
+    left: 0,
+    right: 0,
+    alignItems: 'center',
+  },
+  draftToast: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(12,14,18,0.88)',
+    borderRadius: 999,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderWidth: 1,
+    borderColor: 'rgba(52,211,153,0.45)',
+  },
+  draftToastText: {
+    color: '#FFFFFF',
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  topSafe: {
+    paddingHorizontal: 14,
+    paddingTop: 6,
+    gap: 10,
+  },
+  topBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    borderRadius: 999,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.14)',
+  },
+  topChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 999,
+  },
+  topChipText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  horizonWrap: {
+    alignItems: 'center',
+    marginTop: 2,
   },
   composeTopBar: {
     flexDirection: 'row',
@@ -1161,61 +1282,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  countdownOverlay: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(0,0,0,0.28)',
-  },
-  countdownText: {
-    color: '#FFFFFF',
-    fontSize: 96,
-    fontWeight: '800',
-  },
-  topSafe: {
-    paddingHorizontal: 14,
-    paddingTop: 6,
-    gap: 10,
-  },
-  topBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 8,
-    paddingVertical: 6,
-    borderRadius: 999,
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.14)',
-  },
-  topChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 999,
-  },
-  topChipText: {
-    color: '#FFFFFF',
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  horizonWrap: {
-    alignItems: 'center',
-    marginTop: 2,
-  },
   readyPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
     alignSelf: 'center',
     maxWidth: '94%',
-    backgroundColor: 'rgba(10,12,16,0.78)',
+    backgroundColor: 'rgba(10,12,16,0.8)',
     borderRadius: 14,
     paddingHorizontal: 10,
     paddingVertical: 7,
@@ -1254,7 +1327,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: 'rgba(14,14,18,0.82)',
+    backgroundColor: 'rgba(14,14,18,0.86)',
     borderRadius: 999,
     paddingLeft: 12,
     paddingRight: 6,
@@ -1283,28 +1356,29 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: 'rgba(12,12,16,0.72)',
+    backgroundColor: 'rgba(12,12,16,0.78)',
     paddingHorizontal: 13,
     paddingVertical: 7,
     borderRadius: 999,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.12)',
+    borderColor: 'rgba(255,255,255,0.14)',
     maxWidth: '94%',
   },
   tipPillText: {
-    color: 'rgba(255,255,255,0.9)',
+    color: 'rgba(255,255,255,0.92)',
     fontSize: 12,
     fontWeight: '600',
     flexShrink: 1,
   },
   bottomDeck: {
     backgroundColor: '#09090B',
-    paddingTop: 10,
-    paddingBottom: 6,
-    gap: 10,
+    paddingTop: 8,
+    paddingBottom: 2,
+    gap: 8,
   },
   bottomDeckFocused: {
     paddingTop: 8,
+    paddingBottom: 6,
     gap: 6,
   },
   composeLensBar: {
@@ -1316,7 +1390,6 @@ const styles = StyleSheet.create({
     color: 'rgba(94,234,212,0.92)',
     fontSize: 12,
     fontWeight: '700',
-    letterSpacing: 0.2,
   },
   contextStrip: {
     paddingHorizontal: 14,
@@ -1385,17 +1458,17 @@ const styles = StyleSheet.create({
     justifyContent: 'space-around',
     paddingHorizontal: 24,
     paddingTop: 2,
-    paddingBottom: 6,
+    paddingBottom: 2,
   },
   sideAction: {
     alignItems: 'center',
-    gap: 5,
+    gap: 4,
     width: 82,
   },
   sideIconCircle: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
+    width: 46,
+    height: 46,
+    borderRadius: 23,
     backgroundColor: 'rgba(255,255,255,0.14)',
     alignItems: 'center',
     justifyContent: 'center',
@@ -1410,23 +1483,33 @@ const styles = StyleSheet.create({
   },
   sideLabel: {
     color: 'rgba(255,255,255,0.88)',
-    fontSize: 11.5,
+    fontSize: 11,
     fontWeight: '600',
   },
   shutterOuter: {
-    width: 78,
-    height: 78,
-    borderRadius: 39,
+    width: 74,
+    height: 74,
+    borderRadius: 37,
     borderWidth: 4,
     borderColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
   },
   shutterInner: {
-    width: 62,
-    height: 62,
-    borderRadius: 31,
+    width: 58,
+    height: 58,
+    borderRadius: 29,
     backgroundColor: '#FFFFFF',
+  },
+  tabDockCamera: {
+    backgroundColor: '#09090B',
+    paddingTop: 2,
+  },
+  tabDockOverlay: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
   },
   permissionScreen: {
     flex: 1,
