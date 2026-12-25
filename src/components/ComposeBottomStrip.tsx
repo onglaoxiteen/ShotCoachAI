@@ -29,7 +29,12 @@ const MiniPoseThumb: React.FC<{ pose: PoseTemplate | undefined; active: boolean 
           strokeLinejoin: 'round' as const,
           fill: 'none',
         };
-        if (shape.type === 'circle' && shape.cx !== undefined && shape.cy !== undefined && shape.r !== undefined) {
+        if (
+          shape.type === 'circle' &&
+          shape.cx !== undefined &&
+          shape.cy !== undefined &&
+          shape.r !== undefined
+        ) {
           return <Circle key={idx} cx={shape.cx} cy={shape.cy} r={shape.r} {...common} />;
         }
         if (
@@ -51,8 +56,9 @@ const MiniPoseThumb: React.FC<{ pose: PoseTemplate | undefined; active: boolean 
 };
 
 /**
- * Compact horizontal bottom pick strip (keeps camera visible while offering
- * pose thumbnails, one-tap Vietnamese voice prompt, and optional full details).
+ * High-contrast compact horizontal strip in focused AI Compose mode.
+ * Adapts automatically: shows pose thumbnails & voice prompt when a person is detected,
+ * or clean angle/composition cards for objects, food, and landscapes.
  */
 export const ComposeBottomStrip: React.FC<ComposeBottomStripProps> = ({
   result,
@@ -69,39 +75,65 @@ export const ComposeBottomStrip: React.FC<ComposeBottomStripProps> = ({
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.scroll}
       >
-        <Pressable style={styles.voiceCard} onPress={onSpeakPrompt}>
-          <Ionicons
-            name={isSpeaking ? 'volume-high' : 'mic-outline'}
-            size={18}
-            color="#F5C451"
-          />
-          <Text style={styles.voiceLabel}>Đọc mẫu</Text>
-        </Pressable>
+        {result.has_person ? (
+          <>
+            <Pressable style={styles.voiceCard} onPress={onSpeakPrompt}>
+              <Ionicons
+                name={isSpeaking ? 'volume-high' : 'mic-outline'}
+                size={18}
+                color="#F5C451"
+              />
+              <Text style={styles.voiceLabel}>Đọc mẫu</Text>
+            </Pressable>
 
-        {result.suggested_poses.map((item) => {
-          const pose = getPoseById(item.pose_id);
-          const selected = activePoseId === item.pose_id;
-          return (
-            <Pressable
-              key={item.pose_id}
-              style={[styles.poseCard, selected && styles.poseCardActive]}
-              onPress={() => onSelectPose(item.pose_id)}
-            >
-              <MiniPoseThumb pose={pose} active={selected} />
-              <View style={styles.poseTextCol}>
-                <Text
-                  style={[styles.poseName, selected && { color: '#F5C451' }]}
-                  numberOfLines={1}
+            {result.suggested_poses.map((item) => {
+              const pose = getPoseById(item.pose_id);
+              const selected = activePoseId === item.pose_id;
+              return (
+                <Pressable
+                  key={item.pose_id}
+                  style={[styles.poseCard, selected && styles.poseCardActive]}
+                  onPress={() => onSelectPose(item.pose_id)}
                 >
-                  {item.label}
-                </Text>
-                <Text style={styles.poseMeta} numberOfLines={1}>
-                  {pose?.peopleCount || 'Dáng gợi ý'}
+                  <MiniPoseThumb pose={pose} active={selected} />
+                  <View style={styles.poseTextCol}>
+                    <Text
+                      style={[styles.poseName, selected && { color: '#F5C451' }]}
+                      numberOfLines={1}
+                    >
+                      {item.label}
+                    </Text>
+                    <Text style={styles.poseMeta} numberOfLines={1}>
+                      {pose?.peopleCount || 'Dáng gợi ý'}
+                    </Text>
+                  </View>
+                </Pressable>
+              );
+            })}
+          </>
+        ) : (
+          <>
+            <Pressable style={styles.infoCard} onPress={onOpenDetails}>
+              <Ionicons name="videocam-outline" size={16} color="#5EEAD4" />
+              <View style={styles.poseTextCol}>
+                <Text style={styles.infoLabel}>GÓC MÁY</Text>
+                <Text style={styles.infoValue} numberOfLines={1}>
+                  {result.recommended_angle_label}
                 </Text>
               </View>
             </Pressable>
-          );
-        })}
+
+            <Pressable style={styles.infoCard} onPress={onOpenDetails}>
+              <Ionicons name="grid-outline" size={16} color="#60A5FA" />
+              <View style={styles.poseTextCol}>
+                <Text style={styles.infoLabel}>BỐ CỤC</Text>
+                <Text style={styles.infoValue} numberOfLines={1}>
+                  {result.recommended_lens} · {result.recommended_zoom.toFixed(1)}x
+                </Text>
+              </View>
+            </Pressable>
+          </>
+        )}
 
         <Pressable style={styles.detailCard} onPress={onOpenDetails}>
           <Ionicons name="list-outline" size={18} color="#FFFFFF" />
@@ -123,11 +155,11 @@ const styles = StyleSheet.create({
   },
   voiceCard: {
     height: 54,
-    paddingHorizontal: 12,
+    paddingHorizontal: 13,
     borderRadius: 14,
-    backgroundColor: 'rgba(245,196,81,0.16)',
+    backgroundColor: 'rgba(18,16,10,0.9)',
     borderWidth: 1,
-    borderColor: 'rgba(245,196,81,0.4)',
+    borderColor: 'rgba(245,196,81,0.55)',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 2,
@@ -144,14 +176,37 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingHorizontal: 10,
     borderRadius: 14,
-    backgroundColor: 'rgba(12,12,16,0.82)',
+    backgroundColor: 'rgba(14,16,22,0.9)',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.16)',
-    maxWidth: 165,
+    borderColor: 'rgba(255,255,255,0.2)',
+    maxWidth: 170,
   },
   poseCardActive: {
     borderColor: '#F5C451',
-    backgroundColor: 'rgba(245,196,81,0.14)',
+    backgroundColor: 'rgba(24,22,12,0.94)',
+  },
+  infoCard: {
+    height: 54,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 9,
+    paddingHorizontal: 12,
+    borderRadius: 14,
+    backgroundColor: 'rgba(14,16,22,0.9)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.2)',
+    maxWidth: 195,
+  },
+  infoLabel: {
+    color: 'rgba(255,255,255,0.58)',
+    fontSize: 9.5,
+    fontWeight: '700',
+    letterSpacing: 0.4,
+  },
+  infoValue: {
+    color: '#FFFFFF',
+    fontSize: 12.5,
+    fontWeight: '700',
   },
   poseTextCol: {
     flexShrink: 1,
@@ -162,17 +217,17 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   poseMeta: {
-    color: 'rgba(255,255,255,0.58)',
+    color: 'rgba(255,255,255,0.68)',
     fontSize: 10,
     marginTop: 1,
   },
   detailCard: {
     height: 54,
-    paddingHorizontal: 12,
+    paddingHorizontal: 13,
     borderRadius: 14,
-    backgroundColor: 'rgba(255,255,255,0.1)',
+    backgroundColor: 'rgba(14,16,22,0.9)',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.16)',
+    borderColor: 'rgba(255,255,255,0.2)',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 2,
