@@ -1,6 +1,6 @@
 export type GridMode = 'thirds' | 'golden' | 'diagonal' | 'off';
 
-export type AspectRatioOption = '3:4' | '1:1' | '9:16' | '16:9';
+export type AspectRatioOption = '3:4' | '1:1' | '16:9';
 
 export type AperturePreset = 'off' | 'f1.4' | 'f2.0' | 'f2.8' | 'f4.0' | 'f8.0';
 

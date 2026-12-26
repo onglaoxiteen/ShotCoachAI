@@ -181,7 +181,6 @@ export function renderAdminHtml(): string {
             <select id="p_recommendedRatio" onchange="updateField('recommendedRatio', this.value)">
               <option value="3:4">3:4</option>
               <option value="1:1">1:1</option>
-              <option value="9:16">9:16</option>
               <option value="16:9">16:9</option>
             </select>
           </div>

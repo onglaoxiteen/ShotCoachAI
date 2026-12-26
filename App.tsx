@@ -245,19 +245,28 @@ function ShotCoachMainApp() {
   useEffect(() => {
     Promise.all([loadSettings(), loadCachedSkills(), loadTasteProfile(), loadDrafts()]).then(
       ([loadedSettings, cachedBundle, loadedTaste, loadedDrafts]) => {
-        setSettings(loadedSettings);
-        setGridMode(loadedSettings.defaultGrid);
-        setAspectRatio(loadedSettings.defaultAspectRatio);
-        setAperture(loadedSettings.defaultAperture);
-        setActiveProfileId(loadedSettings.activeProfileId || 'general');
+        const safeAspect = ASPECT_RATIO_OPTIONS.some(
+          (o) => o.id === loadedSettings.defaultAspectRatio,
+        )
+          ? loadedSettings.defaultAspectRatio
+          : '3:4';
+        const normalizedSettings =
+          safeAspect === loadedSettings.defaultAspectRatio
+            ? loadedSettings
+            : { ...loadedSettings, defaultAspectRatio: safeAspect };
+        setSettings(normalizedSettings);
+        setGridMode(normalizedSettings.defaultGrid);
+        setAspectRatio(safeAspect);
+        setAperture(normalizedSettings.defaultAperture);
+        setActiveProfileId(normalizedSettings.activeProfileId || 'general');
         setSkillsBundle(cachedBundle);
         setSkillsSource(
           cachedBundle.version === DEFAULT_SKILLS_BUNDLE.version ? 'default' : 'cache',
         );
         setTasteProfile(loadedTaste);
         setDrafts(loadedDrafts);
-        if (loadedSettings.proxyUrl.trim()) {
-          handleSyncSkills(loadedSettings.proxyUrl, cachedBundle.version);
+        if (normalizedSettings.proxyUrl.trim()) {
+          handleSyncSkills(normalizedSettings.proxyUrl, cachedBundle.version);
         }
       },
     );
@@ -281,12 +290,17 @@ function ShotCoachMainApp() {
   }, []);
 
   const persistSettings = useCallback((next: AppSettings) => {
-    setSettings(next);
-    setGridMode(next.defaultGrid);
-    setAspectRatio(next.defaultAspectRatio);
-    setAperture(next.defaultAperture);
-    setActiveProfileId(next.activeProfileId || 'general');
-    saveSettings(next).catch(() => {});
+    const safeAspect = ASPECT_RATIO_OPTIONS.some((o) => o.id === next.defaultAspectRatio)
+      ? next.defaultAspectRatio
+      : '3:4';
+    const normalized =
+      safeAspect === next.defaultAspectRatio ? next : { ...next, defaultAspectRatio: safeAspect };
+    setSettings(normalized);
+    setGridMode(normalized.defaultGrid);
+    setAspectRatio(safeAspect);
+    setAperture(normalized.defaultAperture);
+    setActiveProfileId(normalized.activeProfileId || 'general');
+    saveSettings(normalized).catch(() => {});
     setTasteProfile((prev) => {
       if (
         prev.preferredStyle === next.preferredStyle &&
@@ -917,6 +931,42 @@ function ShotCoachMainApp() {
                 </View>
               )}
 
+              {!isComposeMode && (
+                <View style={styles.viewfinderLensRow} pointerEvents="box-none">
+                  <View style={styles.utilSpacer} />
+
+                  <View style={styles.lensCluster}>
+                    {(['0.5x', '1x', '2x'] as RecommendedLens[]).map((item) => {
+                      const active = lens === item;
+                      return (
+                        <Pressable
+                          key={item}
+                          style={[styles.lensBtn, active && styles.lensBtnActive]}
+                          onPress={() => {
+                            applyLens(item);
+                            Haptics.selectionAsync().catch(() => {});
+                          }}
+                        >
+                          <Text style={[styles.lensText, active && styles.lensTextActive]}>
+                            {item}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+
+                  <Pressable
+                    style={styles.utilCircle}
+                    onPress={() => {
+                      setFacing((prev) => (prev === 'back' ? 'front' : 'back'));
+                      Haptics.selectionAsync().catch(() => {});
+                    }}
+                  >
+                    <Ionicons name="camera-reverse-outline" size={20} color="#FFFFFF" />
+                  </Pressable>
+                </View>
+              )}
+
               </View>
             </View>
 
@@ -997,6 +1047,36 @@ function ShotCoachMainApp() {
                     </Pressable>
                   </BlurView>
 
+                  {/* Doka-style AI Photographer Switcher Pill */}
+                  <View style={styles.photographerBar}>
+                    <Pressable
+                      style={[
+                        styles.photographerPill,
+                        { borderColor: `${activeProfile.badgeColor}66` },
+                      ]}
+                      onPress={() => {
+                        setShowPhotographerPicker(true);
+                        Haptics.selectionAsync().catch(() => {});
+                      }}
+                    >
+                      <View
+                        style={[
+                          styles.photographerDot,
+                          { backgroundColor: activeProfile.badgeColor },
+                        ]}
+                      />
+                      <Text style={styles.photographerName} numberOfLines={1}>
+                        {activeProfile.name}:
+                      </Text>
+                      <Text style={styles.photographerRole} numberOfLines={1}>
+                        {activeProfile.isGeneral
+                          ? 'Mọi bối cảnh'
+                          : activeProfile.role.replace('Nhiếp ảnh gia ', '')}
+                      </Text>
+                      <Ionicons name="chevron-down" size={13} color="rgba(255,255,255,0.7)" />
+                    </Pressable>
+                  </View>
+
                   <View style={styles.horizonWrap} pointerEvents="none">
                     <HorizonLevel
                       rollDeg={sensors.rollDeg}
@@ -1019,6 +1099,17 @@ function ShotCoachMainApp() {
                       </Text>
                     </View>
                     <View style={styles.composeTopActions}>
+                      {settings.showTopicTips && (
+                        <Pressable
+                          style={styles.composeMiniBtn}
+                          onPress={() => {
+                            setShowTopicTip(true);
+                            Haptics.selectionAsync().catch(() => {});
+                          }}
+                        >
+                          <Ionicons name="bulb-outline" size={16} color={activeProfile.badgeColor} />
+                        </Pressable>
+                      )}
                       {composePhase !== 'scanning' && (
                         <Pressable
                           style={styles.composeMiniBtn}
@@ -1112,7 +1203,7 @@ function ShotCoachMainApp() {
                         : 'Đã chọn chủ thể — kéo mặt trời chỉnh sáng'}
                     </Text>
                   </View>
-                ) : !isComposeMode && settings.showTopicTips && !showApertureBar ? (
+                ) : isComposeMode && settings.showTopicTips ? (
                   <Pressable
                     style={styles.topicTipPill}
                     onPress={() => {
@@ -1130,101 +1221,37 @@ function ShotCoachMainApp() {
               </View>
               <BlurView intensity={48} tint="dark" style={styles.bottomGlassCard}>
                 {!isComposeMode ? (
-                  <>
-                    {showApertureBar && (
-                      <View style={styles.aperturePanel}>
-                        <ScrollView
-                          horizontal
-                          showsHorizontalScrollIndicator={false}
-                          contentContainerStyle={styles.apertureRow}
-                        >
-                          {APERTURE_OPTIONS.map((opt) => {
-                            const active = opt.id === aperture;
-                            return (
-                              <Pressable
-                                key={opt.id}
-                                style={[styles.aperturePill, active && styles.aperturePillActive]}
-                                onPress={() => {
-                                  setAperture(opt.id);
-                                  persistSettings({ ...settings, defaultAperture: opt.id });
-                                  Haptics.selectionAsync().catch(() => {});
-                                }}
-                              >
-                                <Text style={[styles.apertureText, active && styles.apertureTextActive]}>
-                                  {opt.label}
-                                </Text>
-                              </Pressable>
-                            );
-                          })}
-                        </ScrollView>
-                        <Text style={styles.apertureHint} numberOfLines={1}>
-                          {activeApertureMeta.blurLabel} · {activeApertureMeta.tip}
-                        </Text>
-                      </View>
-                    )}
-
-                    {/* Doka-style AI Photographer Switcher Pill */}
-                    <View style={styles.photographerBar}>
-                      <Pressable
-                        style={[
-                          styles.photographerPill,
-                          { borderColor: `${activeProfile.badgeColor}66` },
-                        ]}
-                        onPress={() => {
-                          setShowPhotographerPicker(true);
-                          Haptics.selectionAsync().catch(() => {});
-                        }}
+                  showApertureBar ? (
+                    <View style={styles.aperturePanel}>
+                      <ScrollView
+                        horizontal
+                        showsHorizontalScrollIndicator={false}
+                        contentContainerStyle={styles.apertureRow}
                       >
-                        <View
-                          style={[
-                            styles.photographerDot,
-                            { backgroundColor: activeProfile.badgeColor },
-                          ]}
-                        />
-                        <Text style={styles.photographerName} numberOfLines={1}>
-                          {activeProfile.name}:
-                        </Text>
-                        <Text style={styles.photographerRole} numberOfLines={1}>
-                          {activeProfile.isGeneral ? 'Mọi bối cảnh' : activeProfile.role.replace('Nhiếp ảnh gia ', '')}
-                        </Text>
-                        <Ionicons name="chevron-down" size={14} color="rgba(255,255,255,0.7)" />
-                      </Pressable>
-                    </View>
-
-                    <View style={styles.lensRow}>
-                      <View style={styles.utilSpacer} />
-
-                      <View style={styles.lensCluster}>
-                        {(['0.5x', '1x', '2x'] as RecommendedLens[]).map((item) => {
-                          const selected = lens === item;
+                        {APERTURE_OPTIONS.map((opt) => {
+                          const active = opt.id === aperture;
                           return (
                             <Pressable
-                              key={item}
-                              style={[styles.lensBtn, selected && styles.lensBtnActive]}
+                              key={opt.id}
+                              style={[styles.aperturePill, active && styles.aperturePillActive]}
                               onPress={() => {
-                                applyLens(item);
+                                setAperture(opt.id);
+                                persistSettings({ ...settings, defaultAperture: opt.id });
                                 Haptics.selectionAsync().catch(() => {});
                               }}
                             >
-                              <Text style={[styles.lensText, selected && styles.lensTextActive]}>
-                                {item}
+                              <Text style={[styles.apertureText, active && styles.apertureTextActive]}>
+                                {opt.label}
                               </Text>
                             </Pressable>
                           );
                         })}
-                      </View>
-
-                      <Pressable
-                        style={styles.utilCircle}
-                        onPress={() => {
-                          setFacing((prev) => (prev === 'back' ? 'front' : 'back'));
-                          Haptics.selectionAsync().catch(() => {});
-                        }}
-                      >
-                        <Ionicons name="camera-reverse-outline" size={20} color="#FFFFFF" />
-                      </Pressable>
+                      </ScrollView>
+                      <Text style={styles.apertureHint} numberOfLines={1}>
+                        {activeApertureMeta.blurLabel} · {activeApertureMeta.tip}
+                      </Text>
                     </View>
-                  </>
+                  ) : null
                 ) : (
                   <View style={styles.composeLensBar}>
                     <Text style={styles.composeZoomLabel}>
@@ -1510,8 +1537,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: '#000000',
-    paddingTop: 46,
-    paddingBottom: 92,
+    paddingTop: 50,
+    paddingBottom: 66,
   },
   cameraStage: {
     overflow: 'hidden',
@@ -1813,14 +1840,14 @@ const styles = StyleSheet.create({
   },
   bottomGlassCard: {
     marginHorizontal: 10,
-    borderRadius: 30,
+    borderRadius: 28,
     overflow: 'hidden',
     backgroundColor: 'rgba(18,18,24,0.46)',
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.22)',
-    paddingTop: 10,
-    paddingBottom: 10,
-    gap: 7,
+    paddingTop: 8,
+    paddingBottom: 8,
+    gap: 6,
   },
   composeLensBar: {
     alignItems: 'center',
@@ -1840,9 +1867,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: 'rgba(255,255,255,0.1)',
+    backgroundColor: 'rgba(12,12,16,0.58)',
     borderRadius: 999,
-    paddingHorizontal: 14,
+    paddingHorizontal: 13,
     paddingVertical: 5,
     borderWidth: 1,
     maxWidth: '92%',
@@ -1863,17 +1890,22 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     flexShrink: 1,
   },
-  lensRow: {
+  viewfinderLensRow: {
+    position: 'absolute',
+    left: 12,
+    right: 12,
+    bottom: 10,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 22,
   },
   utilCircle: {
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: 'rgba(255,255,255,0.14)',
+    backgroundColor: 'rgba(12,12,16,0.58)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.16)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1883,7 +1915,9 @@ const styles = StyleSheet.create({
   },
   lensCluster: {
     flexDirection: 'row',
-    backgroundColor: 'rgba(255,255,255,0.12)',
+    backgroundColor: 'rgba(12,12,16,0.58)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.16)',
     borderRadius: 999,
     padding: 3,
     gap: 4,

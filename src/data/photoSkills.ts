@@ -22,7 +22,6 @@ export interface AspectRatioMeta {
 export const ASPECT_RATIO_OPTIONS: AspectRatioMeta[] = [
   { id: '3:4', label: '3:4', ratio: 3 / 4, useCase: 'Chuẩn iPhone, tối ưu cảm biến' },
   { id: '1:1', label: '1:1', ratio: 1, useCase: 'Vuông gọn, hợp Instagram / avatar' },
-  { id: '9:16', label: '9:16', ratio: 9 / 16, useCase: 'Full màn Story / Reels / TikTok' },
   { id: '16:9', label: '16:9', ratio: 16 / 9, useCase: 'Khung ngang điện ảnh / du lịch' },
 ];
 

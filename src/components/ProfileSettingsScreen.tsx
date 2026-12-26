@@ -432,7 +432,7 @@ export const ProfileSettingsScreen: React.FC<ProfileSettingsScreenProps> = ({
           <View style={styles.guideBlock}>
             <Text style={styles.guideTitle}>Quy trình chụp nhanh</Text>
             <Text style={styles.guideLine}>1. Chọn chủ đề & chạm dải mẹo vàng để xem 3 quy tắc vàng.</Text>
-            <Text style={styles.guideLine}>2. Đổi khung hình (3:4, 1:1, 9:16, 16:9) & khẩu độ f/ ở thanh trên.</Text>
+            <Text style={styles.guideLine}>2. Đổi khung hình (3:4, 1:1, 16:9) & khẩu độ f/ ở thanh trên.</Text>
             <Text style={styles.guideLine}>3. Bấm AI Compose để căn góc → chụp liên tục lưu vào Thư viện.</Text>
             <Text style={styles.guideLine}>4. Chấm điểm Rubric 4 trục trong Thư viện & chọn ảnh đẹp lưu máy.</Text>
           </View>
