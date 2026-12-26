@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { File, Paths } from 'expo-file-system';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import Svg, { Defs, FeColorMatrix, Filter, Image as SvgImage } from 'react-native-svg';
@@ -8,7 +8,15 @@ interface FilteredPhotoViewProps {
   width: number;
   height: number;
   colorMatrix: string | null;
-  svgRef: React.RefObject<Svg | null>;
+  svgRef?: React.RefObject<Svg | null>;
+}
+
+function hashMatrix(str: string): string {
+  let h = 0;
+  for (let i = 0; i < str.length; i += 1) {
+    h = (Math.imul(31, h) + str.charCodeAt(i)) | 0;
+  }
+  return Math.abs(h).toString(36);
 }
 
 export const FilteredPhotoView: React.FC<FilteredPhotoViewProps> = ({
@@ -18,13 +26,20 @@ export const FilteredPhotoView: React.FC<FilteredPhotoViewProps> = ({
   colorMatrix,
   svgRef,
 }) => {
+  const filterId = useMemo(
+    () => (colorMatrix ? `scFilter_${hashMatrix(colorMatrix)}` : 'scFilter_none'),
+    [colorMatrix],
+  );
+
   if (width <= 0 || height <= 0) return null;
 
+  // Keying Svg by filterId forces react-native-svg on iOS to re-apply FeColorMatrix immediately
+  // whenever switching directly from one filter to another without resetting to Original first.
   return (
-    <Svg ref={svgRef} width={width} height={height}>
+    <Svg key={filterId} ref={svgRef} width={width} height={height}>
       {colorMatrix ? (
         <Defs>
-          <Filter id="scColorFilter">
+          <Filter id={filterId}>
             <FeColorMatrix type="matrix" values={colorMatrix} />
           </Filter>
         </Defs>
@@ -33,8 +48,8 @@ export const FilteredPhotoView: React.FC<FilteredPhotoViewProps> = ({
         href={{ uri }}
         width={width}
         height={height}
-        preserveAspectRatio="none"
-        filter={colorMatrix ? 'url(#scColorFilter)' : undefined}
+        preserveAspectRatio="xMidYMid slice"
+        filter={colorMatrix ? `url(#${filterId})` : undefined}
       />
     </Svg>
   );

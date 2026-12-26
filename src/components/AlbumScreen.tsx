@@ -1,4 +1,4 @@
-import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -15,6 +15,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { Ionicons } from '@expo/vector-icons';
 import Svg from 'react-native-svg';
 import {
@@ -228,6 +229,7 @@ export const AlbumScreen: React.FC<AlbumScreenProps> = ({
   const [exportingFilter, setExportingFilter] = useState(false);
   const [stageSize, setStageSize] = useState({ width: SCREEN_W, height: 420 });
   const [imageDimsMap, setImageDimsMap] = useState<Record<string, ImageDims>>({});
+  const [filterThumbMap, setFilterThumbMap] = useState<Record<string, string>>({});
   const svgRef = useRef<Svg | null>(null);
 
   const isClosingRef = useRef(false);
@@ -268,6 +270,29 @@ export const AlbumScreen: React.FC<AlbumScreenProps> = ({
     setSelectedFilterId('original');
     setFilterIntensity(1.0);
   }, [dragX, selectedId]);
+
+  // Build tiny 160px thumbnail for instant filter card previews
+  useEffect(() => {
+    if (!filterMode || !activeDraft) return;
+    if (filterThumbMap[activeDraft.id]) return;
+    let cancelled = false;
+    const ctx = ImageManipulator.manipulate(activeDraft.uri);
+    ctx.resize({ width: 160 });
+    ctx
+      .renderAsync()
+      .then((rendered) =>
+        rendered.saveAsync({ format: SaveFormat.JPEG, compress: 0.72 }),
+      )
+      .then((saved) => {
+        if (!cancelled) {
+          setFilterThumbMap((prev) => ({ ...prev, [activeDraft.id]: saved.uri }));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [activeDraft, filterMode, filterThumbMap]);
 
   const handleImageLoaded = useCallback((id: string, w: number, h: number) => {
     setImageDimsMap((prev) => {
@@ -813,7 +838,7 @@ export const AlbumScreen: React.FC<AlbumScreenProps> = ({
                       showsHorizontalScrollIndicator={false}
                       contentContainerStyle={styles.filterStrip}
                     >
-                      {/* AI Recommended Filter Chip */}
+                      {/* AI Recommended Filter Card */}
                       <Pressable
                         style={[
                           styles.filterChip,
@@ -827,34 +852,75 @@ export const AlbumScreen: React.FC<AlbumScreenProps> = ({
                           setSelectedFilterId('ai_suggest');
                         }}
                       >
-                        <View style={[styles.filterSwatch, { backgroundColor: '#5EEAD4' }]}>
-                          {isAnalyzing ? (
-                            <ActivityIndicator size="small" color="#111114" />
+                        <View style={styles.filterThumbBox}>
+                          {aiFilter && filterThumbMap[activeDraft.id] ? (
+                            <FilteredPhotoView
+                              uri={filterThumbMap[activeDraft.id]}
+                              width={56}
+                              height={56}
+                              colorMatrix={buildColorMatrix(aiFilter)}
+                            />
                           ) : (
-                            <Ionicons name="sparkles" size={14} color="#111114" />
+                            <Image
+                              source={{ uri: filterThumbMap[activeDraft.id] ?? activeDraft.uri }}
+                              style={styles.filterThumbImg}
+                              resizeMode="cover"
+                            />
                           )}
+                          <View style={styles.aiThumbBadge}>
+                            {isAnalyzing ? (
+                              <ActivityIndicator size="small" color="#111114" />
+                            ) : (
+                              <Ionicons name="sparkles" size={11} color="#111114" />
+                            )}
+                          </View>
                         </View>
-                        <Text style={styles.filterChipLabel} numberOfLines={1}>
+                        <Text
+                          style={[
+                            styles.filterChipLabel,
+                            selectedFilterId === 'ai_suggest' && { color: '#5EEAD4' },
+                          ]}
+                          numberOfLines={1}
+                        >
                           {aiFilter ? aiFilter.name : 'AI Gợi ý'}
                         </Text>
                       </Pressable>
 
-                      {/* Built-in Presets */}
+                      {/* Built-in Curated Presets with Real Photo Previews */}
                       {BUILTIN_FILTERS.map((preset) => {
                         const active = selectedFilterId === preset.id;
+                        const thumbUri = filterThumbMap[activeDraft.id];
+                        const previewMatrix =
+                          preset.id === 'original' ? null : buildColorMatrix(preset.params);
                         return (
                           <Pressable
                             key={preset.id}
                             style={[styles.filterChip, active && styles.filterChipSelected]}
                             onPress={() => setSelectedFilterId(preset.id)}
                           >
-                            <View
+                            <View style={styles.filterThumbBox}>
+                              {thumbUri && previewMatrix ? (
+                                <FilteredPhotoView
+                                  uri={thumbUri}
+                                  width={56}
+                                  height={56}
+                                  colorMatrix={previewMatrix}
+                                />
+                              ) : (
+                                <Image
+                                  source={{ uri: thumbUri ?? activeDraft.uri }}
+                                  style={styles.filterThumbImg}
+                                  resizeMode="cover"
+                                />
+                              )}
+                            </View>
+                            <Text
                               style={[
-                                styles.filterSwatch,
-                                { backgroundColor: preset.swatchColor },
+                                styles.filterChipLabel,
+                                active && { color: '#F5C451' },
                               ]}
-                            />
-                            <Text style={styles.filterChipLabel} numberOfLines={1}>
+                              numberOfLines={1}
+                            >
                               {preset.label}
                             </Text>
                           </Pressable>
@@ -1591,15 +1657,15 @@ const styles = StyleSheet.create({
     width: 68,
     alignItems: 'center',
     gap: 5,
-    paddingVertical: 6,
+    paddingVertical: 5,
     paddingHorizontal: 4,
     borderRadius: 12,
-    backgroundColor: 'rgba(255,255,255,0.05)',
-    borderWidth: 1,
+    backgroundColor: 'rgba(255,255,255,0.04)',
+    borderWidth: 1.5,
     borderColor: 'rgba(255,255,255,0.08)',
   },
   filterChipAi: {
-    borderColor: 'rgba(94,234,212,0.35)',
+    borderColor: 'rgba(94,234,212,0.4)',
     backgroundColor: 'rgba(94,234,212,0.08)',
   },
   filterChipSelected: {
@@ -1610,14 +1676,27 @@ const styles = StyleSheet.create({
     borderColor: '#5EEAD4',
     backgroundColor: 'rgba(94,234,212,0.18)',
   },
-  filterSwatch: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
+  filterThumbBox: {
+    width: 56,
+    height: 56,
+    borderRadius: 9,
+    overflow: 'hidden',
+    backgroundColor: '#1E1E26',
+  },
+  filterThumbImg: {
+    width: '100%',
+    height: '100%',
+  },
+  aiThumbBadge: {
+    position: 'absolute',
+    top: 3,
+    right: 3,
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: '#5EEAD4',
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.2)',
   },
   filterChipLabel: {
     color: '#FFFFFF',

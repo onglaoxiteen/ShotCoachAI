@@ -21,6 +21,10 @@ export const NEUTRAL_FILTER: FilterParams = {
   fade: 0,
 };
 
+/**
+ * Curated photography filter library inspired by Fujifilm Classic Chrome,
+ * Kodak Portra, CCD Retro, Korean Clean Studio, and Leica Monochrome.
+ */
 export const BUILTIN_FILTERS: PhotoFilterPreset[] = [
   {
     id: 'original',
@@ -32,31 +36,43 @@ export const BUILTIN_FILTERS: PhotoFilterPreset[] = [
     id: 'korean_clean',
     label: 'Hàn Trong',
     swatchColor: '#93C5FD',
-    params: { brightness: 0.07, contrast: 0.96, saturation: 0.92, warmth: -0.04, fade: 0.04 },
+    params: { brightness: 0.08, contrast: 0.95, saturation: 0.92, warmth: -0.04, fade: 0.04 },
   },
   {
-    id: 'film_warm',
-    label: 'Film Ấm',
+    id: 'fuji_classic',
+    label: 'Fuji Film',
+    swatchColor: '#6EE7B7',
+    params: { brightness: 0.01, contrast: 1.09, saturation: 0.86, warmth: 0.05, fade: 0.08 },
+  },
+  {
+    id: 'kodak_warm',
+    label: 'Kodak Ấm',
     swatchColor: '#FDBA74',
-    params: { brightness: 0.02, contrast: 1.06, saturation: 0.95, warmth: 0.12, fade: 0.09 },
+    params: { brightness: 0.03, contrast: 1.05, saturation: 1.02, warmth: 0.13, fade: 0.07 },
+  },
+  {
+    id: 'ccd_retro',
+    label: 'CCD Retro',
+    swatchColor: '#A78BFA',
+    params: { brightness: -0.01, contrast: 1.18, saturation: 1.12, warmth: -0.06, fade: 0.05 },
   },
   {
     id: 'cafe_mood',
     label: 'Cà Phê',
     swatchColor: '#D97706',
-    params: { brightness: -0.02, contrast: 1.14, saturation: 1.06, warmth: 0.10, fade: 0.05 },
+    params: { brightness: -0.03, contrast: 1.15, saturation: 1.04, warmth: 0.11, fade: 0.06 },
   },
   {
     id: 'travel_vivid',
     label: 'Du Lịch',
     swatchColor: '#34D399',
-    params: { brightness: 0.03, contrast: 1.12, saturation: 1.24, warmth: 0.03, fade: 0 },
+    params: { brightness: 0.03, contrast: 1.12, saturation: 1.25, warmth: 0.03, fade: 0 },
   },
   {
     id: 'mono_bw',
     label: 'Đen Trắng',
     swatchColor: '#E4E4E7',
-    params: { brightness: 0.02, contrast: 1.18, saturation: 0, warmth: 0, fade: 0.03 },
+    params: { brightness: 0.02, contrast: 1.22, saturation: 0, warmth: 0, fade: 0.04 },
   },
 ];
 
