@@ -93,6 +93,7 @@ export const PosePickerModal: React.FC<PosePickerModalProps> = ({
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
+            style={styles.categoryScroll}
             contentContainerStyle={styles.categoryRow}
           >
             {POSE_CATEGORIES.map((cat) => {
@@ -144,7 +145,7 @@ export const PosePickerModal: React.FC<PosePickerModalProps> = ({
                   <View style={styles.previewBox}>
                     <PoseMiniPreview pose={pose} />
                   </View>
-                  <Text style={styles.cardName} numberOfLines={1}>
+                  <Text style={styles.cardName} numberOfLines={2}>
                     {pose.name}
                   </Text>
                   <Text style={styles.cardMeta}>
@@ -213,14 +214,18 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
   },
+  categoryScroll: {
+    flexGrow: 0,
+    flexShrink: 0,
+    marginBottom: 10,
+  },
   categoryRow: {
     gap: 8,
-    paddingBottom: 10,
     alignItems: 'center',
   },
   catChip: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingHorizontal: 13,
+    paddingVertical: 7,
     borderRadius: 999,
     backgroundColor: 'rgba(255,255,255,0.08)',
   },
