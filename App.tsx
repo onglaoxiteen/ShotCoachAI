@@ -1128,181 +1128,183 @@ function ShotCoachMainApp() {
                   </Pressable>
                 ) : null}
               </View>
-              {!isComposeMode ? (
-                <>
-                  {showApertureBar && (
-                    <View style={styles.aperturePanel}>
-                      <ScrollView
-                        horizontal
-                        showsHorizontalScrollIndicator={false}
-                        contentContainerStyle={styles.apertureRow}
+              <BlurView intensity={48} tint="dark" style={styles.bottomGlassCard}>
+                {!isComposeMode ? (
+                  <>
+                    {showApertureBar && (
+                      <View style={styles.aperturePanel}>
+                        <ScrollView
+                          horizontal
+                          showsHorizontalScrollIndicator={false}
+                          contentContainerStyle={styles.apertureRow}
+                        >
+                          {APERTURE_OPTIONS.map((opt) => {
+                            const active = opt.id === aperture;
+                            return (
+                              <Pressable
+                                key={opt.id}
+                                style={[styles.aperturePill, active && styles.aperturePillActive]}
+                                onPress={() => {
+                                  setAperture(opt.id);
+                                  persistSettings({ ...settings, defaultAperture: opt.id });
+                                  Haptics.selectionAsync().catch(() => {});
+                                }}
+                              >
+                                <Text style={[styles.apertureText, active && styles.apertureTextActive]}>
+                                  {opt.label}
+                                </Text>
+                              </Pressable>
+                            );
+                          })}
+                        </ScrollView>
+                        <Text style={styles.apertureHint} numberOfLines={1}>
+                          {activeApertureMeta.blurLabel} · {activeApertureMeta.tip}
+                        </Text>
+                      </View>
+                    )}
+
+                    {/* Doka-style AI Photographer Switcher Pill */}
+                    <View style={styles.photographerBar}>
+                      <Pressable
+                        style={[
+                          styles.photographerPill,
+                          { borderColor: `${activeProfile.badgeColor}66` },
+                        ]}
+                        onPress={() => {
+                          setShowPhotographerPicker(true);
+                          Haptics.selectionAsync().catch(() => {});
+                        }}
                       >
-                        {APERTURE_OPTIONS.map((opt) => {
-                          const active = opt.id === aperture;
+                        <View
+                          style={[
+                            styles.photographerDot,
+                            { backgroundColor: activeProfile.badgeColor },
+                          ]}
+                        />
+                        <Text style={styles.photographerName} numberOfLines={1}>
+                          {activeProfile.name}:
+                        </Text>
+                        <Text style={styles.photographerRole} numberOfLines={1}>
+                          {activeProfile.isGeneral ? 'Mọi bối cảnh' : activeProfile.role.replace('Nhiếp ảnh gia ', '')}
+                        </Text>
+                        <Ionicons name="chevron-down" size={14} color="rgba(255,255,255,0.7)" />
+                      </Pressable>
+                    </View>
+
+                    <View style={styles.lensRow}>
+                      <View style={styles.utilSpacer} />
+
+                      <View style={styles.lensCluster}>
+                        {(['0.5x', '1x', '2x'] as RecommendedLens[]).map((item) => {
+                          const selected = lens === item;
                           return (
                             <Pressable
-                              key={opt.id}
-                              style={[styles.aperturePill, active && styles.aperturePillActive]}
+                              key={item}
+                              style={[styles.lensBtn, selected && styles.lensBtnActive]}
                               onPress={() => {
-                                setAperture(opt.id);
-                                persistSettings({ ...settings, defaultAperture: opt.id });
+                                applyLens(item);
                                 Haptics.selectionAsync().catch(() => {});
                               }}
                             >
-                              <Text style={[styles.apertureText, active && styles.apertureTextActive]}>
-                                {opt.label}
+                              <Text style={[styles.lensText, selected && styles.lensTextActive]}>
+                                {item}
                               </Text>
                             </Pressable>
                           );
                         })}
-                      </ScrollView>
-                      <Text style={styles.apertureHint} numberOfLines={1}>
-                        {activeApertureMeta.blurLabel} · {activeApertureMeta.tip}
-                      </Text>
+                      </View>
+
+                      <Pressable
+                        style={styles.utilCircle}
+                        onPress={() => {
+                          setFacing((prev) => (prev === 'back' ? 'front' : 'back'));
+                          Haptics.selectionAsync().catch(() => {});
+                        }}
+                      >
+                        <Ionicons name="camera-reverse-outline" size={20} color="#FFFFFF" />
+                      </Pressable>
                     </View>
-                  )}
-
-                  {/* Doka-style AI Photographer Switcher Pill */}
-                  <View style={styles.photographerBar}>
-                    <Pressable
-                      style={[
-                        styles.photographerPill,
-                        { borderColor: `${activeProfile.badgeColor}55` },
-                      ]}
-                      onPress={() => {
-                        setShowPhotographerPicker(true);
-                        Haptics.selectionAsync().catch(() => {});
-                      }}
-                    >
-                      <View
-                        style={[
-                          styles.photographerDot,
-                          { backgroundColor: activeProfile.badgeColor },
-                        ]}
-                      />
-                      <Text style={styles.photographerName} numberOfLines={1}>
-                        {activeProfile.name}:
-                      </Text>
-                      <Text style={styles.photographerRole} numberOfLines={1}>
-                        {activeProfile.isGeneral ? 'Mọi bối cảnh' : activeProfile.role.replace('Nhiếp ảnh gia ', '')}
-                      </Text>
-                      <Ionicons name="chevron-down" size={14} color="rgba(255,255,255,0.7)" />
-                    </Pressable>
+                  </>
+                ) : (
+                  <View style={styles.composeLensBar}>
+                    <Text style={styles.composeZoomLabel}>
+                      {aiResult && composePhase === 'ready'
+                        ? `Khung đề xuất · ${aiResult.recommended_zoom.toFixed(1)}x`
+                        : 'Chế độ AI Compose'}
+                    </Text>
                   </View>
+                )}
 
-                  <View style={styles.lensRow}>
-                    <View style={styles.utilSpacer} />
-
-                    <View style={styles.lensCluster}>
-                      {(['0.5x', '1x', '2x'] as RecommendedLens[]).map((item) => {
-                        const selected = lens === item;
-                        return (
-                          <Pressable
-                            key={item}
-                            style={[styles.lensBtn, selected && styles.lensBtnActive]}
-                            onPress={() => {
-                              applyLens(item);
-                              Haptics.selectionAsync().catch(() => {});
-                            }}
-                          >
-                            <Text style={[styles.lensText, selected && styles.lensTextActive]}>
-                              {item}
-                            </Text>
-                          </Pressable>
-                        );
-                      })}
-                    </View>
-
-                    <Pressable
-                      style={styles.utilCircle}
-                      onPress={() => {
-                        setFacing((prev) => (prev === 'back' ? 'front' : 'back'));
-                        Haptics.selectionAsync().catch(() => {});
-                      }}
-                    >
-                      <Ionicons name="camera-reverse-outline" size={20} color="#FFFFFF" />
-                    </Pressable>
-                  </View>
-                </>
-              ) : (
-                <View style={styles.composeLensBar}>
-                  <Text style={styles.composeZoomLabel}>
-                    {aiResult && composePhase === 'ready'
-                      ? `Khung đề xuất · ${aiResult.recommended_zoom.toFixed(1)}x`
-                      : 'Chế độ AI Compose'}
-                  </Text>
-                </View>
-              )}
-
-              <View style={styles.shutterRow}>
-                {isComposeMode ? (
-                  aiResult?.has_person ? (
+                <View style={styles.shutterRow}>
+                  {isComposeMode ? (
+                    aiResult?.has_person ? (
+                      <Pressable style={styles.sideAction} onPress={() => setShowPosePicker(true)}>
+                        <View style={styles.sideIconCircle}>
+                          <Ionicons name="body-outline" size={22} color="#FFFFFF" />
+                        </View>
+                        <Text style={styles.sideLabel}>Khung dáng</Text>
+                      </Pressable>
+                    ) : (
+                      <Pressable
+                        style={styles.sideAction}
+                        onPress={() => runLiveCompose()}
+                        disabled={composePhase === 'scanning'}
+                      >
+                        <View style={styles.sideIconCircle}>
+                          <Ionicons name="refresh" size={22} color="#5EEAD4" />
+                        </View>
+                        <Text style={styles.sideLabel}>Quét lại</Text>
+                      </Pressable>
+                    )
+                  ) : (
                     <Pressable style={styles.sideAction} onPress={() => setShowPosePicker(true)}>
                       <View style={styles.sideIconCircle}>
                         <Ionicons name="body-outline" size={22} color="#FFFFFF" />
                       </View>
                       <Text style={styles.sideLabel}>Khung dáng</Text>
                     </Pressable>
-                  ) : (
-                    <Pressable
-                      style={styles.sideAction}
-                      onPress={() => runLiveCompose()}
-                      disabled={composePhase === 'scanning'}
-                    >
-                      <View style={styles.sideIconCircle}>
-                        <Ionicons name="refresh" size={22} color="#5EEAD4" />
-                      </View>
-                      <Text style={styles.sideLabel}>Quét lại</Text>
-                    </Pressable>
-                  )
-                ) : (
-                  <Pressable style={styles.sideAction} onPress={() => setShowPosePicker(true)}>
-                    <View style={styles.sideIconCircle}>
-                      <Ionicons name="body-outline" size={22} color="#FFFFFF" />
-                    </View>
-                    <Text style={styles.sideLabel}>Khung dáng</Text>
+                  )}
+
+                  <Pressable
+                    style={styles.shutterOuter}
+                    onPress={handleShutterPress}
+                    disabled={composePhase === 'scanning'}
+                  >
+                    <View style={styles.shutterInner} />
                   </Pressable>
-                )}
 
-                <Pressable
-                  style={styles.shutterOuter}
-                  onPress={handleShutterPress}
-                  disabled={composePhase === 'scanning'}
-                >
-                  <View style={styles.shutterInner} />
-                </Pressable>
-
-                <Pressable
-                  style={styles.sideAction}
-                  onPress={handleComposeButton}
-                  disabled={composePhase === 'scanning'}
-                >
-                  <View
-                    style={[
-                      styles.sideIconCircle,
-                      !isComposeMode ? styles.aiIconCircle : styles.exitAiCircle,
-                    ]}
+                  <Pressable
+                    style={styles.sideAction}
+                    onPress={handleComposeButton}
+                    disabled={composePhase === 'scanning'}
                   >
-                    {composePhase === 'scanning' ? (
-                      <ActivityIndicator size="small" color="#FFFFFF" />
-                    ) : (
-                      <Ionicons
-                        name={!isComposeMode ? 'scan-outline' : 'close'}
-                        size={23}
-                        color={!isComposeMode ? '#111114' : '#FFFFFF'}
-                      />
-                    )}
-                  </View>
-                  <Text
-                    style={[
-                      styles.sideLabel,
-                      { color: !isComposeMode ? '#F5C451' : 'rgba(255,255,255,0.9)' },
-                    ]}
-                  >
-                    {!isComposeMode ? 'AI Compose' : 'Thoát AI'}
-                  </Text>
-                </Pressable>
-              </View>
+                    <View
+                      style={[
+                        styles.sideIconCircle,
+                        !isComposeMode ? styles.aiIconCircle : styles.exitAiCircle,
+                      ]}
+                    >
+                      {composePhase === 'scanning' ? (
+                        <ActivityIndicator size="small" color="#FFFFFF" />
+                      ) : (
+                        <Ionicons
+                          name={!isComposeMode ? 'scan-outline' : 'close'}
+                          size={23}
+                          color={!isComposeMode ? '#111114' : '#FFFFFF'}
+                        />
+                      )}
+                    </View>
+                    <Text
+                      style={[
+                        styles.sideLabel,
+                        { color: !isComposeMode ? '#F5C451' : 'rgba(255,255,255,0.9)' },
+                      ]}
+                    >
+                      {!isComposeMode ? 'AI Compose' : 'Thoát AI'}
+                    </Text>
+                  </Pressable>
+                </View>
+              </BlurView>
             </SafeAreaView>
           </View>
         )
@@ -1592,8 +1594,9 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     borderRadius: 999,
     overflow: 'hidden',
+    backgroundColor: 'rgba(18,18,24,0.44)',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.14)',
+    borderColor: 'rgba(255,255,255,0.24)',
   },
   topChip: {
     flexDirection: 'row',
@@ -1800,17 +1803,24 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     zIndex: 20,
-    backgroundColor: 'rgba(9,9,11,0.52)',
-    paddingTop: 8,
-    gap: 6,
+    gap: 8,
   },
   bottomDeckWithTab: {
-    paddingBottom: 60,
+    paddingBottom: 62,
   },
   bottomDeckFocused: {
-    paddingTop: 8,
-    paddingBottom: 8,
-    gap: 6,
+    paddingBottom: 10,
+  },
+  bottomGlassCard: {
+    marginHorizontal: 10,
+    borderRadius: 30,
+    overflow: 'hidden',
+    backgroundColor: 'rgba(18,18,24,0.46)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.22)',
+    paddingTop: 10,
+    paddingBottom: 10,
+    gap: 7,
   },
   composeLensBar: {
     alignItems: 'center',

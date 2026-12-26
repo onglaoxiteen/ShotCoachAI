@@ -81,8 +81,8 @@ const styles = StyleSheet.create({
     borderRadius: 999,
     overflow: 'hidden',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.16)',
-    backgroundColor: 'rgba(18,18,22,0.75)',
+    borderColor: 'rgba(255,255,255,0.24)',
+    backgroundColor: 'rgba(18,18,24,0.68)',
   },
   tabBtn: {
     paddingHorizontal: 18,

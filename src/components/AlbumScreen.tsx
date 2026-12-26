@@ -1446,11 +1446,14 @@ const styles = StyleSheet.create({
   },
   aiPanel: {
     backgroundColor: '#14141B',
-    borderTopWidth: 1,
-    borderColor: 'rgba(255,255,255,0.12)',
+    marginHorizontal: 10,
+    marginBottom: 4,
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.18)',
     paddingHorizontal: 14,
     paddingVertical: 10,
-    maxHeight: 260,
+    maxHeight: 268,
   },
   analyzingRow: {
     flexDirection: 'row',
