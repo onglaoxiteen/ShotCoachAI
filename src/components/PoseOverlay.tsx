@@ -36,11 +36,13 @@ export const PoseOverlay: React.FC<PoseOverlayProps> = ({
       ]}
     >
       <View
-        style={{
-          width: overlayW,
-          height: overlayH,
-          transform: mirrored ? [{ scaleX: -1 }] : undefined,
-        }}
+        style={[
+          {
+            width: overlayW,
+            height: overlayH,
+          },
+          mirrored && { transform: [{ scaleX: -1 }] },
+        ]}
       >
         <Svg width="100%" height="100%" viewBox="0 0 100 160">
           {pose.shapes.map((shape, idx) => {

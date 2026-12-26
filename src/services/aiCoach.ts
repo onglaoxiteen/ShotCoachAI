@@ -283,7 +283,7 @@ export async function analyzeCameraFrame(input: AnalyzeFrameInput): Promise<AICo
 
   const imageBase64 = await compressFrameForAI(input.imageUri);
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 18000);
+  const timeout = setTimeout(() => controller.abort(), 30000);
 
   const topTopics = input.tasteProfile
     ? getTopTopics(input.tasteProfile, 3).map((t) => `${t.topic} (${t.shots} chụp/${t.saved} lưu)`)
@@ -391,10 +391,17 @@ export async function analyzeCameraFrame(input: AnalyzeFrameInput): Promise<AICo
         ? Number(clamp(data.recommended_zoom, 1.0, 2.6).toFixed(2))
         : Number(derivedZoom.toFixed(2));
 
-    const targetPitchDeg =
+    let targetPitchDeg =
       typeof data.target_pitch_deg === 'number'
         ? Math.round(clamp(data.target_pitch_deg, -90, 45))
         : profile.targetPitchDeg;
+    if (angle === 'top_down' && targetPitchDeg > -55) {
+      targetPitchDeg = input.pitchDeg <= -55 ? input.pitchDeg : -78;
+    } else if (angle === 'high_angle' && targetPitchDeg > -18) {
+      targetPitchDeg = input.pitchDeg <= -20 ? Math.max(-50, input.pitchDeg) : -35;
+    } else if (angle === 'low_angle' && targetPitchDeg < 6) {
+      targetPitchDeg = 12;
+    }
 
     const rubric = normalizeRubric(data.rubric);
     const weights = normalizeRubric(data.rubric_weights) ?? profile.rubricWeights;
@@ -447,6 +454,14 @@ export async function analyzeCameraFrame(input: AnalyzeFrameInput): Promise<AICo
       suggested_poses: suggestedPoses.length > 0 ? suggestedPoses : fallback.suggested_poses,
       analyzed_at: new Date().toISOString(),
     };
+  } catch (err) {
+    if (
+      err instanceof Error &&
+      (err.name === 'AbortError' || err.message.toLowerCase().includes('cancel'))
+    ) {
+      throw new Error('Kết nối AI bị gián đoạn hoặc quá 30 giây. Vui lòng bấm Quét lại.');
+    }
+    throw err;
   } finally {
     clearTimeout(timeout);
   }

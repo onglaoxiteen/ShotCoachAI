@@ -42,7 +42,11 @@ export const HorizonLevel: React.FC<HorizonLevelProps> = ({
 
       <View style={styles.pill}>
         <Text style={[styles.pillText, { color: accent }]}>
-          {isLevel ? 'THẲNG 0°' : `${rollDeg > 0 ? '+' : ''}${rollDeg.toFixed(1)}°`}
+          {Math.abs(pitchDeg) > 55
+            ? 'TỪ TRÊN XUỐNG'
+            : isLevel
+              ? 'THẲNG 0°'
+              : `${rollDeg > 0 ? '+' : ''}${rollDeg.toFixed(1)}°`}
         </Text>
         <Text style={styles.divider}>•</Text>
         <Text style={styles.angleText}>

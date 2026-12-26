@@ -67,16 +67,19 @@ export function useCameraSensors(enabled: boolean): CameraSensorState {
 
           const rollDeg = Math.round(smoothRollRef.current * 10) / 10;
           const pitchDeg = Math.round(smoothPitchRef.current);
-          const isLevel = Math.abs(rollDeg) <= 1.2;
+          const isSteepTopDown = Math.abs(pitchDeg) > 55;
+          // At steep top-down angles gravity is nearly perpendicular to screen, making roll undefined
+          const stableRollDeg = isSteepTopDown ? 0 : rollDeg;
+          const isLevel = isSteepTopDown || Math.abs(stableRollDeg) <= 1.2;
 
           // Subtle haptic tick when snapping into level (avoid spamming)
-          if (isLevel && !wasLevelRef.current && Math.abs(pitchDeg) < 60) {
+          if (isLevel && !wasLevelRef.current && !isSteepTopDown) {
             Haptics.selectionAsync().catch(() => {});
           }
           wasLevelRef.current = isLevel;
 
           setState({
-            rollDeg,
+            rollDeg: stableRollDeg,
             pitchDeg,
             isLevel,
             angleLabel: classifyAngle(pitchDeg),

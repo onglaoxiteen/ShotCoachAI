@@ -271,7 +271,7 @@ Nhiệm vụ DUY NHẤT: Đảm bảo **lời khuyên chụp** và **điểm s�
 - Hồ sơ đang bật: ${profile.name} (${profile.sceneLabel})
 - Khung hình user chọn: ${aspectRatio} (khung chuẩn của ${profile.name}: ${profile.recommendedRatio})
 - Khẩu độ xóa phông mong muốn: ${desiredAperture} (gợi ý chuẩn: ${profile.recommendedAperture})
-- Roll (nghiêng ngang): ${roll.toFixed(1)}° | Pitch (góc dọc): ${pitch}° (mục tiêu: ${profile.targetPitchDeg}°)
+- Roll (nghiêng ngang): ${roll.toFixed(1)}° | Pitch (góc dọc thực tế): ${pitch}° (tham chiếu mặc định của profile: ${profile.targetPitchDeg}°, NHƯNG nếu cảnh thực tế là thú cưng/đồ ăn/flat-lay chụp từ trên xuống thì PHẢI giữ góc âm -25°..-90°, KHÔNG ép dựng thẳng máy về 0°!)
 - ${focusNote}
 
 === QUY CHUẨN SKILL ĐỒNG NHẤT (${profile.name}) ===
@@ -300,7 +300,7 @@ Quy tắc tọa độ [0..1000]:
 3. recommended_zoom: 1.0 đến 2.4 tương ứng best_crop.
 4. clutter_boxes: tối đa 2 vùng rối thực sự thấy trong ảnh (rỗng [] nếu nền sạch).
 5. recommended_aperture: ['off','f1.4','f2.0','f2.8','f4.0','f8.0'].
-6. target_pitch_deg: góc dọc mong muốn.
+6. target_pitch_deg: PHẢI khớp với recommended_angle thực tế (top_down: -75..-90; high_angle: -25..-50; eye_level: -8..+8; low_angle: +10..+20). Không bắt dựng thẳng 0° nếu user đang chụp thú cưng/món ăn từ trên xuống.
 7. has_person: true nếu có người rõ trong khung, false nếu chỉ là đồ vật/cảnh/đồ ăn.
 8. Câu chữ tiếng Việt cực ngắn (tối đa 14–18 chữ).`;
 }
@@ -631,6 +631,7 @@ export default {
           'x-goog-api-key': env.GEMINI_API_KEY.trim(),
         },
         body: requestBody,
+        signal: AbortSignal.timeout(12000),
       });
 
       if (upstream.ok) {
