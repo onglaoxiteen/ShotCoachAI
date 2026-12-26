@@ -23,6 +23,7 @@ import {
   useCameraPermissions,
 } from 'expo-camera';
 import * as Haptics from 'expo-haptics';
+import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 import * as MediaLibrary from 'expo-media-library';
 import * as Speech from 'expo-speech';
@@ -42,6 +43,14 @@ import { ProfileSettingsScreen } from './src/components/ProfileSettingsScreen';
 import { AIConsentModal } from './src/components/AIConsentModal';
 import { CoachSuggestionSheet } from './src/components/CoachSuggestionSheet';
 import { PosePickerModal } from './src/components/PosePickerModal';
+import { TopicTipModal } from './src/components/TopicTipModal';
+import {
+  APERTURE_OPTIONS,
+  ASPECT_RATIO_OPTIONS,
+  getApertureMeta,
+  getAspectRatioMeta,
+  getPhotoSkill,
+} from './src/data/photoSkills';
 import { getPoseById } from './src/data/poseCatalog';
 import { useCameraSensors } from './src/hooks/useCameraSensors';
 import { analyzeCameraFrame } from './src/services/aiCoach';
@@ -53,17 +62,62 @@ import {
 } from './src/services/draftStore';
 import { DEFAULT_SETTINGS, loadSettings, saveSettings } from './src/services/storage';
 import {
+  DEFAULT_TASTE_PROFILE,
+  loadTasteProfile,
+  recordTopicSaved,
+  recordTopicShot,
+  resetTasteCounts,
+  updateTastePreferences,
+} from './src/services/tasteProfile';
+import {
   AICoachResult,
   AIComposePhase,
+  AperturePreset,
   AppSettings,
   AppTab,
+  AspectRatioOption,
   CONTEXT_OPTIONS,
   ContextHint,
   DraftPhoto,
   GridMode,
   NormalizedPoint,
   RecommendedLens,
+  TasteProfile,
 } from './src/types';
+
+async function cropPhotoToAspectRatio(
+  uri: string,
+  width: number | undefined,
+  height: number | undefined,
+  targetAspect: AspectRatioOption,
+): Promise<string> {
+  // Native iPhone sensor capture is already 3:4 portrait — avoid unnecessary re-encode
+  if (targetAspect === '3:4' || !width || !height || width <= 0 || height <= 0) {
+    return uri;
+  }
+  const targetRatio = getAspectRatioMeta(targetAspect).ratio;
+  const imgRatio = width / height;
+  if (Math.abs(imgRatio - targetRatio) < 0.02) {
+    return uri;
+  }
+  let cropW = width;
+  let cropH = height;
+  if (imgRatio > targetRatio) {
+    cropW = Math.round(height * targetRatio);
+  } else {
+    cropH = Math.round(width / targetRatio);
+  }
+  const originX = Math.max(0, Math.floor((width - cropW) / 2));
+  const originY = Math.max(0, Math.floor((height - cropH) / 2));
+  const ctx = ImageManipulator.manipulate(uri);
+  ctx.crop({ originX, originY, width: cropW, height: cropH });
+  const rendered = await ctx.renderAsync();
+  const saved = await rendered.saveAsync({
+    format: SaveFormat.JPEG,
+    compress: 0.92,
+  });
+  return saved.uri;
+}
 
 const GRID_ORDER: GridMode[] = ['thirds', 'golden', 'diagonal', 'off'];
 const GRID_LABELS: Record<GridMode, string> = {
@@ -100,7 +154,12 @@ function ShotCoachMainApp() {
 
   // Settings & Camera Controls
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
+  const [tasteProfile, setTasteProfile] = useState<TasteProfile>(DEFAULT_TASTE_PROFILE);
   const [gridMode, setGridMode] = useState<GridMode>('thirds');
+  const [aspectRatio, setAspectRatio] = useState<AspectRatioOption>('3:4');
+  const [aperture, setAperture] = useState<AperturePreset>('off');
+  const [showApertureBar, setShowApertureBar] = useState(false);
+  const [showTopicTip, setShowTopicTip] = useState(false);
   const [contextHint, setContextHint] = useState<ContextHint>('auto');
   const [facing, setFacing] = useState<CameraType>('back');
   const [flash, setFlash] = useState<FlashMode>('off');
@@ -147,6 +206,8 @@ function ShotCoachMainApp() {
   const cameraActive = activeTab === 'camera';
   const sensors = useCameraSensors(cameraActive && (settings.showHorizon || isComposeMode));
   const activePose = getPoseById(activePoseId);
+  const activeSkill = getPhotoSkill(contextHint);
+  const activeApertureMeta = getApertureMeta(aperture);
 
   const savedCount = useMemo(
     () => drafts.filter((d) => d.savedToLibrary).length,
@@ -157,7 +218,10 @@ function ShotCoachMainApp() {
     loadSettings().then((loaded) => {
       setSettings(loaded);
       setGridMode(loaded.defaultGrid);
+      setAspectRatio(loaded.defaultAspectRatio);
+      setAperture(loaded.defaultAperture);
     });
+    loadTasteProfile().then(setTasteProfile);
     loadDrafts().then(setDrafts);
   }, []);
 
@@ -180,7 +244,26 @@ function ShotCoachMainApp() {
   const persistSettings = useCallback((next: AppSettings) => {
     setSettings(next);
     setGridMode(next.defaultGrid);
+    setAspectRatio(next.defaultAspectRatio);
+    setAperture(next.defaultAperture);
     saveSettings(next).catch(() => {});
+    setTasteProfile((prev) => {
+      if (
+        prev.preferredStyle === next.preferredStyle &&
+        prev.autoPersonalize === next.autoPersonalize
+      ) {
+        return prev;
+      }
+      updateTastePreferences(prev, {
+        preferredStyle: next.preferredStyle,
+        autoPersonalize: next.autoPersonalize,
+      }).then(setTasteProfile);
+      return {
+        ...prev,
+        preferredStyle: next.preferredStyle,
+        autoPersonalize: next.autoPersonalize,
+      };
+    });
   }, []);
 
   const handleViewportLayout = (event: LayoutChangeEvent) => {
@@ -193,18 +276,18 @@ function ShotCoachMainApp() {
     setViewSize({ width, height });
   };
 
-  // Match iOS AVCapturePhotoOutput native 4:3 portrait sensor (3:4) so preview == saved photo
+  // Exact WYSIWYG frame matching selected aspect ratio (3:4, 1:1, 9:16, 16:9)
   const stageFrame = useMemo(() => {
     const { width: vw, height: vh } = viewportSize;
     if (vw <= 0 || vh <= 0) return null;
-    const targetRatio = 3 / 4;
+    const targetRatio = getAspectRatioMeta(aspectRatio).ratio;
     if (vw / vh > targetRatio) {
       const height = vh;
       return { width: height * targetRatio, height };
     }
     const width = vw;
     return { width, height: width / targetRatio };
-  }, [viewportSize]);
+  }, [aspectRatio, viewportSize]);
 
   const handleCameraReady = useCallback(async () => {
     if (Platform.OS !== 'ios' || !cameraRef.current) return;
@@ -380,6 +463,9 @@ function ShotCoachMainApp() {
       const result = await analyzeCameraFrame({
         imageUri: frame.uri,
         contextHint,
+        aspectRatio,
+        desiredAperture: aperture,
+        tasteProfile,
         rollDeg: sensors.rollDeg,
         pitchDeg: sensors.pitchDeg,
         proxyUrl: settings.proxyUrl,
@@ -398,11 +484,14 @@ function ShotCoachMainApp() {
     }
   }, [
     activePoseId,
+    aperture,
+    aspectRatio,
     contextHint,
     focusNormalized,
     sensors.pitchDeg,
     sensors.rollDeg,
     settings.proxyUrl,
+    tasteProfile,
   ]);
 
   const runDraftAnalysis = useCallback(
@@ -412,6 +501,9 @@ function ShotCoachMainApp() {
         const result = await analyzeCameraFrame({
           imageUri: draft.uri,
           contextHint: draft.contextHint,
+          aspectRatio: draft.aspectRatio ?? aspectRatio,
+          desiredAperture: draft.aperture ?? aperture,
+          tasteProfile,
           rollDeg: 0,
           pitchDeg: 0,
           proxyUrl: settings.proxyUrl,
@@ -426,7 +518,7 @@ function ShotCoachMainApp() {
         setAnalyzingDraftId(null);
       }
     },
-    [settings.proxyUrl],
+    [aperture, aspectRatio, settings.proxyUrl, tasteProfile],
   );
 
   const ensureConsentThenRun = useCallback(
@@ -479,13 +571,22 @@ function ShotCoachMainApp() {
         quality: 0.92,
       });
       if (photo?.uri) {
+        const croppedUri = await cropPhotoToAspectRatio(
+          photo.uri,
+          photo.width,
+          photo.height,
+          aspectRatio,
+        );
         const draft = await saveDraftFromTempUri({
-          tempUri: photo.uri,
+          tempUri: croppedUri,
           contextHint,
+          aspectRatio,
+          aperture,
           source: 'camera',
           aiResult: composePhase === 'ready' ? aiResult : null,
         });
         setDrafts((prev) => [draft, ...prev]);
+        recordTopicShot(tasteProfile, contextHint).then(setTasteProfile);
 
         if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
         setSavedToast(true);
@@ -495,7 +596,7 @@ function ShotCoachMainApp() {
       shutterBlink.setValue(0);
       Alert.alert('Không chụp được ảnh', 'Vui lòng thử lại.');
     }
-  }, [aiResult, composePhase, contextHint, shutterBlink]);
+  }, [aiResult, aperture, aspectRatio, composePhase, contextHint, shutterBlink, tasteProfile]);
 
   const handleShutterPress = () => {
     if (countdown !== null || composePhase === 'scanning') return;
@@ -545,11 +646,14 @@ function ShotCoachMainApp() {
         return;
       }
       let nextList = drafts;
+      let nextTaste = tasteProfile;
       for (const item of targets) {
         await MediaLibrary.Asset.create(item.uri);
         nextList = await updateDraftInStore(item.id, { savedToLibrary: true });
+        nextTaste = await recordTopicSaved(nextTaste, item.contextHint);
       }
       setDrafts(nextList);
+      setTasteProfile(nextTaste);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       if (targets.length > 1) {
         Alert.alert('Đã lưu', `Đã lưu ${targets.length} ảnh vào thư viện Ảnh iPhone.`);
@@ -572,6 +676,14 @@ function ShotCoachMainApp() {
     if (savedIds.length === 0) return;
     await handleDeleteDrafts(savedIds);
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+  };
+
+  const cycleAspectRatio = () => {
+    const idx = ASPECT_RATIO_OPTIONS.findIndex((item) => item.id === aspectRatio);
+    const nextRatio = ASPECT_RATIO_OPTIONS[(idx + 1) % ASPECT_RATIO_OPTIONS.length].id;
+    setAspectRatio(nextRatio);
+    persistSettings({ ...settings, defaultAspectRatio: nextRatio });
+    Haptics.selectionAsync().catch(() => {});
   };
 
   const cycleGrid = () => {
@@ -650,24 +762,52 @@ function ShotCoachMainApp() {
                             ? 'flash-outline'
                             : 'flash-off'
                       }
-                      size={18}
+                      size={17}
                       color={flash === 'off' ? 'rgba(255,255,255,0.75)' : '#F5C451'}
                     />
                   </Pressable>
 
+                  <Pressable style={styles.topChip} onPress={cycleAspectRatio}>
+                    <Text style={[styles.topChipText, aspectRatio !== '3:4' && { color: '#5EEAD4' }]}>
+                      {aspectRatio}
+                    </Text>
+                  </Pressable>
+
+                  <Pressable
+                    style={[styles.topChip, showApertureBar && styles.topChipActive]}
+                    onPress={() => {
+                      setShowApertureBar((v) => !v);
+                      Haptics.selectionAsync().catch(() => {});
+                    }}
+                  >
+                    <Ionicons
+                      name="aperture-outline"
+                      size={15}
+                      color={aperture !== 'off' || showApertureBar ? '#F5C451' : '#FFFFFF'}
+                    />
+                    <Text
+                      style={[
+                        styles.topChipText,
+                        (aperture !== 'off' || showApertureBar) && { color: '#F5C451' },
+                      ]}
+                    >
+                      {activeApertureMeta.label === 'Tắt' ? 'f/' : activeApertureMeta.label}
+                    </Text>
+                  </Pressable>
+
                   <Pressable style={styles.topChip} onPress={cycleGrid}>
-                    <Ionicons name="grid-outline" size={16} color="#FFFFFF" />
+                    <Ionicons name="grid-outline" size={15} color="#FFFFFF" />
                     <Text style={styles.topChipText}>{GRID_LABELS[gridMode]}</Text>
                   </Pressable>
 
                   <Pressable style={styles.topChip} onPress={cycleTimer}>
                     <Ionicons
                       name="timer-outline"
-                      size={16}
+                      size={15}
                       color={timerSec > 0 ? '#F5C451' : '#FFFFFF'}
                     />
                     <Text style={[styles.topChipText, timerSec > 0 && { color: '#F5C451' }]}>
-                      {timerSec === 0 ? 'Tắt' : `${timerSec}s`}
+                      {timerSec === 0 ? '0s' : `${timerSec}s`}
                     </Text>
                   </Pressable>
 
@@ -682,10 +822,6 @@ function ShotCoachMainApp() {
                       size={16}
                       color={settings.showHorizon ? '#34D399' : 'rgba(255,255,255,0.6)'}
                     />
-                  </Pressable>
-
-                  <Pressable style={styles.topChip} onPress={() => setActiveTab('me')}>
-                    <Ionicons name="settings-outline" size={18} color="#FFFFFF" />
                   </Pressable>
                 </BlurView>
               ) : (
@@ -908,6 +1044,20 @@ function ShotCoachMainApp() {
                         : 'Đã chọn chủ thể — kéo mặt trời chỉnh sáng'}
                     </Text>
                   </View>
+                ) : !isComposeMode && settings.showTopicTips && !showApertureBar ? (
+                  <Pressable
+                    style={styles.topicTipPill}
+                    onPress={() => {
+                      setShowTopicTip(true);
+                      Haptics.selectionAsync().catch(() => {});
+                    }}
+                  >
+                    <Ionicons name="bulb-outline" size={13} color="#F5C451" />
+                    <Text style={styles.topicTipText} numberOfLines={1}>
+                      {activeSkill.shortTip}
+                    </Text>
+                    <Ionicons name="chevron-forward" size={13} color="rgba(255,255,255,0.6)" />
+                  </Pressable>
                 ) : null}
               </View>
               </View>
@@ -920,6 +1070,38 @@ function ShotCoachMainApp() {
             >
               {!isComposeMode ? (
                 <>
+                  {showApertureBar && (
+                    <View style={styles.aperturePanel}>
+                      <ScrollView
+                        horizontal
+                        showsHorizontalScrollIndicator={false}
+                        contentContainerStyle={styles.apertureRow}
+                      >
+                        {APERTURE_OPTIONS.map((opt) => {
+                          const active = opt.id === aperture;
+                          return (
+                            <Pressable
+                              key={opt.id}
+                              style={[styles.aperturePill, active && styles.aperturePillActive]}
+                              onPress={() => {
+                                setAperture(opt.id);
+                                persistSettings({ ...settings, defaultAperture: opt.id });
+                                Haptics.selectionAsync().catch(() => {});
+                              }}
+                            >
+                              <Text style={[styles.apertureText, active && styles.apertureTextActive]}>
+                                {opt.label}
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
+                      </ScrollView>
+                      <Text style={styles.apertureHint} numberOfLines={1}>
+                        {activeApertureMeta.blurLabel} · {activeApertureMeta.tip}
+                      </Text>
+                    </View>
+                  )}
+
                   <ScrollView
                     horizontal
                     showsHorizontalScrollIndicator={false}
@@ -1083,9 +1265,13 @@ function ShotCoachMainApp() {
       {activeTab === 'me' && (
         <ProfileSettingsScreen
           settings={settings}
+          tasteProfile={tasteProfile}
           draftCount={drafts.length}
           savedCount={savedCount}
           onUpdateSettings={persistSettings}
+          onResetTaste={() => {
+            resetTasteCounts(tasteProfile).then(setTasteProfile);
+          }}
           onClearSavedDrafts={handleClearSavedDrafts}
         />
       )}
@@ -1111,6 +1297,23 @@ function ShotCoachMainApp() {
       )}
 
       {/* Modals used ONLY from main Camera screen (never stacked over Album detail!) */}
+      <TopicTipModal
+        visible={showTopicTip}
+        skill={activeSkill}
+        onClose={() => setShowTopicTip(false)}
+        onApplyPreset={({ ratio, aperture: nextAperture, lens: nextLens }) => {
+          setAspectRatio(ratio);
+          setAperture(nextAperture);
+          applyLens(nextLens);
+          persistSettings({
+            ...settings,
+            defaultAspectRatio: ratio,
+            defaultAperture: nextAperture,
+          });
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+        }}
+      />
+
       <PosePickerModal
         visible={showPosePicker}
         activePoseId={activePoseId}
@@ -1275,15 +1478,73 @@ const styles = StyleSheet.create({
   topChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 10,
+    gap: 3,
+    paddingHorizontal: 8,
     paddingVertical: 6,
     borderRadius: 999,
   },
+  topChipActive: {
+    backgroundColor: 'rgba(245,196,81,0.18)',
+  },
   topChipText: {
     color: '#FFFFFF',
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  topicTipPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(12,12,16,0.78)',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: 'rgba(245,196,81,0.32)',
+    maxWidth: '94%',
+  },
+  topicTipText: {
+    color: 'rgba(255,255,255,0.92)',
+    fontSize: 11.5,
+    fontWeight: '600',
+    flexShrink: 1,
+  },
+  aperturePanel: {
+    backgroundColor: 'rgba(255,255,255,0.06)',
+    marginHorizontal: 14,
+    borderRadius: 14,
+    paddingVertical: 7,
+    paddingHorizontal: 8,
+    gap: 5,
+    borderWidth: 1,
+    borderColor: 'rgba(245,196,81,0.28)',
+  },
+  apertureRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  aperturePill: {
+    paddingHorizontal: 11,
+    paddingVertical: 5,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255,255,255,0.09)',
+  },
+  aperturePillActive: {
+    backgroundColor: '#F5C451',
+  },
+  apertureText: {
+    color: 'rgba(255,255,255,0.85)',
     fontSize: 12,
     fontWeight: '700',
+  },
+  apertureTextActive: {
+    color: '#111114',
+  },
+  apertureHint: {
+    color: 'rgba(255,255,255,0.68)',
+    fontSize: 11,
+    paddingHorizontal: 2,
   },
   horizonWrap: {
     alignItems: 'center',

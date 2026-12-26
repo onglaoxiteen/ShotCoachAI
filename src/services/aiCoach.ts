@@ -1,16 +1,25 @@
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
+import { getPhotoSkill } from '../data/photoSkills';
 import { POSE_CATALOG } from '../data/poseCatalog';
+import { getTopTopics } from './tasteProfile';
 import {
   AICoachResult,
+  AperturePreset,
+  AspectRatioOption,
   ContextHint,
   GridMode,
   NormalizedBox,
   NormalizedPoint,
+  RubricBreakdown,
+  TasteProfile,
 } from '../types';
 
 export interface AnalyzeFrameInput {
   imageUri: string;
   contextHint: ContextHint;
+  aspectRatio?: AspectRatioOption;
+  desiredAperture?: AperturePreset;
+  tasteProfile?: TasteProfile;
   rollDeg: number;
   pitchDeg: number;
   proxyUrl: string;
@@ -55,9 +64,36 @@ function normalizePoint(raw: unknown, fallback: NormalizedPoint): NormalizedPoin
   return { x: Math.round(x), y: Math.round(y) };
 }
 
+function normalizeAperture(val: unknown, fallback: AperturePreset): AperturePreset {
+  if (
+    val === 'off' ||
+    val === 'f1.4' ||
+    val === 'f2.0' ||
+    val === 'f2.8' ||
+    val === 'f4.0' ||
+    val === 'f8.0'
+  ) {
+    return val;
+  }
+  return fallback;
+}
+
+function normalizeRubric(raw: unknown): RubricBreakdown | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const r = raw as Record<string, unknown>;
+  const composition = typeof r.composition === 'number' ? Math.round(clamp(r.composition, 0, 25)) : null;
+  const background_clean =
+    typeof r.background_clean === 'number' ? Math.round(clamp(r.background_clean, 0, 25)) : null;
+  const lighting = typeof r.lighting === 'number' ? Math.round(clamp(r.lighting, 0, 25)) : null;
+  const angle_pose = typeof r.angle_pose === 'number' ? Math.round(clamp(r.angle_pose, 0, 25)) : null;
+  if (composition === null || background_clean === null || lighting === null || angle_pose === null) {
+    return undefined;
+  }
+  return { composition, background_clean, lighting, angle_pose };
+}
+
 /**
  * Resize and compress the camera frame locally before uploading to the Cloud AI proxy.
- * Targets ~45–80KB JPEG so uploads are snappy even on 4G while preserving composition cues.
  */
 async function compressFrameForAI(uri: string): Promise<string> {
   const context = ImageManipulator.manipulate(uri);
@@ -84,6 +120,7 @@ function buildDemoCoaching(
   const fy = focusPoint ? clamp(focusPoint.y, 240, 760) : 440;
   const halfW = contextHint === 'landscape' ? 430 : 300;
   const halfH = contextHint === 'landscape' ? 420 : 340;
+  const skill = getPhotoSkill(contextHint);
 
   const demoCrop: NormalizedBox = {
     xmin: Math.round(clamp(fx - halfW, 30, 420)),
@@ -94,12 +131,20 @@ function buildDemoCoaching(
 
   const cropRatio = (demoCrop.xmax - demoCrop.xmin) / 1000;
   const demoZoom = Number(clamp(1 / Math.max(0.45, cropRatio), 1.0, 2.0).toFixed(1));
-  const tiltNote =
-    Math.abs(rollDeg) > 1.8
-      ? `Máy hơi nghiêng ${Math.abs(rollDeg).toFixed(1)}° — xoay lại cho thẳng.`
-      : 'Độ cân bằng ngang đang đẹp.';
+  const isLevel = Math.abs(rollDeg) <= 1.8;
+  const tiltNote = isLevel
+    ? 'Độ cân bằng ngang đang đẹp.'
+    : `Máy hơi nghiêng ${Math.abs(rollDeg).toFixed(1)}° — xoay lại cho thẳng.`;
 
   const hasPerson = contextHint !== 'landscape' && contextHint !== 'object_food';
+  const rubric: RubricBreakdown = {
+    composition: isLevel ? 20 : 16,
+    background_clean: 14,
+    lighting: 19,
+    angle_pose: isLevel ? 19 : 15,
+  };
+  const totalScore =
+    rubric.composition + rubric.background_clean + rubric.lighting + rubric.angle_pose;
 
   const basePoses = {
     auto: [
@@ -142,7 +187,7 @@ function buildDemoCoaching(
     one_line_reason: focusPoint
       ? 'Lấy chủ thể bạn vừa chạm làm trung tâm bố cục 1/3.'
       : 'Thu gọn rìa thừa để chủ thể nổi bật ở điểm nhấn.',
-    recommended_lens: contextHint === 'portrait' ? '2x' : contextHint === 'landscape' ? '0.5x' : '1x',
+    recommended_lens: skill.recommendedLens,
     recommended_zoom: demoZoom,
     recommended_angle:
       contextHint === 'full_body'
@@ -158,16 +203,20 @@ function buildDemoCoaching(
         : contextHint === 'object_food'
           ? ANGLE_LABELS.high_angle
           : ANGLE_LABELS.eye_level,
+    recommended_aperture: skill.recommendedAperture,
     target_pitch_deg: contextHint === 'full_body' ? 12 : contextHint === 'object_food' ? -30 : 0,
     best_crop: demoCrop,
     subject_point: { x: Math.round(fx), y: Math.round(fy) },
     clutter_boxes: [{ ymin: 760, xmin: 0, ymax: 980, xmax: 300, label: 'Vùng rìa dễ rối' }],
-    composition_score: Math.abs(rollDeg) <= 1.5 ? 82 : 68,
+    composition_score: totalScore,
+    rubric,
+    rubric_note: 'Điểm thử nghiệm: hậu cảnh rìa còn vùng dễ rối (-11đ).',
+    topic_tip: skill.shortTip,
     angle_tip: tiltNote,
     composition_tip: 'Canh chủ thể vào khung sáng vừa thu gọn.',
     pose_tip: 'Xoay vai 45° nhẹ và thả lỏng bàn tay.',
     subject_voice_prompt: 'Xoay vai nhẹ sang bên, thả lỏng tay và mỉm cười tự nhiên nhé!',
-    avoid_warning: 'Tránh để đồ vật lộn xộn sát rìa dưới khung hình.',
+    avoid_warning: skill.avoid,
     recommended_grid: contextHint === 'portrait' ? 'golden' : 'thirds',
     suggested_poses: basePoses,
     analyzed_at: new Date().toISOString(),
@@ -198,7 +247,7 @@ export async function analyzeCameraFrame(input: AnalyzeFrameInput): Promise<AICo
   const trimmedUrl = input.proxyUrl.trim().replace(/\/+$/, '');
 
   if (!trimmedUrl) {
-    await new Promise((resolve) => setTimeout(resolve, 1100));
+    await new Promise((resolve) => setTimeout(resolve, 900));
     return buildDemoCoaching(
       input.contextHint,
       input.rollDeg,
@@ -211,6 +260,10 @@ export async function analyzeCameraFrame(input: AnalyzeFrameInput): Promise<AICo
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 18000);
 
+  const topTopics = input.tasteProfile
+    ? getTopTopics(input.tasteProfile, 3).map((t) => `${t.topic} (${t.shots} chụp/${t.saved} lưu)`)
+    : [];
+
   try {
     const response = await fetch(`${trimmedUrl}/v1/coach`, {
       method: 'POST',
@@ -221,6 +274,15 @@ export async function analyzeCameraFrame(input: AnalyzeFrameInput): Promise<AICo
         image_base64: imageBase64,
         mime_type: 'image/jpeg',
         context_hint: input.contextHint,
+        aspect_ratio: input.aspectRatio ?? '3:4',
+        desired_aperture: input.desiredAperture ?? 'off',
+        taste_profile: input.tasteProfile
+          ? {
+              preferred_style: input.tasteProfile.preferredStyle,
+              auto_personalize: input.tasteProfile.autoPersonalize,
+              top_topics: topTopics,
+            }
+          : null,
         sensors: {
           roll_deg: input.rollDeg,
           pitch_deg: input.pitchDeg,
@@ -307,6 +369,13 @@ export async function analyzeCameraFrame(input: AnalyzeFrameInput): Promise<AICo
         ? Math.round(clamp(data.target_pitch_deg, -90, 45))
         : fallback.target_pitch_deg;
 
+    const rubric = normalizeRubric(data.rubric);
+    const compositionScore = rubric
+      ? rubric.composition + rubric.background_clean + rubric.lighting + rubric.angle_pose
+      : typeof data.composition_score === 'number'
+        ? Math.max(0, Math.min(100, Math.round(data.composition_score)))
+        : 70;
+
     return {
       source: 'cloud_ai',
       scene_detected: String(data.scene_detected ?? 'Khung cảnh đã phân tích'),
@@ -322,14 +391,18 @@ export async function analyzeCameraFrame(input: AnalyzeFrameInput): Promise<AICo
         typeof data.recommended_angle_label === 'string'
           ? data.recommended_angle_label
           : ANGLE_LABELS[angle],
+      recommended_aperture: normalizeAperture(
+        data.recommended_aperture,
+        fallback.recommended_aperture ?? 'f2.8',
+      ),
       target_pitch_deg: targetPitchDeg,
       best_crop: bestCrop,
       subject_point: subjectPoint,
       clutter_boxes: clutterBoxes,
-      composition_score:
-        typeof data.composition_score === 'number'
-          ? Math.max(0, Math.min(100, Math.round(data.composition_score)))
-          : 75,
+      composition_score: compositionScore,
+      rubric,
+      rubric_note: typeof data.rubric_note === 'string' ? data.rubric_note : undefined,
+      topic_tip: typeof data.topic_tip === 'string' ? data.topic_tip : undefined,
       angle_tip: String(data.angle_tip ?? 'Giữ máy ổn định và căn thẳng đường chân trời.'),
       composition_tip: String(data.composition_tip ?? 'Đặt điểm nhấn chính gần giao điểm 1/3.'),
       pose_tip: String(data.pose_tip ?? 'Xoay nhẹ góc nghiêng tự nhiên và thả lỏng vai.'),

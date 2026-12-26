@@ -1,5 +1,13 @@
 export type GridMode = 'thirds' | 'golden' | 'diagonal' | 'off';
 
+export type AspectRatioOption = '3:4' | '1:1' | '9:16' | '16:9';
+
+export type AperturePreset = 'off' | 'f1.4' | 'f2.0' | 'f2.8' | 'f4.0' | 'f8.0';
+
+export type AestheticStyle = 'natural' | 'minimal_korean' | 'warm_film' | 'vivid_travel';
+
+export type ScoreTier = 'needs_work' | 'decent' | 'good' | 'excellent';
+
 export type ContextHint =
   | 'auto'
   | 'portrait'
@@ -71,6 +79,27 @@ export interface AISuggestedPose {
   reason: string;
 }
 
+/** 4-axis photography rubric (each 0..25, server sums to composition_score 0..100) */
+export interface RubricBreakdown {
+  composition: number;
+  background_clean: number;
+  lighting: number;
+  angle_pose: number;
+}
+
+export interface ScoreTierMeta {
+  tier: ScoreTier;
+  label: string;
+  color: string;
+}
+
+export function getScoreTier(score: number): ScoreTierMeta {
+  if (score >= 85) return { tier: 'excellent', label: 'Xuất sắc', color: '#34D399' };
+  if (score >= 73) return { tier: 'good', label: 'Khá đẹp', color: '#5EEAD4' };
+  if (score >= 58) return { tier: 'decent', label: 'Khá ổn', color: '#F5C451' };
+  return { tier: 'needs_work', label: 'Cần chỉnh', color: '#FB7185' };
+}
+
 export interface AICoachResult {
   source: 'cloud_ai' | 'demo_mode';
   scene_detected: string;
@@ -82,6 +111,7 @@ export interface AICoachResult {
   recommended_zoom: number;
   recommended_angle: CameraAngleType;
   recommended_angle_label: string;
+  recommended_aperture?: AperturePreset;
   /** Target pitch angle in degrees (+ = tilt slightly upward/low angle, - = downward/flat-lay) */
   target_pitch_deg: number;
   /** Best crop rectangle in [0..1000] image coordinates used for Doka-style aim ring & zoom box */
@@ -91,6 +121,9 @@ export interface AICoachResult {
   /** Distracting clutter zones to avoid or crop out */
   clutter_boxes: NormalizedBox[];
   composition_score: number;
+  rubric?: RubricBreakdown;
+  rubric_note?: string;
+  topic_tip?: string;
   angle_tip: string;
   composition_tip: string;
   pose_tip: string;
@@ -101,11 +134,23 @@ export interface AICoachResult {
   analyzed_at: string;
 }
 
+export interface TasteProfile {
+  shotCounts: Partial<Record<ContextHint, number>>;
+  savedCounts: Partial<Record<ContextHint, number>>;
+  preferredStyle: AestheticStyle;
+  autoPersonalize: boolean;
+}
+
 export interface AppSettings {
   proxyUrl: string;
   aiConsentAccepted: boolean | null; // null = never asked, true = allowed, false = offline only
   voiceEnabled: boolean;
   defaultGrid: GridMode;
+  defaultAspectRatio: AspectRatioOption;
+  defaultAperture: AperturePreset;
+  preferredStyle: AestheticStyle;
+  autoPersonalize: boolean;
+  showTopicTips: boolean;
   poseOpacity: number;
   showHorizon: boolean;
 }
@@ -118,6 +163,8 @@ export interface DraftPhoto {
   createdAt: string;
   savedToLibrary: boolean;
   contextHint: ContextHint;
+  aspectRatio?: AspectRatioOption;
+  aperture?: AperturePreset;
   source: 'camera' | 'imported';
   aiResult?: AICoachResult | null;
 }

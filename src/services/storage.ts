@@ -8,6 +8,11 @@ export const DEFAULT_SETTINGS: AppSettings = {
   aiConsentAccepted: null,
   voiceEnabled: true,
   defaultGrid: 'thirds',
+  defaultAspectRatio: '3:4',
+  defaultAperture: 'off',
+  preferredStyle: 'natural',
+  autoPersonalize: true,
+  showTopicTips: true,
   poseOpacity: 0.65,
   showHorizon: true,
 };

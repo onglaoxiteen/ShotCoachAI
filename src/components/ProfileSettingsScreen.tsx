@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -12,13 +12,27 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { AppSettings, GridMode } from '../types';
+import {
+  AESTHETIC_STYLES,
+  APERTURE_OPTIONS,
+  ASPECT_RATIO_OPTIONS,
+  getApertureMeta,
+} from '../data/photoSkills';
+import { getTopTopics } from '../services/tasteProfile';
+import {
+  AppSettings,
+  CONTEXT_OPTIONS,
+  GridMode,
+  TasteProfile,
+} from '../types';
 
 interface ProfileSettingsScreenProps {
   settings: AppSettings;
+  tasteProfile: TasteProfile;
   draftCount: number;
   savedCount: number;
   onUpdateSettings: (next: AppSettings) => void;
+  onResetTaste: () => void;
   onClearSavedDrafts: () => void;
 }
 
@@ -31,9 +45,11 @@ const GRID_OPTIONS: { id: GridMode; label: string }[] = [
 
 export const ProfileSettingsScreen: React.FC<ProfileSettingsScreenProps> = ({
   settings,
+  tasteProfile,
   draftCount,
   savedCount,
   onUpdateSettings,
+  onResetTaste,
   onClearSavedDrafts,
 }) => {
   const [proxyInput, setProxyInput] = useState(settings.proxyUrl);
@@ -43,6 +59,8 @@ export const ProfileSettingsScreen: React.FC<ProfileSettingsScreenProps> = ({
   useEffect(() => {
     setProxyInput(settings.proxyUrl);
   }, [settings.proxyUrl]);
+
+  const topTopics = useMemo(() => getTopTopics(tasteProfile, 3), [tasteProfile]);
 
   const handleSaveProxy = () => {
     const trimmed = proxyInput.trim().replace(/\/+$/, '');
@@ -61,10 +79,15 @@ export const ProfileSettingsScreen: React.FC<ProfileSettingsScreenProps> = ({
     try {
       const res = await fetch(`${base}/health`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const json = (await res.json()) as { ok?: boolean; model?: string; colo?: string };
+      const json = (await res.json()) as {
+        ok?: boolean;
+        model?: string;
+        version?: string;
+        colo?: string;
+      };
       setHealthNote({
         ok: !!json.ok,
-        text: `Kết nối tốt · ${json.model || 'Gemini'} · Trạm ${json.colo || '?'}`,
+        text: `Kết nối tốt · ${json.model || 'Gemini'} · ${json.version || ''} · ${json.colo || '?'}`,
       });
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Không kết nối được';
@@ -80,8 +103,21 @@ export const ProfileSettingsScreen: React.FC<ProfileSettingsScreenProps> = ({
     onUpdateSettings({ ...settings, defaultGrid: next });
   };
 
+  const cycleRatio = () => {
+    const idx = ASPECT_RATIO_OPTIONS.findIndex((r) => r.id === settings.defaultAspectRatio);
+    const next = ASPECT_RATIO_OPTIONS[(idx + 1) % ASPECT_RATIO_OPTIONS.length].id;
+    onUpdateSettings({ ...settings, defaultAspectRatio: next });
+  };
+
+  const cycleAperture = () => {
+    const idx = APERTURE_OPTIONS.findIndex((a) => a.id === settings.defaultAperture);
+    const next = APERTURE_OPTIONS[(idx + 1) % APERTURE_OPTIONS.length].id;
+    onUpdateSettings({ ...settings, defaultAperture: next });
+  };
+
   const currentGridLabel =
     GRID_OPTIONS.find((g) => g.id === settings.defaultGrid)?.label ?? '1/3';
+  const currentApertureLabel = getApertureMeta(settings.defaultAperture).label;
 
   return (
     <SafeAreaView edges={['top']} style={styles.container}>
@@ -117,18 +153,128 @@ export const ProfileSettingsScreen: React.FC<ProfileSettingsScreenProps> = ({
           </View>
         </View>
 
+        {/* Section: Gu thẩm mỹ & Cá nhân hóa */}
+        <Text style={styles.sectionLabel}>Gu thẩm mỹ & Cá nhân hóa</Text>
+        <View style={styles.groupCard}>
+          <View style={styles.inputBlock}>
+            <Text style={styles.inputLabel}>Phong cách AI ưu tiên</Text>
+            <View style={styles.chipWrap}>
+              {AESTHETIC_STYLES.map((styleOpt) => {
+                const active = settings.preferredStyle === styleOpt.id;
+                return (
+                  <Pressable
+                    key={styleOpt.id}
+                    style={[styles.styleChip, active && styles.styleChipActive]}
+                    onPress={() => onUpdateSettings({ ...settings, preferredStyle: styleOpt.id })}
+                  >
+                    <Text style={[styles.styleChipText, active && styles.styleChipTextActive]}>
+                      {styleOpt.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+            <Text style={styles.rowSub}>
+              {AESTHETIC_STYLES.find((s) => s.id === settings.preferredStyle)?.shortDesc}
+            </Text>
+          </View>
+
+          <View style={styles.sep} />
+
+          <View style={styles.row}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.rowTitle}>Cá nhân hóa theo thói quen chụp</Text>
+              <Text style={styles.rowSub}>
+                Gửi tóm tắt chủ đề bạn hay chụp/lưu để AI tinh chỉnh mẹo
+              </Text>
+            </View>
+            <Switch
+              value={settings.autoPersonalize}
+              onValueChange={(v) => onUpdateSettings({ ...settings, autoPersonalize: v })}
+              trackColor={{ false: '#3A3A44', true: '#34D399' }}
+              thumbColor="#FFFFFF"
+            />
+          </View>
+
+          <View style={styles.sep} />
+
+          <View style={styles.row}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.rowTitle}>Chủ đề bạn hay chụp</Text>
+              <Text style={styles.rowSub}>
+                {topTopics.length > 0
+                  ? topTopics
+                      .map((t) => {
+                        const label =
+                          CONTEXT_OPTIONS.find((c) => c.id === t.topic)?.shortLabel ?? t.topic;
+                        return `${label} (${t.shots} chụp · ${t.saved} lưu)`;
+                      })
+                      .join(' · ')
+                  : 'Chụp & lưu vài tấm để app tự học gu của bạn'}
+              </Text>
+            </View>
+            {topTopics.length > 0 && (
+              <Pressable
+                onPress={() => {
+                  Alert.alert('Đặt lại thống kê gu?', 'Xóa lịch sử chủ đề hay chụp đã lưu trên máy.', [
+                    { text: 'Hủy', style: 'cancel' },
+                    { text: 'Đặt lại', style: 'destructive', onPress: onResetTaste },
+                  ]);
+                }}
+              >
+                <Text style={styles.resetLink}>Xóa</Text>
+              </Pressable>
+            )}
+          </View>
+        </View>
+
         {/* Section: Chụp ảnh */}
         <Text style={styles.sectionLabel}>Chụp ảnh</Text>
         <View style={styles.groupCard}>
-          <Pressable style={styles.row} onPress={cycleGrid}>
-            <View style={styles.rowLeft}>
-              <Text style={styles.rowTitle}>Lưới bố cục mặc định</Text>
+          <Pressable style={styles.row} onPress={cycleRatio}>
+            <Text style={styles.rowTitle}>Khung hình mặc định</Text>
+            <View style={styles.rowRight}>
+              <Text style={styles.rowValue}>{settings.defaultAspectRatio}</Text>
+              <Ionicons name="chevron-forward" size={16} color="rgba(255,255,255,0.4)" />
             </View>
+          </Pressable>
+
+          <View style={styles.sep} />
+
+          <Pressable style={styles.row} onPress={cycleAperture}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.rowTitle}>Khẩu độ xóa phông gợi ý</Text>
+              <Text style={styles.rowSub}>
+                Expo Go dùng gợi ý AI; xóa phông quang học thật cần build .ipa native
+              </Text>
+            </View>
+            <View style={styles.rowRight}>
+              <Text style={styles.rowValue}>{currentApertureLabel}</Text>
+              <Ionicons name="chevron-forward" size={16} color="rgba(255,255,255,0.4)" />
+            </View>
+          </Pressable>
+
+          <View style={styles.sep} />
+
+          <Pressable style={styles.row} onPress={cycleGrid}>
+            <Text style={styles.rowTitle}>Lưới bố cục mặc định</Text>
             <View style={styles.rowRight}>
               <Text style={styles.rowValue}>{currentGridLabel}</Text>
               <Ionicons name="chevron-forward" size={16} color="rgba(255,255,255,0.4)" />
             </View>
           </Pressable>
+
+          <View style={styles.sep} />
+
+          <View style={styles.row}>
+            <Text style={styles.rowTitle}>Hiện mẹo nhanh theo chủ đề</Text>
+            <Switch
+              value={settings.showTopicTips}
+              onValueChange={(v) => onUpdateSettings({ ...settings, showTopicTips: v })}
+              trackColor={{ false: '#3A3A44', true: '#34D399' }}
+              thumbColor="#FFFFFF"
+            />
+          </View>
 
           <View style={styles.sep} />
 
@@ -246,20 +392,20 @@ export const ProfileSettingsScreen: React.FC<ProfileSettingsScreenProps> = ({
           </Pressable>
         </View>
 
-        {/* Section: Hướng dẫn nhanh */}
+        {/* Section: Thông tin */}
         <Text style={styles.sectionLabel}>Thông tin</Text>
         <View style={styles.groupCard}>
           <View style={styles.row}>
             <Text style={styles.rowTitle}>Phiên bản</Text>
-            <Text style={styles.rowValue}>1.0.0 (Expo SDK 58)</Text>
+            <Text style={styles.rowValue}>1.1.0 (Rubric v3 · SDK 58)</Text>
           </View>
           <View style={styles.sep} />
           <View style={styles.guideBlock}>
             <Text style={styles.guideTitle}>Quy trình chụp nhanh</Text>
-            <Text style={styles.guideLine}>1. Chạm chủ thể để lấy nét & kéo mặt trời chỉnh EV.</Text>
-            <Text style={styles.guideLine}>2. Bấm AI Compose để quét góc → xoay dấu + vào vòng tròn.</Text>
-            <Text style={styles.guideLine}>3. Bấm chụp liên tục — ảnh tự lưu vào Thư viện.</Text>
-            <Text style={styles.guideLine}>4. Mở tab ảnh nhỏ ở đáy để chấm điểm AI & lựa ảnh lưu máy.</Text>
+            <Text style={styles.guideLine}>1. Chọn chủ đề & chạm dải mẹo vàng để xem 3 quy tắc vàng.</Text>
+            <Text style={styles.guideLine}>2. Đổi khung hình (3:4, 1:1, 9:16, 16:9) & khẩu độ f/ ở thanh trên.</Text>
+            <Text style={styles.guideLine}>3. Bấm AI Compose để căn góc → chụp liên tục lưu vào Thư viện.</Text>
+            <Text style={styles.guideLine}>4. Chấm điểm Rubric 4 trục trong Thư viện & chọn ảnh đẹp lưu máy.</Text>
           </View>
         </View>
       </ScrollView>
@@ -364,9 +510,6 @@ const styles = StyleSheet.create({
     paddingVertical: 13,
     gap: 10,
   },
-  rowLeft: {
-    flex: 1,
-  },
   rowRight: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -382,6 +525,7 @@ const styles = StyleSheet.create({
     color: 'rgba(255,255,255,0.52)',
     fontSize: 12,
     marginTop: 2,
+    lineHeight: 16.5,
   },
   rowValue: {
     color: 'rgba(255,255,255,0.62)',
@@ -406,6 +550,32 @@ const styles = StyleSheet.create({
     color: 'rgba(255,255,255,0.85)',
     fontSize: 13,
     fontWeight: '600',
+  },
+  chipWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 7,
+  },
+  styleChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+  },
+  styleChipActive: {
+    backgroundColor: 'rgba(245,196,81,0.18)',
+    borderColor: '#F5C451',
+  },
+  styleChipText: {
+    color: 'rgba(255,255,255,0.8)',
+    fontSize: 12.5,
+    fontWeight: '600',
+  },
+  styleChipTextActive: {
+    color: '#F5C451',
+    fontWeight: '700',
   },
   input: {
     backgroundColor: 'rgba(0,0,0,0.45)',

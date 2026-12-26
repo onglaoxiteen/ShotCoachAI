@@ -8,7 +8,9 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { AICoachResult, GridMode, RecommendedLens } from '../types';
+import { getApertureMeta } from '../data/photoSkills';
+import { AICoachResult, getScoreTier, GridMode, RecommendedLens } from '../types';
+import { RubricBreakdownCard } from './RubricBreakdownCard';
 
 interface CoachSuggestionSheetProps {
   visible: boolean;
@@ -33,12 +35,8 @@ export const CoachSuggestionSheet: React.FC<CoachSuggestionSheetProps> = ({
 }) => {
   if (!result) return null;
 
-  const scoreColor =
-    result.composition_score >= 80
-      ? '#34D399'
-      : result.composition_score >= 65
-        ? '#F5C451'
-        : '#FB7185';
+  const tierMeta = getScoreTier(result.composition_score);
+  const scoreColor = tierMeta.color;
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
@@ -67,10 +65,15 @@ export const CoachSuggestionSheet: React.FC<CoachSuggestionSheetProps> = ({
                       { color: result.source === 'cloud_ai' ? '#34D399' : '#F5C451' },
                     ]}
                   >
-                    {result.source === 'cloud_ai' ? 'Cloud AI thật' : 'Chế độ thử nghiệm'}
+                    {result.source === 'cloud_ai' ? 'Cloud AI' : 'Thử nghiệm'}
                   </Text>
                 </View>
-                <Text style={styles.lensTag}>Lens {result.recommended_lens}</Text>
+                <Text style={styles.lensTag}>
+                  {result.recommended_lens}
+                  {result.recommended_aperture && result.recommended_aperture !== 'off'
+                    ? ` · ${getApertureMeta(result.recommended_aperture).label}`
+                    : ''}
+                </Text>
               </View>
               <Text style={styles.sceneTitle}>{result.scene_detected}</Text>
             </View>
@@ -79,7 +82,7 @@ export const CoachSuggestionSheet: React.FC<CoachSuggestionSheetProps> = ({
               <Text style={[styles.scoreNumber, { color: scoreColor }]}>
                 {result.composition_score}
               </Text>
-              <Text style={styles.scoreLabel}>điểm</Text>
+              <Text style={[styles.scoreLabel, { color: scoreColor }]}>{tierMeta.label}</Text>
             </View>
           </View>
 
@@ -87,6 +90,13 @@ export const CoachSuggestionSheet: React.FC<CoachSuggestionSheetProps> = ({
             showsVerticalScrollIndicator={false}
             contentContainerStyle={styles.scrollContent}
           >
+            {result.rubric && (
+              <RubricBreakdownCard
+                rubric={result.rubric}
+                rubricNote={result.rubric_note}
+              />
+            )}
+
             {/* Quick apply lens & grid */}
             <Pressable
               style={styles.applyBanner}
@@ -105,6 +115,16 @@ export const CoachSuggestionSheet: React.FC<CoachSuggestionSheetProps> = ({
               </Text>
               <Ionicons name="chevron-forward" size={16} color="#111114" />
             </Pressable>
+
+            {result.topic_tip ? (
+              <View style={styles.tipCard}>
+                <View style={styles.tipHeader}>
+                  <Ionicons name="bulb-outline" size={16} color="#F5C451" />
+                  <Text style={styles.tipLabel}>MẸO THEO CHỦ ĐỀ</Text>
+                </View>
+                <Text style={styles.tipBody}>{result.topic_tip}</Text>
+              </View>
+            ) : null}
 
             {/* 3 Pillars: Camera Angle, Composition, Pose */}
             <View style={styles.tipCard}>

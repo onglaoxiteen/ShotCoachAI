@@ -16,7 +16,9 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { DraftPhoto } from '../types';
+import { getApertureMeta } from '../data/photoSkills';
+import { DraftPhoto, getScoreTier } from '../types';
+import { RubricBreakdownCard } from './RubricBreakdownCard';
 
 interface AlbumScreenProps {
   drafts: DraftPhoto[];
@@ -518,13 +520,18 @@ export const AlbumScreen: React.FC<AlbumScreenProps> = ({
         const result = activeDraft.aiResult ?? null;
         const isAnalyzing = analyzingDraftId === activeDraft.id;
         const isSaving = savingIds.includes(activeDraft.id);
-        const scoreColor = result
-          ? result.composition_score >= 80
-            ? '#34D399'
-            : result.composition_score >= 65
-              ? '#F5C451'
-              : '#FB7185'
-          : '#F5C451';
+        const tierMeta = result ? getScoreTier(result.composition_score) : null;
+        const scoreColor = tierMeta?.color ?? '#F5C451';
+        const draftApertureLabel =
+          activeDraft.aperture && activeDraft.aperture !== 'off'
+            ? getApertureMeta(activeDraft.aperture).label
+            : null;
+        const draftMetaBits = [
+          activeDraft.aspectRatio ?? null,
+          draftApertureLabel,
+        ]
+          .filter(Boolean)
+          .join(' · ');
 
         return (
           <View style={styles.detailOverlayRoot}>
@@ -541,7 +548,9 @@ export const AlbumScreen: React.FC<AlbumScreenProps> = ({
                   <Text style={styles.detailCounter}>
                     {selectedIndex + 1} / {drafts.length}
                   </Text>
-                  <Text style={styles.swipeHint}>Vuốt xuống để đóng · Vuốt ngang chuyển ảnh</Text>
+                  <Text style={styles.swipeHint}>
+                    {draftMetaBits ? `${draftMetaBits} · ` : ''}Vuốt xuống đóng · Vuốt ngang đổi ảnh
+                  </Text>
                 </View>
                 <View style={styles.detailHeaderRight}>
                   {result && (
@@ -634,7 +643,7 @@ export const AlbumScreen: React.FC<AlbumScreenProps> = ({
                 {isAnalyzing ? (
                   <View style={styles.analyzingRow}>
                     <ActivityIndicator size="small" color="#F5C451" />
-                    <Text style={styles.analyzingText}>AI đang chấm điểm & phân tích bố cục...</Text>
+                    <Text style={styles.analyzingText}>AI đang chấm điểm Rubric 4 trục...</Text>
                   </View>
                 ) : result ? (
                   <>
@@ -649,16 +658,24 @@ export const AlbumScreen: React.FC<AlbumScreenProps> = ({
                       </View>
                       <View style={{ flex: 1 }}>
                         <View style={styles.resultBadges}>
+                          {tierMeta && (
+                            <Text style={[styles.sourceTag, { color: tierMeta.color }]}>
+                              {tierMeta.label}
+                            </Text>
+                          )}
                           <Text
                             style={[
-                              styles.sourceTag,
+                              styles.metaTag,
                               { color: result.source === 'cloud_ai' ? '#34D399' : '#F5C451' },
                             ]}
                           >
-                            {result.source === 'cloud_ai' ? '● Cloud AI thật' : '● Thử nghiệm'}
+                            {result.source === 'cloud_ai' ? '· Cloud AI' : '· Thử nghiệm'}
                           </Text>
                           <Text style={styles.metaTag}>
-                            {result.recommended_lens} · {result.recommended_zoom.toFixed(1)}x
+                            {result.recommended_lens}
+                            {result.recommended_aperture && result.recommended_aperture !== 'off'
+                              ? ` · ${getApertureMeta(result.recommended_aperture).label}`
+                              : ''}
                           </Text>
                         </View>
                         <Text style={styles.resultTitle} numberOfLines={1}>
@@ -678,6 +695,21 @@ export const AlbumScreen: React.FC<AlbumScreenProps> = ({
                         contentContainerStyle={styles.resultBody}
                         showsVerticalScrollIndicator={false}
                       >
+                        {result.rubric && (
+                          <RubricBreakdownCard
+                            rubric={result.rubric}
+                            rubricNote={result.rubric_note}
+                          />
+                        )}
+                        {result.topic_tip ? (
+                          <View style={styles.tipItem}>
+                            <Ionicons name="bulb-outline" size={14} color="#F5C451" />
+                            <Text style={styles.tipText}>
+                              <Text style={styles.tipBold}>Mẹo chủ đề: </Text>
+                              {result.topic_tip}
+                            </Text>
+                          </View>
+                        ) : null}
                         <View style={styles.tipItem}>
                           <Ionicons name="videocam-outline" size={14} color="#5EEAD4" />
                           <Text style={styles.tipText}>
@@ -723,7 +755,7 @@ export const AlbumScreen: React.FC<AlbumScreenProps> = ({
                   </>
                 ) : (
                   <Text style={styles.unscoredHint}>
-                    Chạm "Chấm điểm AI" bên dưới để xem điểm bố cục, vùng cần tránh và gợi ý.
+                    Chạm "Chấm điểm AI" bên dưới để xem điểm Rubric 4 trục, vùng cần tránh và mẹo chụp.
                   </Text>
                 )}
               </Animated.View>
@@ -1072,7 +1104,7 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.12)',
     paddingHorizontal: 14,
     paddingVertical: 10,
-    maxHeight: 225,
+    maxHeight: 260,
   },
   analyzingRow: {
     flexDirection: 'row',
