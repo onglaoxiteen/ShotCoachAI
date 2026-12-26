@@ -16,8 +16,17 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import Svg from 'react-native-svg';
+import {
+  buildColorMatrix,
+  BUILTIN_FILTERS,
+  FilterParams,
+  interpolateFilter,
+  NEUTRAL_FILTER,
+} from '../data/photoFilters';
 import { getApertureMeta } from '../data/photoSkills';
 import { DraftPhoto, getScoreTier } from '../types';
+import { exportFilteredSvgToJpeg, FilteredPhotoView } from './FilteredPhotoView';
 import { RubricBreakdownCard } from './RubricBreakdownCard';
 
 interface AlbumScreenProps {
@@ -28,6 +37,11 @@ interface AlbumScreenProps {
   onImportFromLibrary: () => void;
   onAnalyzeDraft: (draft: DraftPhoto) => void;
   onSaveDraftsToPhotos: (ids: string[]) => void;
+  onSaveFilteredDraft: (
+    sourceDraft: DraftPhoto,
+    filteredTempUri: string,
+    filterLabel: string,
+  ) => Promise<DraftPhoto>;
   onDeleteDrafts: (ids: string[]) => void;
   onSpeakPrompt: (text: string) => void;
   onGoToCamera: () => void;
@@ -75,12 +89,23 @@ interface PhotoSlideProps {
   stageW: number;
   stageH: number;
   showOverlay: boolean;
+  colorMatrix?: string | null;
+  svgRef?: React.RefObject<Svg | null>;
   imageDims: ImageDims | undefined;
   onImageLoaded: (id: string, w: number, h: number) => void;
 }
 
 const PhotoSlide: React.FC<PhotoSlideProps> = React.memo(
-  ({ draft, stageW, stageH, showOverlay, imageDims, onImageLoaded }) => {
+  ({
+    draft,
+    stageW,
+    stageH,
+    showOverlay,
+    colorMatrix,
+    svgRef,
+    imageDims,
+    onImageLoaded,
+  }) => {
     const result = draft.aiResult ?? null;
     const rect = getContainedRect(
       stageW,
@@ -93,7 +118,7 @@ const PhotoSlide: React.FC<PhotoSlideProps> = React.memo(
       <View style={[styles.slidePage, { width: SCREEN_W, height: stageH }]}>
         <Image
           source={{ uri: draft.uri }}
-          style={styles.detailImage}
+          style={[styles.detailImage, colorMatrix ? { opacity: 0 } : undefined]}
           resizeMode="contain"
           fadeDuration={0}
           onLoad={(e) => {
@@ -104,7 +129,28 @@ const PhotoSlide: React.FC<PhotoSlideProps> = React.memo(
           }}
         />
 
-        {result && showOverlay && stageW > 0 && stageH > 0 && imageDims && (
+        {colorMatrix && svgRef && rect.width > 0 && rect.height > 0 && (
+          <View
+            pointerEvents="none"
+            style={{
+              position: 'absolute',
+              left: rect.x,
+              top: rect.y,
+              width: rect.width,
+              height: rect.height,
+            }}
+          >
+            <FilteredPhotoView
+              uri={draft.uri}
+              width={rect.width}
+              height={rect.height}
+              colorMatrix={colorMatrix}
+              svgRef={svgRef}
+            />
+          </View>
+        )}
+
+        {result && showOverlay && !colorMatrix && stageW > 0 && stageH > 0 && imageDims && (
           <View
             pointerEvents="none"
             style={[
@@ -162,6 +208,7 @@ export const AlbumScreen: React.FC<AlbumScreenProps> = ({
   onImportFromLibrary,
   onAnalyzeDraft,
   onSaveDraftsToPhotos,
+  onSaveFilteredDraft,
   onDeleteDrafts,
   onSpeakPrompt,
   onGoToCamera,
@@ -172,8 +219,13 @@ export const AlbumScreen: React.FC<AlbumScreenProps> = ({
   const [checkedIds, setCheckedIds] = useState<string[]>([]);
   const [showOverlay, setShowOverlay] = useState(true);
   const [panelExpanded, setPanelExpanded] = useState(true);
+  const [filterMode, setFilterMode] = useState(false);
+  const [selectedFilterId, setSelectedFilterId] = useState<string>('original');
+  const [filterIntensity, setFilterIntensity] = useState<number>(1.0);
+  const [exportingFilter, setExportingFilter] = useState(false);
   const [stageSize, setStageSize] = useState({ width: SCREEN_W, height: 420 });
   const [imageDimsMap, setImageDimsMap] = useState<Record<string, ImageDims>>({});
+  const svgRef = useRef<Svg | null>(null);
 
   const isClosingRef = useRef(false);
   const isAnimatingPageRef = useRef(false);
@@ -210,6 +262,8 @@ export const AlbumScreen: React.FC<AlbumScreenProps> = ({
       dragX.setValue(0);
       isAnimatingPageRef.current = false;
     }
+    setSelectedFilterId('original');
+    setFilterIntensity(1.0);
   }, [dragX, selectedId]);
 
   const handleImageLoaded = useCallback((id: string, w: number, h: number) => {
@@ -228,6 +282,9 @@ export const AlbumScreen: React.FC<AlbumScreenProps> = ({
     openProgress.setValue(0);
     setSelectedId(id);
     setPanelExpanded(true);
+    setFilterMode(false);
+    setSelectedFilterId('original');
+    setFilterIntensity(1.0);
     onDetailVisibilityChange(true);
 
     Animated.spring(openProgress, {
@@ -533,6 +590,46 @@ export const AlbumScreen: React.FC<AlbumScreenProps> = ({
           .filter(Boolean)
           .join(' · ');
 
+        const aiFilter = result?.recommended_filter;
+        const selectedPreset = BUILTIN_FILTERS.find((f) => f.id === selectedFilterId);
+        let rawFilterParams: FilterParams = NEUTRAL_FILTER;
+        let activeFilterLabel = 'Gốc';
+        if (selectedFilterId === 'ai_suggest' && aiFilter) {
+          rawFilterParams = aiFilter;
+          activeFilterLabel = aiFilter.name;
+        } else if (selectedPreset && selectedPreset.id !== 'original') {
+          rawFilterParams = selectedPreset.params;
+          activeFilterLabel = selectedPreset.label;
+        }
+        const isNeutralFilter =
+          selectedFilterId === 'original' || (selectedFilterId === 'ai_suggest' && !aiFilter);
+        const activeColorMatrix =
+          filterMode && !isNeutralFilter
+            ? buildColorMatrix(interpolateFilter(rawFilterParams, filterIntensity))
+            : null;
+
+        const handleSaveFilteredCopy = async () => {
+          if (!activeColorMatrix || exportingFilter) return;
+          setExportingFilter(true);
+          try {
+            const dims = imageDimsMap[activeDraft.id] ?? { w: 900, h: 1200 };
+            const exportedUri = await exportFilteredSvgToJpeg(svgRef.current, dims.w, dims.h);
+            const savedDraft = await onSaveFilteredDraft(
+              activeDraft,
+              exportedUri,
+              activeFilterLabel,
+            );
+            setFilterMode(false);
+            setSelectedFilterId('original');
+            setSelectedId(savedDraft.id);
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : 'Không thể xuất ảnh đã chỉnh màu.';
+            Alert.alert('Lỗi lưu màu ảnh', msg);
+          } finally {
+            setExportingFilter(false);
+          }
+        };
+
         return (
           <View style={styles.detailOverlayRoot}>
             <StatusBar barStyle="light-content" />
@@ -553,7 +650,19 @@ export const AlbumScreen: React.FC<AlbumScreenProps> = ({
                   </Text>
                 </View>
                 <View style={styles.detailHeaderRight}>
-                  {result && (
+                  <Pressable
+                    style={[styles.overlayToggle, filterMode && styles.filterToggleActive]}
+                    onPress={() => {
+                      setFilterMode((v) => !v);
+                    }}
+                  >
+                    <Ionicons
+                      name="color-wand-outline"
+                      size={16}
+                      color={filterMode ? '#F5C451' : aiFilter ? '#5EEAD4' : 'rgba(255,255,255,0.75)'}
+                    />
+                  </Pressable>
+                  {result && !filterMode && (
                     <Pressable
                       style={[styles.overlayToggle, showOverlay && styles.overlayToggleActive]}
                       onPress={() => setShowOverlay((v) => !v)}
@@ -630,6 +739,8 @@ export const AlbumScreen: React.FC<AlbumScreenProps> = ({
                           stageW={SCREEN_W}
                           stageH={stageSize.height}
                           showOverlay={showOverlay}
+                          colorMatrix={draft.id === activeDraft.id ? activeColorMatrix : null}
+                          svgRef={draft.id === activeDraft.id ? svgRef : undefined}
                           imageDims={imageDimsMap[draft.id]}
                           onImageLoaded={handleImageLoaded}
                         />
@@ -638,9 +749,103 @@ export const AlbumScreen: React.FC<AlbumScreenProps> = ({
                 </Animated.View>
               </View>
 
-              {/* Inline AI Coaching Panel */}
+              {/* Inline Filter Strip OR AI Coaching Panel */}
               <Animated.View style={[styles.aiPanel, { opacity: chromeOpacity }]}>
-                {isAnalyzing ? (
+                {filterMode ? (
+                  <View style={styles.filterPanel}>
+                    <View style={styles.filterTopRow}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.filterTitle} numberOfLines={1}>
+                          {selectedFilterId === 'ai_suggest' && aiFilter
+                            ? `AI Gợi ý: ${aiFilter.name}`
+                            : `Bộ lọc: ${activeFilterLabel}`}
+                        </Text>
+                        <Text style={styles.filterSub} numberOfLines={1}>
+                          {selectedFilterId === 'ai_suggest' && aiFilter
+                            ? aiFilter.reason
+                            : 'Chọn màu có sẵn hoặc dùng màu AI gợi ý riêng cho ảnh'}
+                        </Text>
+                      </View>
+                      {!isNeutralFilter && (
+                        <View style={styles.intensityRow}>
+                          {[0.5, 0.8, 1].map((lvl) => {
+                            const activeLvl = Math.abs(filterIntensity - lvl) < 0.05;
+                            return (
+                              <Pressable
+                                key={lvl}
+                                style={[styles.intensityBtn, activeLvl && styles.intensityBtnActive]}
+                                onPress={() => setFilterIntensity(lvl)}
+                              >
+                                <Text
+                                  style={[
+                                    styles.intensityText,
+                                    activeLvl && styles.intensityTextActive,
+                                  ]}
+                                >
+                                  {Math.round(lvl * 100)}%
+                                </Text>
+                              </Pressable>
+                            );
+                          })}
+                        </View>
+                      )}
+                    </View>
+
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      contentContainerStyle={styles.filterStrip}
+                    >
+                      {/* AI Recommended Filter Chip */}
+                      <Pressable
+                        style={[
+                          styles.filterChip,
+                          styles.filterChipAi,
+                          selectedFilterId === 'ai_suggest' && styles.filterChipSelectedAi,
+                        ]}
+                        onPress={() => {
+                          if (!aiFilter) {
+                            onAnalyzeDraft(activeDraft);
+                          }
+                          setSelectedFilterId('ai_suggest');
+                        }}
+                      >
+                        <View style={[styles.filterSwatch, { backgroundColor: '#5EEAD4' }]}>
+                          {isAnalyzing ? (
+                            <ActivityIndicator size="small" color="#111114" />
+                          ) : (
+                            <Ionicons name="sparkles" size={14} color="#111114" />
+                          )}
+                        </View>
+                        <Text style={styles.filterChipLabel} numberOfLines={1}>
+                          {aiFilter ? aiFilter.name : 'AI Gợi ý'}
+                        </Text>
+                      </Pressable>
+
+                      {/* Built-in Presets */}
+                      {BUILTIN_FILTERS.map((preset) => {
+                        const active = selectedFilterId === preset.id;
+                        return (
+                          <Pressable
+                            key={preset.id}
+                            style={[styles.filterChip, active && styles.filterChipSelected]}
+                            onPress={() => setSelectedFilterId(preset.id)}
+                          >
+                            <View
+                              style={[
+                                styles.filterSwatch,
+                                { backgroundColor: preset.swatchColor },
+                              ]}
+                            />
+                            <Text style={styles.filterChipLabel} numberOfLines={1}>
+                              {preset.label}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </ScrollView>
+                  </View>
+                ) : isAnalyzing ? (
                   <View style={styles.analyzingRow}>
                     <ActivityIndicator size="small" color="#F5C451" />
                     <Text style={styles.analyzingText}>AI đang chấm điểm Rubric 4 trục...</Text>
@@ -768,39 +973,74 @@ export const AlbumScreen: React.FC<AlbumScreenProps> = ({
 
               {/* Detail Bottom Actions */}
               <Animated.View style={[styles.detailActions, { opacity: chromeOpacity }]}>
-                <Pressable
-                  style={styles.analyzeBtn}
-                  onPress={() => onAnalyzeDraft(activeDraft)}
-                  disabled={isAnalyzing}
-                >
-                  {isAnalyzing ? (
-                    <ActivityIndicator size="small" color="#F5C451" />
-                  ) : (
-                    <Ionicons name="sparkles" size={18} color="#F5C451" />
-                  )}
-                  <Text style={styles.analyzeBtnText}>
-                    {result ? 'Chấm lại AI' : 'Chấm điểm AI'}
-                  </Text>
-                </Pressable>
+                {filterMode ? (
+                  <>
+                    <Pressable
+                      style={styles.cancelFilterBtn}
+                      onPress={() => {
+                        setFilterMode(false);
+                        setSelectedFilterId('original');
+                      }}
+                      disabled={exportingFilter}
+                    >
+                      <Text style={styles.cancelFilterText}>Đóng màu</Text>
+                    </Pressable>
 
-                <Pressable
-                  style={[styles.saveBtn, activeDraft.savedToLibrary && styles.savedBtn]}
-                  onPress={() => onSaveDraftsToPhotos([activeDraft.id])}
-                  disabled={isSaving || activeDraft.savedToLibrary}
-                >
-                  {isSaving ? (
-                    <ActivityIndicator size="small" color="#111114" />
-                  ) : (
-                    <Ionicons
-                      name={activeDraft.savedToLibrary ? 'checkmark-circle' : 'download-outline'}
-                      size={18}
-                      color="#111114"
-                    />
-                  )}
-                  <Text style={styles.saveBtnText}>
-                    {activeDraft.savedToLibrary ? 'Đã lưu vào Ảnh' : 'Lưu vào Ảnh'}
-                  </Text>
-                </Pressable>
+                    <Pressable
+                      style={[
+                        styles.saveBtn,
+                        (!activeColorMatrix || exportingFilter) && { opacity: 0.55 },
+                      ]}
+                      onPress={handleSaveFilteredCopy}
+                      disabled={!activeColorMatrix || exportingFilter}
+                    >
+                      {exportingFilter ? (
+                        <ActivityIndicator size="small" color="#111114" />
+                      ) : (
+                        <Ionicons name="checkmark-done" size={18} color="#111114" />
+                      )}
+                      <Text style={styles.saveBtnText}>
+                        {exportingFilter ? 'Đang xuất...' : 'Lưu bản màu mới'}
+                      </Text>
+                    </Pressable>
+                  </>
+                ) : (
+                  <>
+                    <Pressable
+                      style={styles.analyzeBtn}
+                      onPress={() => onAnalyzeDraft(activeDraft)}
+                      disabled={isAnalyzing}
+                    >
+                      {isAnalyzing ? (
+                        <ActivityIndicator size="small" color="#F5C451" />
+                      ) : (
+                        <Ionicons name="sparkles" size={18} color="#F5C451" />
+                      )}
+                      <Text style={styles.analyzeBtnText}>
+                        {result ? 'Chấm lại AI' : 'Chấm điểm AI'}
+                      </Text>
+                    </Pressable>
+
+                    <Pressable
+                      style={[styles.saveBtn, activeDraft.savedToLibrary && styles.savedBtn]}
+                      onPress={() => onSaveDraftsToPhotos([activeDraft.id])}
+                      disabled={isSaving || activeDraft.savedToLibrary}
+                    >
+                      {isSaving ? (
+                        <ActivityIndicator size="small" color="#111114" />
+                      ) : (
+                        <Ionicons
+                          name={activeDraft.savedToLibrary ? 'checkmark-circle' : 'download-outline'}
+                          size={18}
+                          color="#111114"
+                        />
+                      )}
+                      <Text style={styles.saveBtnText}>
+                        {activeDraft.savedToLibrary ? 'Đã lưu vào Ảnh' : 'Lưu vào Ảnh'}
+                      </Text>
+                    </Pressable>
+                  </>
+                )}
               </Animated.View>
             </SafeAreaView>
           </View>
@@ -1259,6 +1499,108 @@ const styles = StyleSheet.create({
   },
   saveBtnText: {
     color: '#111114',
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  filterToggleActive: {
+    backgroundColor: 'rgba(245,196,81,0.18)',
+    borderWidth: 1,
+    borderColor: 'rgba(245,196,81,0.55)',
+  },
+  filterPanel: {
+    gap: 10,
+    paddingVertical: 2,
+  },
+  filterTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  filterTitle: {
+    color: '#FFFFFF',
+    fontSize: 13.5,
+    fontWeight: '700',
+  },
+  filterSub: {
+    color: 'rgba(255,255,255,0.58)',
+    fontSize: 11.5,
+    marginTop: 1,
+  },
+  intensityRow: {
+    flexDirection: 'row',
+    gap: 4,
+  },
+  intensityBtn: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255,255,255,0.08)',
+  },
+  intensityBtnActive: {
+    backgroundColor: '#F5C451',
+  },
+  intensityText: {
+    color: 'rgba(255,255,255,0.78)',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  intensityTextActive: {
+    color: '#111114',
+  },
+  filterStrip: {
+    flexDirection: 'row',
+    gap: 8,
+    paddingVertical: 2,
+  },
+  filterChip: {
+    width: 68,
+    alignItems: 'center',
+    gap: 5,
+    paddingVertical: 6,
+    paddingHorizontal: 4,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255,255,255,0.05)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
+  },
+  filterChipAi: {
+    borderColor: 'rgba(94,234,212,0.35)',
+    backgroundColor: 'rgba(94,234,212,0.08)',
+  },
+  filterChipSelected: {
+    borderColor: '#F5C451',
+    backgroundColor: 'rgba(245,196,81,0.14)',
+  },
+  filterChipSelectedAi: {
+    borderColor: '#5EEAD4',
+    backgroundColor: 'rgba(94,234,212,0.18)',
+  },
+  filterSwatch: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.2)',
+  },
+  filterChipLabel: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '600',
+    textAlign: 'center',
+  },
+  cancelFilterBtn: {
+    flex: 0.9,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 13,
+    borderRadius: 14,
+    backgroundColor: 'rgba(255,255,255,0.1)',
+  },
+  cancelFilterText: {
+    color: '#FFFFFF',
     fontSize: 14,
     fontWeight: '700',
   },

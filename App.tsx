@@ -1318,6 +1318,20 @@ function ShotCoachMainApp() {
           onImportFromLibrary={handleImportFromLibrary}
           onAnalyzeDraft={(draft) => ensureConsentThenRun({ kind: 'draft', draft })}
           onSaveDraftsToPhotos={handleSaveDraftsToPhotos}
+          onSaveFilteredDraft={async (sourceDraft, filteredTempUri) => {
+            const created = await saveDraftFromTempUri({
+              tempUri: filteredTempUri,
+              contextHint: sourceDraft.contextHint,
+              profileId: sourceDraft.profileId,
+              aspectRatio: sourceDraft.aspectRatio,
+              aperture: sourceDraft.aperture,
+              source: 'camera',
+              aiResult: sourceDraft.aiResult ?? null,
+            });
+            setDrafts((prev) => [created, ...prev]);
+            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+            return created;
+          }}
           onDeleteDrafts={handleDeleteDrafts}
           onSpeakPrompt={speakVietnamese}
           onGoToCamera={() => setActiveTab('camera')}

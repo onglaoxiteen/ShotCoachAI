@@ -141,6 +141,16 @@ export function getScoreTier(score: number): ScoreTierMeta {
   return { tier: 'needs_work', label: 'Cần chỉnh', color: '#FB7185' };
 }
 
+export interface AIFilterRecommendation {
+  name: string;
+  reason: string;
+  brightness: number; // -0.25..0.25
+  contrast: number;   // 0.8..1.35
+  saturation: number; // 0.6..1.35
+  warmth: number;     // -0.2..0.2
+  fade: number;       // 0..0.18
+}
+
 export interface AICoachResult {
   source: 'cloud_ai' | 'demo_mode';
   scene_detected: string;
@@ -169,6 +179,7 @@ export interface AICoachResult {
   skills_version?: string;
   rubric_note?: string;
   topic_tip?: string;
+  recommended_filter?: AIFilterRecommendation;
   angle_tip: string;
   composition_tip: string;
   pose_tip: string;

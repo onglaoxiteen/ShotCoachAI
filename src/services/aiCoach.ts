@@ -9,6 +9,7 @@ import { POSE_CATALOG } from '../data/poseCatalog';
 import { getTopTopics } from './tasteProfile';
 import {
   AICoachResult,
+  AIFilterRecommendation,
   AperturePreset,
   AspectRatioOption,
   ContextHint,
@@ -101,6 +102,29 @@ function normalizeRubric(raw: unknown): RubricBreakdown | undefined {
     return undefined;
   }
   return { composition, background_clean, lighting, angle_pose };
+}
+
+function normalizeRecommendedFilter(
+  raw: unknown,
+  fallback?: AIFilterRecommendation,
+): AIFilterRecommendation | undefined {
+  if (!raw || typeof raw !== 'object') return fallback;
+  const r = raw as Record<string, unknown>;
+  return {
+    name: typeof r.name === 'string' && r.name.trim() ? r.name.trim() : fallback?.name || 'Màu AI',
+    reason:
+      typeof r.reason === 'string' && r.reason.trim()
+        ? r.reason.trim()
+        : fallback?.reason || 'Cân bằng sáng & màu tự nhiên.',
+    brightness:
+      typeof r.brightness === 'number' ? Number(clamp(r.brightness, -0.25, 0.25).toFixed(3)) : 0.04,
+    contrast:
+      typeof r.contrast === 'number' ? Number(clamp(r.contrast, 0.8, 1.35).toFixed(3)) : 1.06,
+    saturation:
+      typeof r.saturation === 'number' ? Number(clamp(r.saturation, 0.6, 1.35).toFixed(3)) : 1.04,
+    warmth: typeof r.warmth === 'number' ? Number(clamp(r.warmth, -0.2, 0.2).toFixed(3)) : 0.04,
+    fade: typeof r.fade === 'number' ? Number(clamp(r.fade, 0, 0.18).toFixed(3)) : 0.03,
+  };
 }
 
 async function compressFrameForAI(uri: string): Promise<string> {
@@ -234,6 +258,15 @@ function buildDemoCoaching(
     skills_version: skillsVersion,
     rubric_note: `Chấm thử theo tiêu chuẩn ${profile.name}: rìa nền còn rối nên bị trừ.`,
     topic_tip: profile.shortTip,
+    recommended_filter: {
+      name: 'Sáng trong AI',
+      reason: 'Nâng nhẹ sáng & giữ màu tự nhiên.',
+      brightness: 0.05,
+      contrast: 1.06,
+      saturation: 1.04,
+      warmth: 0.04,
+      fade: 0.03,
+    },
     angle_tip: tiltNote,
     composition_tip: 'Canh chủ thể vào khung sáng vừa thu gọn.',
     pose_tip: 'Xoay vai 45° nhẹ và thả lỏng bàn tay.',
@@ -443,6 +476,10 @@ export async function analyzeCameraFrame(input: AnalyzeFrameInput): Promise<AICo
         typeof data.skills_version === 'string' ? data.skills_version : bundle.version,
       rubric_note: typeof data.rubric_note === 'string' ? data.rubric_note : undefined,
       topic_tip: typeof data.topic_tip === 'string' ? data.topic_tip : profile.shortTip,
+      recommended_filter: normalizeRecommendedFilter(
+        data.recommended_filter,
+        fallback.recommended_filter,
+      ),
       angle_tip: String(data.angle_tip ?? 'Giữ máy ổn định và căn thẳng đường chân trời.'),
       composition_tip: String(data.composition_tip ?? 'Đặt điểm nhấn chính gần giao điểm 1/3.'),
       pose_tip: String(data.pose_tip ?? 'Xoay nhẹ góc nghiêng tự nhiên và thả lỏng vai.'),
