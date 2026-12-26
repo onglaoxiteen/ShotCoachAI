@@ -114,6 +114,32 @@ export const CropEditorOverlay: React.FC<CropEditorOverlayProps> = ({
 
   const aiBestCrop = draft.aiResult?.best_crop ?? null;
 
+  // Bake any EXIF orientation into pixels once on mount and get exact ImageManipulator dimensions
+  useEffect(() => {
+    let cancelled = false;
+    setTransforming(true);
+    ImageManipulator.manipulate(draft.uri)
+      .renderAsync()
+      .then((rendered) =>
+        rendered.saveAsync({ format: SaveFormat.JPEG, compress: 0.96 }),
+      )
+      .then((saved) => {
+        if (cancelled) return;
+        setWorkingUri(saved.uri);
+        setImgSize({ w: saved.width, h: saved.height });
+        setCrop({ x: 0, y: 0, w: 0, h: 0 });
+      })
+      .catch(() => {
+        // Fallback: Image.onLoad will still populate imgSize
+      })
+      .finally(() => {
+        if (!cancelled) setTransforming(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [draft.uri]);
+
   const rect = useMemo(
     () =>
       getContainedRect(
@@ -133,11 +159,17 @@ export const CropEditorOverlay: React.FC<CropEditorOverlayProps> = ({
     return RATIO_ITEMS.find((r) => r.id === ratioId)?.ratio ?? null;
   }, [imgSize.h, imgSize.w, ratioId]);
 
-  // Initialize crop rectangle when image & stage dimensions are known
+  // Initialize & clamp crop rectangle strictly inside rect when image & stage dimensions are ready
   useEffect(() => {
     if (rect.width <= 0 || rect.height <= 0 || imgSize.w <= 0) return;
     setCrop((prev) => {
-      if (prev.w >= MIN_SIZE && prev.h >= MIN_SIZE) return prev;
+      if (prev.w >= MIN_SIZE && prev.h >= MIN_SIZE) {
+        const w = Math.min(prev.w, rect.width);
+        const h = Math.min(prev.h, rect.height);
+        const x = Math.max(0, Math.min(rect.width - w, prev.x));
+        const y = Math.max(0, Math.min(rect.height - h, prev.y));
+        return { x, y, w, h };
+      }
       return {
         x: rect.width * 0.08,
         y: rect.height * 0.08,
@@ -401,7 +433,7 @@ export const CropEditorOverlay: React.FC<CropEditorOverlayProps> = ({
             onLoad={(e) => {
               const { width, height } = e.nativeEvent.source;
               if (width > 0 && height > 0) {
-                setImgSize({ w: width, h: height });
+                setImgSize((prev) => (prev.w > 0 && prev.h > 0 ? prev : { w: width, h: height }));
               }
             }}
           />
