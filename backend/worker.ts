@@ -1,18 +1,83 @@
 /**
  * ShotCoach AI — Cloudflare Worker Proxy for Cloud Multimodal AI (Gemini API)
  *
- * v3-rubric-skills:
- * - Keeps single model chain (gemini-3.5-flash-lite + fallbacks) as requested
- * - Adds 4-axis Photography Rubric with hard deduction caps & server-side score summation
- * - Injects modular Photography Skill Playbooks + User Taste Profile + Aspect Ratio + Aperture advice
- * - Keeps GEMINI_API_KEY strictly on the server (never inside the iOS .ipa)
+ * v4-profiles-kv:
+ * - Single source-of-truth Skills & AI Photographer Profiles (shared defaultSkills.json + Cloudflare KV)
+ * - GET  /v1/skills                -> Public live SkillsBundle synced by mobile app
+ * - GET  /admin                    -> Built-in Admin Web Dashboard
+ * - GET  /v1/admin/skills          -> Active bundle + version history (Bearer ADMIN_TOKEN)
+ * - PUT  /v1/admin/skills          -> Validate & publish new live SkillsBundle (KV + history snapshot)
+ * - POST /v1/admin/skills/rollback -> Restore historical Skills version
+ * - POST /v1/coach                 -> Unified AI guidance + weighted 4-axis Rubric scoring
+ *
+ * Keeps GEMINI_API_KEY and ADMIN_TOKEN strictly on the server.
  */
+
+import defaultSkillsJson from '../src/data/defaultSkills.json';
+import { renderAdminHtml } from './adminHtml';
+
+interface KVNamespaceLike {
+  get(key: string, type: 'json'): Promise<unknown>;
+  put(key: string, value: string): Promise<void>;
+}
 
 export interface Env {
   GEMINI_API_KEY: string;
-  /** Default: gemini-3.5-flash-lite (fast & cheap). Switch via env var anytime. */
+  /** Optional secret for /v1/admin/* endpoints and /admin Web Dashboard */
+  ADMIN_TOKEN?: string;
+  /** Optional Cloudflare KV namespace binding for live remote Skill editing & rollback */
+  SKILLS_KV?: KVNamespaceLike;
+  /** Default: gemini-3.5-flash-lite (fast & cheap) */
   AI_MODEL?: string;
   ALLOWED_ORIGIN?: string;
+}
+
+interface RubricWeights {
+  composition: number;
+  background_clean: number;
+  lighting: number;
+  angle_pose: number;
+}
+
+interface PhotographerProfile {
+  id: string;
+  name: string;
+  role: string;
+  isGeneral?: boolean;
+  contextHint: string;
+  sceneLabel: string;
+  cameraLabel: string;
+  styleLabel: string;
+  badgeColor: string;
+  iconName: string;
+  recommendedRatio: string;
+  recommendedAperture: string;
+  recommendedLens: string;
+  recommendedGrid: string;
+  targetPitchDeg: number;
+  shortTip: string;
+  rules: string[];
+  avoid: string;
+  aiCriteria: string;
+  hardPenalties: string;
+  rubricWeights: RubricWeights;
+}
+
+interface SkillStyle {
+  id: string;
+  label: string;
+  shortDesc: string;
+  aiPrompt: string;
+}
+
+interface SkillsBundle {
+  version: string;
+  updatedAt: string;
+  updatedBy: string;
+  trendNote: string;
+  globalRubricRules: string;
+  profiles: PhotographerProfile[];
+  styles: SkillStyle[];
 }
 
 interface IncomingPose {
@@ -32,6 +97,7 @@ interface CoachRequestBody {
   image_base64: string;
   mime_type?: string;
   context_hint?: string;
+  photographer_profile_id?: string | null;
   aspect_ratio?: string;
   desired_aperture?: string;
   taste_profile?: TastePayload | null;
@@ -39,7 +105,6 @@ interface CoachRequestBody {
     roll_deg?: number;
     pitch_deg?: number;
   };
-  /** User-tapped focus/metering point in [0..1000] space */
   focus_point?: {
     x: number;
     y: number;
@@ -48,20 +113,33 @@ interface CoachRequestBody {
   available_poses?: IncomingPose[];
 }
 
+const KV_ACTIVE_KEY = 'skills:active';
+const KV_HISTORY_KEY = 'skills:history';
+const DEFAULT_BUNDLE = defaultSkillsJson as SkillsBundle;
+
+// Isolate-level 60s cache so /v1/coach stays ultra-fast while picking up Admin updates within 1 min
+let cachedBundle: { data: SkillsBundle; loadedAt: number } | null = null;
+
 function buildCorsHeaders(origin: string) {
   return {
     'Access-Control-Allow-Origin': origin,
-    'Access-Control-Allow-Methods': 'POST, OPTIONS, GET',
-    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    'Access-Control-Allow-Methods': 'POST, PUT, OPTIONS, GET',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization, x-admin-token',
   };
 }
 
-function jsonResponse(body: unknown, status: number, origin: string) {
+function jsonResponse(
+  body: unknown,
+  status: number,
+  origin: string,
+  extraHeaders?: Record<string, string>,
+) {
   return new Response(JSON.stringify(body), {
     status,
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
       ...buildCorsHeaders(origin),
+      ...(extraHeaders ?? {}),
     },
   });
 }
@@ -71,37 +149,97 @@ function clampInt(val: unknown, min: number, max: number, fallback: number): num
   return Math.max(min, Math.min(max, Math.round(val)));
 }
 
-function getGenreSkill(contextHint: string): string {
-  switch (contextHint) {
-    case 'portrait':
-      return 'SKILL CHÂN DUNG: Mắt ở đường 1/3 trên, chừa khoảng thở đỉnh đầu, lens 2x gọn mặt, xóa phông f/1.4–f/2.8, tránh cột/vật mọc sau đầu.';
-    case 'full_body':
-      return 'SKILL TOÀN THÂN: Hạ máy ngang hông/ngực ngửa +8°..+14° để kéo chân, chân cách mép dưới 5–10%, không cắt cổ chân/đầu gối.';
-    case 'group':
-      return 'SKILL NHÓM/CẶP ĐÔI: Xếp tầng so le tam giác, đủ sáng đều trên mọi khuôn mặt, giữ nét sâu f/4.0–f/8.0 để người đứng sau không mờ.';
-    case 'landscape':
-      return 'SKILL PHONG CẢNH/DU LỊCH: Chân trời thẳng ở 1/3 trên hoặc 1/3 dưới, có tiền cảnh/đường dẫn tạo chiều sâu, giữ nét sâu f/8.0.';
-    case 'object_food':
-      return 'SKILL ĐỒ ĂN/ĐỒ VẬT: Hậu cảnh PHẢI sạch (trừ nặng nếu lộ quần áo rối, dây điện, rác), góc chếch 35–45° hoặc flat-lay 90°, xóa phông f/2.0–f/2.8 nếu đứng gần.';
-    default:
-      return 'SKILL TỔNG QUÁT: Xác định đúng thể loại cảnh (chân dung, toàn thân, nhóm, cảnh đẹp, đồ ăn/đồ vật), ưu tiên bố cục gọn sạch, loại rìa rối.';
-  }
+function isValidSkillsBundle(raw: unknown): raw is SkillsBundle {
+  if (!raw || typeof raw !== 'object') return false;
+  const b = raw as Partial<SkillsBundle>;
+  return (
+    typeof b.version === 'string' &&
+    b.version.trim().length > 0 &&
+    Array.isArray(b.profiles) &&
+    b.profiles.length > 0 &&
+    Array.isArray(b.styles)
+  );
 }
 
-function getStyleSkill(style?: string): string {
-  switch (style) {
-    case 'minimal_korean':
-      return 'GU THẨM MỸ USER: Tối giản Hàn Quốc — ưu tiên khoảng trống thoáng, màu dịu, TRỪ ĐIỂM MẠNH nếu nền thừa đồ/rối mắt.';
-    case 'warm_film':
-      return 'GU THẨM MỸ USER: Ấm áp Film — đánh giá cao khoảnh khắc tự nhiên, bóng mềm có chiều sâu, chấp nhận hạt nhẹ giàu cảm xúc.';
-    case 'vivid_travel':
-      return 'GU THẨM MỸ USER: Du lịch nổi bật — nhấn mạnh bối cảnh/địa điểm đặc trưng, khung rộng rõ cảnh, đường dẫn tốt.';
-    default:
-      return 'GU THẨM MỸ USER: Tự nhiên cân bằng — sáng trong, rõ chủ thể, hài hòa thực tế.';
+async function getActiveSkills(env: Env, skipCache = false): Promise<SkillsBundle> {
+  const now = Date.now();
+  if (!skipCache && cachedBundle && now - cachedBundle.loadedAt < 60_000) {
+    return cachedBundle.data;
   }
+  if (env.SKILLS_KV) {
+    try {
+      const fromKv = await env.SKILLS_KV.get(KV_ACTIVE_KEY, 'json');
+      if (isValidSkillsBundle(fromKv)) {
+        cachedBundle = { data: fromKv, loadedAt: now };
+        return fromKv;
+      }
+    } catch {
+      // Fall back to default bundle seamlessly
+    }
+  }
+  cachedBundle = { data: DEFAULT_BUNDLE, loadedAt: now };
+  return DEFAULT_BUNDLE;
 }
 
-function buildSystemPrompt(body: CoachRequestBody): string {
+function verifyAdmin(request: Request, env: Env): string | null {
+  if (!env.ADMIN_TOKEN) {
+    return 'Server chưa cấu hình secret ADMIN_TOKEN (chạy: npx wrangler secret put ADMIN_TOKEN)';
+  }
+  const authHeader = request.headers.get('Authorization') || '';
+  const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  const custom = (request.headers.get('x-admin-token') || '').trim();
+  const provided = bearer || custom;
+  if (!provided || provided !== env.ADMIN_TOKEN.trim()) {
+    return 'Sai ADMIN_TOKEN.';
+  }
+  return null;
+}
+
+function selectProfile(
+  bundle: SkillsBundle,
+  profileId?: string | null,
+  contextHint?: string,
+): PhotographerProfile {
+  if (profileId) {
+    const byId = bundle.profiles.find((p) => p.id === profileId);
+    if (byId) return byId;
+  }
+  if (contextHint && contextHint !== 'auto') {
+    const byCtx = bundle.profiles.find((p) => p.contextHint === contextHint);
+    if (byCtx) return byCtx;
+  }
+  return bundle.profiles.find((p) => p.isGeneral) ?? bundle.profiles[0];
+}
+
+function computeWeightedScore(
+  rubric: { composition: number; background_clean: number; lighting: number; angle_pose: number },
+  weights?: RubricWeights,
+): number {
+  const w = weights ?? {
+    composition: 25,
+    background_clean: 25,
+    lighting: 25,
+    angle_pose: 25,
+  };
+  const sumW = w.composition + w.background_clean + w.lighting + w.angle_pose;
+  if (sumW <= 0) {
+    return Math.round(
+      rubric.composition + rubric.background_clean + rubric.lighting + rubric.angle_pose,
+    );
+  }
+  const weighted =
+    (rubric.composition / 25) * w.composition +
+    (rubric.background_clean / 25) * w.background_clean +
+    (rubric.lighting / 25) * w.lighting +
+    (rubric.angle_pose / 25) * w.angle_pose;
+  return Math.max(0, Math.min(100, Math.round((weighted / sumW) * 100)));
+}
+
+function buildSystemPrompt(
+  body: CoachRequestBody,
+  bundle: SkillsBundle,
+  profile: PhotographerProfile,
+): string {
   const poseList = (body.available_poses ?? [])
     .slice(0, 30)
     .map((p) => `- ${p.id}: ${p.name} (${p.category}, ${p.people})`)
@@ -109,9 +247,12 @@ function buildSystemPrompt(body: CoachRequestBody): string {
 
   const roll = body.sensors?.roll_deg ?? 0;
   const pitch = body.sensors?.pitch_deg ?? 0;
-  const aspectRatio = body.aspect_ratio || '3:4';
-  const desiredAperture = body.desired_aperture || 'off';
+  const aspectRatio = body.aspect_ratio || profile.recommendedRatio || '3:4';
+  const desiredAperture = body.desired_aperture || profile.recommendedAperture || 'off';
   const taste = body.taste_profile;
+  const chosenStyleId = taste?.auto_personalize === false ? 'natural' : taste?.preferred_style;
+  const styleObj = bundle.styles.find((s) => s.id === chosenStyleId) ?? bundle.styles[0];
+
   const topTopicsNote =
     taste?.auto_personalize && Array.isArray(taste.top_topics) && taste.top_topics.length > 0
       ? `Chủ đề user hay chụp & lưu nhất: ${taste.top_topics.join(', ')}. Hãy cá nhân hóa topic_tip thật thực tế.`
@@ -121,45 +262,47 @@ function buildSystemPrompt(body: CoachRequestBody): string {
     ? `Người dùng VỪA CHẠM màn hình tại tọa độ (x=${Math.round(body.focus_point.x)}, y=${Math.round(body.focus_point.y)}) trên thang [0..1000]. HÃY coi đối tượng tại đó là CHỦ THỂ CHÍNH.`
     : 'Người dùng chưa chạm chọn chủ thể cụ thể — tự xác định chủ thể nổi bật nhất.';
 
-  return `Bạn là đạo diễn bố cục & giám khảo nhiếp ảnh AI cho người dùng iPhone phổ thông tại Việt Nam.
+  const rulesBlock = (profile.rules ?? []).map((r, i) => `  ${i + 1}. ${r}`).join('\n');
 
-Thông số chụp hiện tại:
-- Khung hình user chọn: ${aspectRatio}
-- Khẩu độ xóa phông mong muốn: ${desiredAperture} (lưu ý: điện thoại iPhone cần đứng gần hơn hoặc bật Portrait khi dùng f/1.4–f/2.8; chụp cảnh/nhóm nên chọn f/4.0–f/8.0)
-- Roll (nghiêng ngang): ${roll.toFixed(1)}° (gần 0° là thẳng)
-- Pitch (góc máy dọc): ${pitch}° (>14° thấp hướng lên, <-18° cao chúi xuống, <-55° flat-lay 90°)
-- Gợi ý thể loại: ${body.context_hint ?? 'auto'}
+  return `Bạn đang đóng vai **${profile.name}** — ${profile.role} (Skill Pack v${bundle.version}).
+Nhiệm vụ DUY NHẤT: Đảm bảo **lời khuyên chụp** và **điểm số Rubric** tuân theo CÙNG 1 QUY CHUẨN của hồ sơ photographer này!
+
+=== THÔNG SỐ CHỤP HIỆN TẠI ===
+- Hồ sơ đang bật: ${profile.name} (${profile.sceneLabel})
+- Khung hình user chọn: ${aspectRatio} (khung chuẩn của ${profile.name}: ${profile.recommendedRatio})
+- Khẩu độ xóa phông mong muốn: ${desiredAperture} (gợi ý chuẩn: ${profile.recommendedAperture})
+- Roll (nghiêng ngang): ${roll.toFixed(1)}° | Pitch (góc dọc): ${pitch}° (mục tiêu: ${profile.targetPitchDeg}°)
 - ${focusNote}
 
-Hệ thống Skill hướng dẫn đánh giá:
-1. ${getGenreSkill(body.context_hint ?? 'auto')}
-2. ${getStyleSkill(taste?.auto_personalize === false ? 'natural' : taste?.preferred_style)}
-3. ${topTopicsNote}
+=== QUY CHUẨN SKILL ĐỒNG NHẤT (${profile.name}) ===
+- Xu hướng hiện tại: ${bundle.trendNote}
+- Phong cách ưu tiên (${styleObj?.label || 'Tự nhiên'}): ${styleObj?.aiPrompt || ''}
+- 3 quy tắc vàng hướng dẫn user:
+${rulesBlock}
+- Điều cần tránh: ${profile.avoid}
+- Tiêu chí chấm & dẫn đường chuyên biệt: ${profile.aiCriteria}
+- LUẬT TRỪ ĐIỂM CỨNG (bắt buộc tuân thủ): ${profile.hardPenalties}
+- ${topTopicsNote}
 
-=== RUBRIC CHẤM ĐIỂM BẮT BUỘC (4 trục, mỗi trục 0–25 điểm) ===
-TUYỆT ĐỐI KHÔNG cho điểm cảm tính quanh 75! Hãy phân hóa dứt khoát theo lỗi thực tế trong ảnh:
-- composition (0–25): Chủ thể đúng vị trí nhấn (1/3 hoặc trung tâm cân đối), tỉ lệ lấp khung hợp lý, khoảng thở tốt, không cắt cụt.
-  * Trừ nặng (<= 14) nếu chủ thể lệch vô lý, quá bé/thừa mép nhiều, hoặc cắt ngang đầu/chân/tay.
-- background_clean (0–25): Hậu cảnh sạch, tách chủ thể rõ, không rác thị giác.
-  * LUẬT CỨNG: Nếu nhìn thấy quần áo rối, dây điện, rác, đồ bừa bộn, người qua đường chen sát hoặc cột mọc sau đầu → background_clean TỐI ĐA 13/25! Nếu hậu cảnh rất sạch, gọn, có bokeh dịu → 20–25.
-- lighting (0–25): Ánh sáng chiếu đều/xéo đẹp, chủ thể nổi khối, không cháy trắng/tối bết.
-  * LUẬT CỨNG: Ngược sáng tối mặt/tối chủ thể hoặc chói gắt → lighting TỐI ĐA 15/25.
-- angle_pose (0–25): Góc máy hợp chủ thể (nhấn chân/đẹp dáng/nổi bật món ăn) + tư thế/sắp xếp tự nhiên (hoặc độ vững/gọn với đồ vật).
-  * Góc ngang phẳng nhàm chán hoặc bị nghiêng rõ → angle_pose khoảng 12–17; góc chuẩn tôn chủ thể → 19–25.
-Thang tổng tham chiếu (server sẽ tự cộng 4 trục): 40–57 Cần chỉnh | 58–72 Khá ổn | 73–84 Khá đẹp | 85–96 Xuất sắc.
+=== RUBRIC CHẤM ĐIỂM 4 TRỤC (mỗi trục 0–25 điểm, server sẽ tự tính tổng theo trọng số của ${profile.name}) ===
+${bundle.globalRubricRules}
+- composition (0–25): bố cục, vị trí 1/3, tỉ lệ khung, không cắt cụt.
+- background_clean (0–25): độ sạch hậu cảnh, không rối rắm / mọc cột sau đầu.
+- lighting (0–25): ánh sáng đều/xéo nổi khối, không ngược sáng tối chủ thể / cháy trắng.
+- angle_pose (0–25): góc máy chuẩn & tạo dáng/sắp xếp tự nhiên tôn chủ thể.
 
-Danh sách khung dáng (chỉ được chọn pose_id trong danh sách này):
+Danh sách khung dáng (chỉ chọn pose_id có trong danh sách):
 ${poseList || '- portrait_3_4_angle: Nghiêng vai 45°\n- full_leg_extension: Kéo chân góc thấp\n- seated_table_prop: Ngồi bàn cầm đạo cụ'}
 
 Quy tắc tọa độ [0..1000]:
 1. subject_point: tâm chủ thể chính.
-2. best_crop: khung cắt ĐẸP NHẤT (gần tỉ lệ ${aspectRatio}, nằm gọn trong [0..1000], rộng/cao >= 380). Nếu thừa nền/đồ rối thì thu gọn để cắt bỏ rìa rối.
-3. recommended_zoom: mức zoom tương ứng best_crop (1.0 đến 2.4).
-4. clutter_boxes: tối đa 2 vùng rối/thừa thực sự thấy trong ảnh (rỗng [] nếu nền sạch).
-5. recommended_aperture: chọn 1 trong ['off','f1.4','f2.0','f2.8','f4.0','f8.0'] phù hợp nhất cho cảnh này.
+2. best_crop: khung cắt ĐẸP NHẤT (gần tỉ lệ ${aspectRatio}, rộng/cao >= 380). Nếu thừa rìa rối thì thu gọn để cắt bỏ.
+3. recommended_zoom: 1.0 đến 2.4 tương ứng best_crop.
+4. clutter_boxes: tối đa 2 vùng rối thực sự thấy trong ảnh (rỗng [] nếu nền sạch).
+5. recommended_aperture: ['off','f1.4','f2.0','f2.8','f4.0','f8.0'].
 6. target_pitch_deg: góc dọc mong muốn.
 7. has_person: true nếu có người rõ trong khung, false nếu chỉ là đồ vật/cảnh/đồ ăn.
-8. Câu chữ (one_line_reason, rubric_note, topic_tip, angle_tip, composition_tip, pose_tip, lighting_note, avoid_warning) PHẢI cực ngắn, tự nhiên tiếng Việt (tối đa 14–18 chữ).`;
+8. Câu chữ tiếng Việt cực ngắn (tối đa 14–18 chữ).`;
 }
 
 export default {
@@ -171,13 +314,18 @@ export default {
       return new Response(null, { status: 204, headers: buildCorsHeaders(corsOrigin) });
     }
 
+    // Health check
     if (request.method === 'GET' && url.pathname === '/health') {
       const cf = (request as Request & { cf?: { colo?: string } }).cf;
+      const active = await getActiveSkills(env);
       return jsonResponse(
         {
           ok: true,
           model: env.AI_MODEL || 'gemini-3.5-flash-lite',
-          version: 'v3-rubric-skills',
+          version: 'v4-profiles-kv',
+          skills_version: active.version,
+          profiles_count: active.profiles.length,
+          kv_connected: !!env.SKILLS_KV,
           colo: cf?.colo || 'unknown',
         },
         200,
@@ -185,6 +333,115 @@ export default {
       );
     }
 
+    // Built-in Admin Web UI
+    if (request.method === 'GET' && (url.pathname === '/admin' || url.pathname === '/admin/')) {
+      return new Response(renderAdminHtml(), {
+        status: 200,
+        headers: { 'Content-Type': 'text/html; charset=utf-8' },
+      });
+    }
+
+    // Public read-only live skills endpoint synced by mobile app
+    if (request.method === 'GET' && url.pathname === '/v1/skills') {
+      const active = await getActiveSkills(env);
+      return jsonResponse(active, 200, corsOrigin, {
+        'Cache-Control': 'public, max-age=60',
+      });
+    }
+
+    // Admin: read active bundle + version history
+    if (request.method === 'GET' && url.pathname === '/v1/admin/skills') {
+      const err = verifyAdmin(request, env);
+      if (err) return jsonResponse({ error: err }, 401, corsOrigin);
+      const active = await getActiveSkills(env, true);
+      let versions: Array<{ version: string; updatedAt: string; updatedBy: string }> = [];
+      if (env.SKILLS_KV) {
+        const hist = (await env.SKILLS_KV.get(KV_HISTORY_KEY, 'json')) as
+          | SkillsBundle[]
+          | null;
+        if (Array.isArray(hist)) {
+          versions = hist.map((h) => ({
+            version: h.version,
+            updatedAt: h.updatedAt,
+            updatedBy: h.updatedBy,
+          }));
+        }
+      }
+      return jsonResponse(
+        { active, versions, kvConnected: !!env.SKILLS_KV },
+        200,
+        corsOrigin,
+      );
+    }
+
+    // Admin: publish new SkillsBundle live to Cloudflare KV
+    if (request.method === 'PUT' && url.pathname === '/v1/admin/skills') {
+      const err = verifyAdmin(request, env);
+      if (err) return jsonResponse({ error: err }, 401, corsOrigin);
+      if (!env.SKILLS_KV) {
+        return jsonResponse(
+          { error: 'Worker chưa gắn KV namespace SKILLS_KV. Xem backend/README.md để tạo & gắn KV.' },
+          400,
+          corsOrigin,
+        );
+      }
+      let incoming: unknown;
+      try {
+        incoming = await request.json();
+      } catch {
+        return jsonResponse({ error: 'JSON không hợp lệ' }, 400, corsOrigin);
+      }
+      if (!isValidSkillsBundle(incoming)) {
+        return jsonResponse(
+          { error: 'Thiếu trường bắt buộc (version, profiles[], styles[])' },
+          400,
+          corsOrigin,
+        );
+      }
+
+      const stamped: SkillsBundle = {
+        ...incoming,
+        version: incoming.version.trim(),
+        updatedAt: new Date().toISOString(),
+        updatedBy: (incoming.updatedBy || 'admin').trim(),
+      };
+
+      const existingHistory = ((await env.SKILLS_KV.get(KV_HISTORY_KEY, 'json')) as
+        | SkillsBundle[]
+        | null) ?? [];
+      const nextHistory = [
+        stamped,
+        ...existingHistory.filter((item) => item.version !== stamped.version),
+      ].slice(0, 20);
+
+      await env.SKILLS_KV.put(KV_ACTIVE_KEY, JSON.stringify(stamped));
+      await env.SKILLS_KV.put(KV_HISTORY_KEY, JSON.stringify(nextHistory));
+      cachedBundle = { data: stamped, loadedAt: Date.now() };
+
+      return jsonResponse({ ok: true, version: stamped.version }, 200, corsOrigin);
+    }
+
+    // Admin: rollback to historical version
+    if (request.method === 'POST' && url.pathname === '/v1/admin/skills/rollback') {
+      const err = verifyAdmin(request, env);
+      if (err) return jsonResponse({ error: err }, 401, corsOrigin);
+      if (!env.SKILLS_KV) {
+        return jsonResponse({ error: 'Worker chưa gắn SKILLS_KV.' }, 400, corsOrigin);
+      }
+      const reqBody = (await request.json().catch(() => ({}))) as { version?: string };
+      const hist = ((await env.SKILLS_KV.get(KV_HISTORY_KEY, 'json')) as
+        | SkillsBundle[]
+        | null) ?? [];
+      const target = hist.find((h) => h.version === reqBody.version);
+      if (!target) {
+        return jsonResponse({ error: 'Không tìm thấy phiên bản này trong lịch sử.' }, 404, corsOrigin);
+      }
+      await env.SKILLS_KV.put(KV_ACTIVE_KEY, JSON.stringify(target));
+      cachedBundle = { data: target, loadedAt: Date.now() };
+      return jsonResponse({ ok: true, version: target.version }, 200, corsOrigin);
+    }
+
+    // Main AI Coach endpoint
     if (request.method !== 'POST' || url.pathname !== '/v1/coach') {
       return jsonResponse({ error: 'Not found' }, 404, corsOrigin);
     }
@@ -207,6 +464,13 @@ export default {
     if (body.image_base64.length > 2_500_000) {
       return jsonResponse({ error: 'Image payload too large' }, 413, corsOrigin);
     }
+
+    const activeBundle = await getActiveSkills(env);
+    const activeProfile = selectProfile(
+      activeBundle,
+      body.photographer_profile_id,
+      body.context_hint,
+    );
 
     const boxSchema = {
       type: 'OBJECT',
@@ -330,7 +594,7 @@ export default {
         {
           role: 'user',
           parts: [
-            { text: buildSystemPrompt(body) },
+            { text: buildSystemPrompt(body, activeBundle, activeProfile) },
             {
               inlineData: {
                 mimeType: body.mime_type || 'image/jpeg',
@@ -410,15 +674,17 @@ export default {
         lighting: clampInt(rawRubric.lighting, 0, 25, 16),
         angle_pose: clampInt(rawRubric.angle_pose, 0, 25, 15),
       };
-      // Server-side deterministic summation so score strictly matches the 4 rubric bars
-      const computedScore =
-        rubric.composition + rubric.background_clean + rubric.lighting + rubric.angle_pose;
+      const weightedScore = computeWeightedScore(rubric, activeProfile.rubricWeights);
 
       return jsonResponse(
         {
           ...parsed,
           rubric,
-          composition_score: computedScore,
+          rubric_weights: activeProfile.rubricWeights,
+          profile_id: activeProfile.id,
+          profile_name: activeProfile.name,
+          skills_version: activeBundle.version,
+          composition_score: weightedScore,
           model_used: chosenModel,
         },
         200,

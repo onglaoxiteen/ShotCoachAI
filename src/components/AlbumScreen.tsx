@@ -663,13 +663,18 @@ export const AlbumScreen: React.FC<AlbumScreenProps> = ({
                               {tierMeta.label}
                             </Text>
                           )}
+                          {result.profile_name && (
+                            <Text style={[styles.metaTag, { color: '#5EEAD4' }]}>
+                              · {result.profile_name}
+                            </Text>
+                          )}
                           <Text
                             style={[
                               styles.metaTag,
                               { color: result.source === 'cloud_ai' ? '#34D399' : '#F5C451' },
                             ]}
                           >
-                            {result.source === 'cloud_ai' ? '· Cloud AI' : '· Thử nghiệm'}
+                            {result.source === 'cloud_ai' ? '· AI' : '· Demo'}
                           </Text>
                           <Text style={styles.metaTag}>
                             {result.recommended_lens}
@@ -698,6 +703,7 @@ export const AlbumScreen: React.FC<AlbumScreenProps> = ({
                         {result.rubric && (
                           <RubricBreakdownCard
                             rubric={result.rubric}
+                            weights={result.rubric_weights}
                             rubricNote={result.rubric_note}
                           />
                         )}

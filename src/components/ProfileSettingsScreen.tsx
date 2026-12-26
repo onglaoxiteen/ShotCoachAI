@@ -31,6 +31,10 @@ interface ProfileSettingsScreenProps {
   tasteProfile: TasteProfile;
   draftCount: number;
   savedCount: number;
+  skillsVersion: string;
+  skillsSource: 'remote' | 'cache' | 'default';
+  syncingSkills?: boolean;
+  onSyncSkills: () => void;
   onUpdateSettings: (next: AppSettings) => void;
   onResetTaste: () => void;
   onClearSavedDrafts: () => void;
@@ -48,6 +52,10 @@ export const ProfileSettingsScreen: React.FC<ProfileSettingsScreenProps> = ({
   tasteProfile,
   draftCount,
   savedCount,
+  skillsVersion,
+  skillsSource,
+  syncingSkills,
+  onSyncSkills,
   onUpdateSettings,
   onResetTaste,
   onClearSavedDrafts,
@@ -362,6 +370,27 @@ export const ProfileSettingsScreen: React.FC<ProfileSettingsScreenProps> = ({
               </Text>
             </View>
             <Text style={styles.resetLink}>Đặt lại</Text>
+          </Pressable>
+
+          <View style={styles.sep} />
+
+          <Pressable style={styles.row} onPress={onSyncSkills} disabled={syncingSkills}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.rowTitle}>Skill Pack: v{skillsVersion}</Text>
+              <Text style={styles.rowSub}>
+                {skillsSource === 'remote'
+                  ? 'Đang dùng bản trực tuyến mới nhất (Cloudflare KV)'
+                  : skillsSource === 'cache'
+                    ? 'Đang dùng bản lưu đệm trên máy'
+                    : 'Đang dùng bản mặc định tích hợp sẵn'}
+                {settings.proxyUrl.trim() ? '\nTrang quản trị: <URL proxy>/admin' : ''}
+              </Text>
+            </View>
+            {syncingSkills ? (
+              <ActivityIndicator size="small" color="#5EEAD4" />
+            ) : (
+              <Text style={[styles.resetLink, { color: '#5EEAD4' }]}>Đồng bộ</Text>
+            )}
           </Pressable>
         </View>
 

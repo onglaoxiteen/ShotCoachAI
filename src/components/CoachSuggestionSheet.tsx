@@ -65,6 +65,7 @@ export const CoachSuggestionSheet: React.FC<CoachSuggestionSheetProps> = ({
                       { color: result.source === 'cloud_ai' ? '#34D399' : '#F5C451' },
                     ]}
                   >
+                    {result.profile_name ? `${result.profile_name} · ` : ''}
                     {result.source === 'cloud_ai' ? 'Cloud AI' : 'Thử nghiệm'}
                   </Text>
                 </View>
@@ -93,6 +94,7 @@ export const CoachSuggestionSheet: React.FC<CoachSuggestionSheetProps> = ({
             {result.rubric && (
               <RubricBreakdownCard
                 rubric={result.rubric}
+                weights={result.rubric_weights}
                 rubricNote={result.rubric_note}
               />
             )}

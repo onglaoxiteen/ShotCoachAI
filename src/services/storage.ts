@@ -10,6 +10,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   defaultGrid: 'thirds',
   defaultAspectRatio: '3:4',
   defaultAperture: 'off',
+  activeProfileId: 'general',
   preferredStyle: 'natural',
   autoPersonalize: true,
   showTopicTips: true,

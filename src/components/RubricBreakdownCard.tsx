@@ -4,6 +4,7 @@ import { RubricBreakdown } from '../types';
 
 interface RubricBreakdownCardProps {
   rubric: RubricBreakdown;
+  weights?: RubricBreakdown;
   rubricNote?: string;
 }
 
@@ -23,6 +24,7 @@ const AXES: { key: keyof RubricBreakdown; label: string }[] = [
 
 export const RubricBreakdownCard: React.FC<RubricBreakdownCardProps> = ({
   rubric,
+  weights,
   rubricNote,
 }) => {
   return (
@@ -30,12 +32,16 @@ export const RubricBreakdownCard: React.FC<RubricBreakdownCardProps> = ({
       <View style={styles.grid}>
         {AXES.map((axis) => {
           const val = rubric[axis.key];
+          const w = weights?.[axis.key];
           const pct = Math.max(0, Math.min(100, (val / 25) * 100));
           const color = barColor(val);
           return (
             <View key={axis.key} style={styles.item}>
               <View style={styles.labelRow}>
-                <Text style={styles.label}>{axis.label}</Text>
+                <Text style={styles.label}>
+                  {axis.label}
+                  {typeof w === 'number' ? ` (${w}%)` : ''}
+                </Text>
                 <Text style={[styles.score, { color }]}>{val}/25</Text>
               </View>
               <View style={styles.track}>
@@ -77,11 +83,11 @@ const styles = StyleSheet.create({
   },
   label: {
     color: 'rgba(255,255,255,0.72)',
-    fontSize: 11,
+    fontSize: 10.5,
     fontWeight: '600',
   },
   score: {
-    fontSize: 11,
+    fontSize: 10.5,
     fontWeight: '800',
   },
   track: {

@@ -79,12 +79,53 @@ export interface AISuggestedPose {
   reason: string;
 }
 
-/** 4-axis photography rubric (each 0..25, server sums to composition_score 0..100) */
+/** 4-axis photography rubric (each 0..25 raw from model; total weighted by active photographer profile) */
 export interface RubricBreakdown {
   composition: number;
   background_clean: number;
   lighting: number;
   angle_pose: number;
+}
+
+export interface PhotographerProfile {
+  id: string;
+  name: string;
+  role: string;
+  isGeneral: boolean;
+  contextHint: ContextHint;
+  sceneLabel: string;
+  cameraLabel: string;
+  styleLabel: string;
+  badgeColor: string;
+  iconName: string;
+  recommendedRatio: AspectRatioOption;
+  recommendedAperture: AperturePreset;
+  recommendedLens: RecommendedLens;
+  recommendedGrid: GridMode;
+  targetPitchDeg: number;
+  shortTip: string;
+  rules: string[];
+  avoid: string;
+  aiCriteria: string;
+  hardPenalties: string;
+  rubricWeights: RubricBreakdown;
+}
+
+export interface SkillStyleOption {
+  id: AestheticStyle;
+  label: string;
+  shortDesc: string;
+  aiPrompt: string;
+}
+
+export interface SkillsBundle {
+  version: string;
+  updatedAt: string;
+  updatedBy: string;
+  trendNote: string;
+  globalRubricRules: string;
+  profiles: PhotographerProfile[];
+  styles: SkillStyleOption[];
 }
 
 export interface ScoreTierMeta {
@@ -122,6 +163,10 @@ export interface AICoachResult {
   clutter_boxes: NormalizedBox[];
   composition_score: number;
   rubric?: RubricBreakdown;
+  rubric_weights?: RubricBreakdown;
+  profile_id?: string;
+  profile_name?: string;
+  skills_version?: string;
   rubric_note?: string;
   topic_tip?: string;
   angle_tip: string;
@@ -148,6 +193,7 @@ export interface AppSettings {
   defaultGrid: GridMode;
   defaultAspectRatio: AspectRatioOption;
   defaultAperture: AperturePreset;
+  activeProfileId: string;
   preferredStyle: AestheticStyle;
   autoPersonalize: boolean;
   showTopicTips: boolean;
@@ -163,6 +209,7 @@ export interface DraftPhoto {
   createdAt: string;
   savedToLibrary: boolean;
   contextHint: ContextHint;
+  profileId?: string;
   aspectRatio?: AspectRatioOption;
   aperture?: AperturePreset;
   source: 'camera' | 'imported';

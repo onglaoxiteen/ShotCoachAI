@@ -1,5 +1,10 @@
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
-import { getPhotoSkill } from '../data/photoSkills';
+import {
+  computeWeightedScore,
+  DEFAULT_SKILLS_BUNDLE,
+  findProfileById,
+  findProfileForContext,
+} from '../data/photoSkills';
 import { POSE_CATALOG } from '../data/poseCatalog';
 import { getTopTopics } from './tasteProfile';
 import {
@@ -10,13 +15,17 @@ import {
   GridMode,
   NormalizedBox,
   NormalizedPoint,
+  PhotographerProfile,
   RubricBreakdown,
+  SkillsBundle,
   TasteProfile,
 } from '../types';
 
 export interface AnalyzeFrameInput {
   imageUri: string;
   contextHint: ContextHint;
+  photographerProfileId?: string | null;
+  skillsBundle?: SkillsBundle;
   aspectRatio?: AspectRatioOption;
   desiredAperture?: AperturePreset;
   tasteProfile?: TasteProfile;
@@ -81,20 +90,19 @@ function normalizeAperture(val: unknown, fallback: AperturePreset): AperturePres
 function normalizeRubric(raw: unknown): RubricBreakdown | undefined {
   if (!raw || typeof raw !== 'object') return undefined;
   const r = raw as Record<string, unknown>;
-  const composition = typeof r.composition === 'number' ? Math.round(clamp(r.composition, 0, 25)) : null;
+  const composition =
+    typeof r.composition === 'number' ? Math.round(clamp(r.composition, 0, 25)) : null;
   const background_clean =
     typeof r.background_clean === 'number' ? Math.round(clamp(r.background_clean, 0, 25)) : null;
   const lighting = typeof r.lighting === 'number' ? Math.round(clamp(r.lighting, 0, 25)) : null;
-  const angle_pose = typeof r.angle_pose === 'number' ? Math.round(clamp(r.angle_pose, 0, 25)) : null;
+  const angle_pose =
+    typeof r.angle_pose === 'number' ? Math.round(clamp(r.angle_pose, 0, 25)) : null;
   if (composition === null || background_clean === null || lighting === null || angle_pose === null) {
     return undefined;
   }
   return { composition, background_clean, lighting, angle_pose };
 }
 
-/**
- * Resize and compress the camera frame locally before uploading to the Cloud AI proxy.
- */
 async function compressFrameForAI(uri: string): Promise<string> {
   const context = ImageManipulator.manipulate(uri);
   context.resize({ width: 768 });
@@ -110,17 +118,28 @@ async function compressFrameForAI(uri: string): Promise<string> {
   return saved.base64;
 }
 
+function resolveProfile(
+  bundle: SkillsBundle,
+  profileId?: string | null,
+  contextHint?: ContextHint,
+): PhotographerProfile {
+  if (profileId) return findProfileById(bundle, profileId);
+  if (contextHint && contextHint !== 'auto') return findProfileForContext(bundle, contextHint);
+  return findProfileById(bundle, null);
+}
+
 function buildDemoCoaching(
-  contextHint: ContextHint,
+  profile: PhotographerProfile,
+  skillsVersion: string,
   rollDeg: number,
   pitchDeg: number,
   focusPoint?: NormalizedPoint | null,
 ): AICoachResult {
+  const contextHint = profile.contextHint;
   const fx = focusPoint ? clamp(focusPoint.x, 220, 780) : 590;
   const fy = focusPoint ? clamp(focusPoint.y, 240, 760) : 440;
   const halfW = contextHint === 'landscape' ? 430 : 300;
   const halfH = contextHint === 'landscape' ? 420 : 340;
-  const skill = getPhotoSkill(contextHint);
 
   const demoCrop: NormalizedBox = {
     xmin: Math.round(clamp(fx - halfW, 30, 420)),
@@ -139,12 +158,11 @@ function buildDemoCoaching(
   const hasPerson = contextHint !== 'landscape' && contextHint !== 'object_food';
   const rubric: RubricBreakdown = {
     composition: isLevel ? 20 : 16,
-    background_clean: 14,
+    background_clean: 13,
     lighting: 19,
     angle_pose: isLevel ? 19 : 15,
   };
-  const totalScore =
-    rubric.composition + rubric.background_clean + rubric.lighting + rubric.angle_pose;
+  const totalScore = computeWeightedScore(rubric, profile.rubricWeights);
 
   const basePoses = {
     auto: [
@@ -181,13 +199,13 @@ function buildDemoCoaching(
 
   return {
     source: 'demo_mode',
-    scene_detected: 'Chế độ thử nghiệm AR',
+    scene_detected: `${profile.name} · Chế độ thử nghiệm`,
     has_person: hasPerson,
     lighting_note: 'Hướng mặt chủ thể về nguồn sáng mềm để nổi khối.',
     one_line_reason: focusPoint
       ? 'Lấy chủ thể bạn vừa chạm làm trung tâm bố cục 1/3.'
-      : 'Thu gọn rìa thừa để chủ thể nổi bật ở điểm nhấn.',
-    recommended_lens: skill.recommendedLens,
+      : profile.shortTip,
+    recommended_lens: profile.recommendedLens,
     recommended_zoom: demoZoom,
     recommended_angle:
       contextHint === 'full_body'
@@ -203,21 +221,25 @@ function buildDemoCoaching(
         : contextHint === 'object_food'
           ? ANGLE_LABELS.high_angle
           : ANGLE_LABELS.eye_level,
-    recommended_aperture: skill.recommendedAperture,
-    target_pitch_deg: contextHint === 'full_body' ? 12 : contextHint === 'object_food' ? -30 : 0,
+    recommended_aperture: profile.recommendedAperture,
+    target_pitch_deg: profile.targetPitchDeg,
     best_crop: demoCrop,
     subject_point: { x: Math.round(fx), y: Math.round(fy) },
     clutter_boxes: [{ ymin: 760, xmin: 0, ymax: 980, xmax: 300, label: 'Vùng rìa dễ rối' }],
     composition_score: totalScore,
     rubric,
-    rubric_note: 'Điểm thử nghiệm: hậu cảnh rìa còn vùng dễ rối (-11đ).',
-    topic_tip: skill.shortTip,
+    rubric_weights: profile.rubricWeights,
+    profile_id: profile.id,
+    profile_name: profile.name,
+    skills_version: skillsVersion,
+    rubric_note: `Chấm thử theo tiêu chuẩn ${profile.name}: rìa nền còn rối nên bị trừ.`,
+    topic_tip: profile.shortTip,
     angle_tip: tiltNote,
     composition_tip: 'Canh chủ thể vào khung sáng vừa thu gọn.',
     pose_tip: 'Xoay vai 45° nhẹ và thả lỏng bàn tay.',
     subject_voice_prompt: 'Xoay vai nhẹ sang bên, thả lỏng tay và mỉm cười tự nhiên nhé!',
-    avoid_warning: skill.avoid,
-    recommended_grid: contextHint === 'portrait' ? 'golden' : 'thirds',
+    avoid_warning: profile.avoid,
+    recommended_grid: profile.recommendedGrid,
     suggested_poses: basePoses,
     analyzed_at: new Date().toISOString(),
   };
@@ -244,12 +266,15 @@ function normalizeAngle(val: unknown): AICoachResult['recommended_angle'] {
 }
 
 export async function analyzeCameraFrame(input: AnalyzeFrameInput): Promise<AICoachResult> {
+  const bundle = input.skillsBundle ?? DEFAULT_SKILLS_BUNDLE;
+  const profile = resolveProfile(bundle, input.photographerProfileId, input.contextHint);
   const trimmedUrl = input.proxyUrl.trim().replace(/\/+$/, '');
 
   if (!trimmedUrl) {
     await new Promise((resolve) => setTimeout(resolve, 900));
     return buildDemoCoaching(
-      input.contextHint,
+      profile,
+      bundle.version,
       input.rollDeg,
       input.pitchDeg,
       input.focusPoint,
@@ -274,8 +299,9 @@ export async function analyzeCameraFrame(input: AnalyzeFrameInput): Promise<AICo
         image_base64: imageBase64,
         mime_type: 'image/jpeg',
         context_hint: input.contextHint,
-        aspect_ratio: input.aspectRatio ?? '3:4',
-        desired_aperture: input.desiredAperture ?? 'off',
+        photographer_profile_id: profile.id,
+        aspect_ratio: input.aspectRatio ?? profile.recommendedRatio,
+        desired_aperture: input.desiredAperture ?? profile.recommendedAperture,
         taste_profile: input.tasteProfile
           ? {
               preferred_style: input.tasteProfile.preferredStyle,
@@ -326,7 +352,8 @@ export async function analyzeCameraFrame(input: AnalyzeFrameInput): Promise<AICo
       });
 
     const fallback = buildDemoCoaching(
-      input.contextHint,
+      profile,
+      bundle.version,
       input.rollDeg,
       input.pitchDeg,
       input.focusPoint,
@@ -338,7 +365,7 @@ export async function analyzeCameraFrame(input: AnalyzeFrameInput): Promise<AICo
       data.recommended_lens === '1x' ||
       data.recommended_lens === '2x'
         ? data.recommended_lens
-        : '1x';
+        : profile.recommendedLens;
 
     const bestCrop = normalizeBox(data.best_crop, fallback.best_crop);
     const cropCenterX = (bestCrop.xmin + bestCrop.xmax) / 2;
@@ -367,18 +394,19 @@ export async function analyzeCameraFrame(input: AnalyzeFrameInput): Promise<AICo
     const targetPitchDeg =
       typeof data.target_pitch_deg === 'number'
         ? Math.round(clamp(data.target_pitch_deg, -90, 45))
-        : fallback.target_pitch_deg;
+        : profile.targetPitchDeg;
 
     const rubric = normalizeRubric(data.rubric);
+    const weights = normalizeRubric(data.rubric_weights) ?? profile.rubricWeights;
     const compositionScore = rubric
-      ? rubric.composition + rubric.background_clean + rubric.lighting + rubric.angle_pose
+      ? computeWeightedScore(rubric, weights)
       : typeof data.composition_score === 'number'
         ? Math.max(0, Math.min(100, Math.round(data.composition_score)))
         : 70;
 
     return {
       source: 'cloud_ai',
-      scene_detected: String(data.scene_detected ?? 'Khung cảnh đã phân tích'),
+      scene_detected: String(data.scene_detected ?? profile.sceneLabel),
       has_person: typeof data.has_person === 'boolean' ? data.has_person : true,
       lighting_note: String(data.lighting_note ?? 'Chú ý hướng sáng chính chiếu vào chủ thể.'),
       one_line_reason: String(
@@ -393,7 +421,7 @@ export async function analyzeCameraFrame(input: AnalyzeFrameInput): Promise<AICo
           : ANGLE_LABELS[angle],
       recommended_aperture: normalizeAperture(
         data.recommended_aperture,
-        fallback.recommended_aperture ?? 'f2.8',
+        profile.recommendedAperture,
       ),
       target_pitch_deg: targetPitchDeg,
       best_crop: bestCrop,
@@ -401,15 +429,20 @@ export async function analyzeCameraFrame(input: AnalyzeFrameInput): Promise<AICo
       clutter_boxes: clutterBoxes,
       composition_score: compositionScore,
       rubric,
+      rubric_weights: weights,
+      profile_id: typeof data.profile_id === 'string' ? data.profile_id : profile.id,
+      profile_name: typeof data.profile_name === 'string' ? data.profile_name : profile.name,
+      skills_version:
+        typeof data.skills_version === 'string' ? data.skills_version : bundle.version,
       rubric_note: typeof data.rubric_note === 'string' ? data.rubric_note : undefined,
-      topic_tip: typeof data.topic_tip === 'string' ? data.topic_tip : undefined,
+      topic_tip: typeof data.topic_tip === 'string' ? data.topic_tip : profile.shortTip,
       angle_tip: String(data.angle_tip ?? 'Giữ máy ổn định và căn thẳng đường chân trời.'),
       composition_tip: String(data.composition_tip ?? 'Đặt điểm nhấn chính gần giao điểm 1/3.'),
       pose_tip: String(data.pose_tip ?? 'Xoay nhẹ góc nghiêng tự nhiên và thả lỏng vai.'),
       subject_voice_prompt: String(
         data.subject_voice_prompt ?? 'Thả lỏng vai và nhìn lệch nhẹ khỏi ống kính nhé.',
       ),
-      avoid_warning: String(data.avoid_warning ?? 'Tránh cắt sát khớp hoặc ngược sáng mạnh.'),
+      avoid_warning: String(data.avoid_warning ?? profile.avoid),
       recommended_grid: normalizeGrid(data.recommended_grid),
       suggested_poses: suggestedPoses.length > 0 ? suggestedPoses : fallback.suggested_poses,
       analyzed_at: new Date().toISOString(),

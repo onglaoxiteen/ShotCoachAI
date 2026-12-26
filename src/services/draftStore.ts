@@ -42,6 +42,7 @@ export async function loadDrafts(): Promise<DraftPhoto[]> {
 export async function saveDraftFromTempUri(params: {
   tempUri: string;
   contextHint: ContextHint;
+  profileId?: string;
   aspectRatio?: DraftPhoto['aspectRatio'];
   aperture?: DraftPhoto['aperture'];
   source: 'camera' | 'imported';
@@ -62,6 +63,7 @@ export async function saveDraftFromTempUri(params: {
       createdAt: new Date().toISOString(),
       savedToLibrary: params.source === 'imported',
       contextHint: params.contextHint,
+      profileId: params.profileId,
       aspectRatio: params.aspectRatio,
       aperture: params.aperture,
       source: params.source,
@@ -78,6 +80,7 @@ export async function saveDraftFromTempUri(params: {
     createdAt: new Date().toISOString(),
     savedToLibrary: params.source === 'imported',
     contextHint: params.contextHint,
+    profileId: params.profileId,
     aspectRatio: params.aspectRatio,
     aperture: params.aperture,
     source: params.source,

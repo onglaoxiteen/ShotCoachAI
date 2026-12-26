@@ -44,12 +44,14 @@ import { AIConsentModal } from './src/components/AIConsentModal';
 import { CoachSuggestionSheet } from './src/components/CoachSuggestionSheet';
 import { PosePickerModal } from './src/components/PosePickerModal';
 import { TopicTipModal } from './src/components/TopicTipModal';
+import { PhotographerPickerModal } from './src/components/PhotographerPickerModal';
 import {
   APERTURE_OPTIONS,
   ASPECT_RATIO_OPTIONS,
+  DEFAULT_SKILLS_BUNDLE,
+  findProfileById,
   getApertureMeta,
   getAspectRatioMeta,
-  getPhotoSkill,
 } from './src/data/photoSkills';
 import { getPoseById } from './src/data/poseCatalog';
 import { useCameraSensors } from './src/hooks/useCameraSensors';
@@ -60,6 +62,7 @@ import {
   saveDraftFromTempUri,
   updateDraftInStore,
 } from './src/services/draftStore';
+import { loadCachedSkills, syncRemoteSkills } from './src/services/skillsSync';
 import { DEFAULT_SETTINGS, loadSettings, saveSettings } from './src/services/storage';
 import {
   DEFAULT_TASTE_PROFILE,
@@ -76,12 +79,13 @@ import {
   AppSettings,
   AppTab,
   AspectRatioOption,
-  CONTEXT_OPTIONS,
   ContextHint,
   DraftPhoto,
   GridMode,
   NormalizedPoint,
+  PhotographerProfile,
   RecommendedLens,
+  SkillsBundle,
   TasteProfile,
 } from './src/types';
 
@@ -155,6 +159,11 @@ function ShotCoachMainApp() {
   // Settings & Camera Controls
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [tasteProfile, setTasteProfile] = useState<TasteProfile>(DEFAULT_TASTE_PROFILE);
+  const [skillsBundle, setSkillsBundle] = useState<SkillsBundle>(DEFAULT_SKILLS_BUNDLE);
+  const [skillsSource, setSkillsSource] = useState<'remote' | 'cache' | 'default'>('default');
+  const [syncingSkills, setSyncingSkills] = useState(false);
+  const [activeProfileId, setActiveProfileId] = useState<string>('general');
+  const [showPhotographerPicker, setShowPhotographerPicker] = useState(false);
   const [gridMode, setGridMode] = useState<GridMode>('thirds');
   const [aspectRatio, setAspectRatio] = useState<AspectRatioOption>('3:4');
   const [aperture, setAperture] = useState<AperturePreset>('off');
@@ -206,7 +215,10 @@ function ShotCoachMainApp() {
   const cameraActive = activeTab === 'camera';
   const sensors = useCameraSensors(cameraActive && (settings.showHorizon || isComposeMode));
   const activePose = getPoseById(activePoseId);
-  const activeSkill = getPhotoSkill(contextHint);
+  const activeProfile = useMemo(
+    () => findProfileById(skillsBundle, activeProfileId),
+    [activeProfileId, skillsBundle],
+  );
   const activeApertureMeta = getApertureMeta(aperture);
 
   const savedCount = useMemo(
@@ -214,15 +226,42 @@ function ShotCoachMainApp() {
     [drafts],
   );
 
+  const handleSyncSkills = useCallback(
+    async (explicitUrl?: string, currentVer?: string) => {
+      const targetUrl = explicitUrl ?? settings.proxyUrl;
+      if (!targetUrl.trim()) return;
+      setSyncingSkills(true);
+      try {
+        const res = await syncRemoteSkills(targetUrl, currentVer ?? skillsBundle.version);
+        setSkillsBundle(res.bundle);
+        setSkillsSource(res.source);
+      } finally {
+        setSyncingSkills(false);
+      }
+    },
+    [settings.proxyUrl, skillsBundle.version],
+  );
+
   useEffect(() => {
-    loadSettings().then((loaded) => {
-      setSettings(loaded);
-      setGridMode(loaded.defaultGrid);
-      setAspectRatio(loaded.defaultAspectRatio);
-      setAperture(loaded.defaultAperture);
-    });
-    loadTasteProfile().then(setTasteProfile);
-    loadDrafts().then(setDrafts);
+    Promise.all([loadSettings(), loadCachedSkills(), loadTasteProfile(), loadDrafts()]).then(
+      ([loadedSettings, cachedBundle, loadedTaste, loadedDrafts]) => {
+        setSettings(loadedSettings);
+        setGridMode(loadedSettings.defaultGrid);
+        setAspectRatio(loadedSettings.defaultAspectRatio);
+        setAperture(loadedSettings.defaultAperture);
+        setActiveProfileId(loadedSettings.activeProfileId || 'general');
+        setSkillsBundle(cachedBundle);
+        setSkillsSource(
+          cachedBundle.version === DEFAULT_SKILLS_BUNDLE.version ? 'default' : 'cache',
+        );
+        setTasteProfile(loadedTaste);
+        setDrafts(loadedDrafts);
+        if (loadedSettings.proxyUrl.trim()) {
+          handleSyncSkills(loadedSettings.proxyUrl, cachedBundle.version);
+        }
+      },
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -246,6 +285,7 @@ function ShotCoachMainApp() {
     setGridMode(next.defaultGrid);
     setAspectRatio(next.defaultAspectRatio);
     setAperture(next.defaultAperture);
+    setActiveProfileId(next.activeProfileId || 'general');
     saveSettings(next).catch(() => {});
     setTasteProfile((prev) => {
       if (
@@ -463,6 +503,8 @@ function ShotCoachMainApp() {
       const result = await analyzeCameraFrame({
         imageUri: frame.uri,
         contextHint,
+        photographerProfileId: activeProfile.id,
+        skillsBundle,
         aspectRatio,
         desiredAperture: aperture,
         tasteProfile,
@@ -484,6 +526,7 @@ function ShotCoachMainApp() {
     }
   }, [
     activePoseId,
+    activeProfile.id,
     aperture,
     aspectRatio,
     contextHint,
@@ -491,6 +534,7 @@ function ShotCoachMainApp() {
     sensors.pitchDeg,
     sensors.rollDeg,
     settings.proxyUrl,
+    skillsBundle,
     tasteProfile,
   ]);
 
@@ -501,6 +545,8 @@ function ShotCoachMainApp() {
         const result = await analyzeCameraFrame({
           imageUri: draft.uri,
           contextHint: draft.contextHint,
+          photographerProfileId: draft.profileId ?? activeProfile.id,
+          skillsBundle,
           aspectRatio: draft.aspectRatio ?? aspectRatio,
           desiredAperture: draft.aperture ?? aperture,
           tasteProfile,
@@ -518,7 +564,7 @@ function ShotCoachMainApp() {
         setAnalyzingDraftId(null);
       }
     },
-    [aperture, aspectRatio, settings.proxyUrl, tasteProfile],
+    [activeProfile.id, aperture, aspectRatio, settings.proxyUrl, skillsBundle, tasteProfile],
   );
 
   const ensureConsentThenRun = useCallback(
@@ -580,6 +626,7 @@ function ShotCoachMainApp() {
         const draft = await saveDraftFromTempUri({
           tempUri: croppedUri,
           contextHint,
+          profileId: activeProfile.id,
           aspectRatio,
           aperture,
           source: 'camera',
@@ -596,7 +643,16 @@ function ShotCoachMainApp() {
       shutterBlink.setValue(0);
       Alert.alert('Không chụp được ảnh', 'Vui lòng thử lại.');
     }
-  }, [aiResult, aperture, aspectRatio, composePhase, contextHint, shutterBlink, tasteProfile]);
+  }, [
+    activeProfile.id,
+    aiResult,
+    aperture,
+    aspectRatio,
+    composePhase,
+    contextHint,
+    shutterBlink,
+    tasteProfile,
+  ]);
 
   const handleShutterPress = () => {
     if (countdown !== null || composePhase === 'scanning') return;
@@ -1052,9 +1108,9 @@ function ShotCoachMainApp() {
                       Haptics.selectionAsync().catch(() => {});
                     }}
                   >
-                    <Ionicons name="bulb-outline" size={13} color="#F5C451" />
+                    <Ionicons name="bulb-outline" size={13} color={activeProfile.badgeColor} />
                     <Text style={styles.topicTipText} numberOfLines={1}>
-                      {activeSkill.shortTip}
+                      {activeProfile.shortTip}
                     </Text>
                     <Ionicons name="chevron-forward" size={13} color="rgba(255,255,255,0.6)" />
                   </Pressable>
@@ -1102,29 +1158,33 @@ function ShotCoachMainApp() {
                     </View>
                   )}
 
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    contentContainerStyle={styles.contextStrip}
-                  >
-                    {CONTEXT_OPTIONS.map((opt) => {
-                      const active = opt.id === contextHint;
-                      return (
-                        <Pressable
-                          key={opt.id}
-                          style={[styles.contextChip, active && styles.contextChipActive]}
-                          onPress={() => {
-                            setContextHint(opt.id);
-                            Haptics.selectionAsync().catch(() => {});
-                          }}
-                        >
-                          <Text style={[styles.contextText, active && styles.contextTextActive]}>
-                            {opt.shortLabel}
-                          </Text>
-                        </Pressable>
-                      );
-                    })}
-                  </ScrollView>
+                  {/* Doka-style AI Photographer Switcher Pill */}
+                  <View style={styles.photographerBar}>
+                    <Pressable
+                      style={[
+                        styles.photographerPill,
+                        { borderColor: `${activeProfile.badgeColor}55` },
+                      ]}
+                      onPress={() => {
+                        setShowPhotographerPicker(true);
+                        Haptics.selectionAsync().catch(() => {});
+                      }}
+                    >
+                      <View
+                        style={[
+                          styles.photographerDot,
+                          { backgroundColor: activeProfile.badgeColor },
+                        ]}
+                      />
+                      <Text style={styles.photographerName} numberOfLines={1}>
+                        {activeProfile.name}:
+                      </Text>
+                      <Text style={styles.photographerRole} numberOfLines={1}>
+                        {activeProfile.isGeneral ? 'Mọi bối cảnh' : activeProfile.role.replace('Nhiếp ảnh gia ', '')}
+                      </Text>
+                      <Ionicons name="chevron-down" size={14} color="rgba(255,255,255,0.7)" />
+                    </Pressable>
+                  </View>
 
                   <View style={styles.lensRow}>
                     <View style={styles.utilSpacer} />
@@ -1268,6 +1328,12 @@ function ShotCoachMainApp() {
           tasteProfile={tasteProfile}
           draftCount={drafts.length}
           savedCount={savedCount}
+          skillsVersion={skillsBundle.version}
+          skillsSource={skillsSource}
+          syncingSkills={syncingSkills}
+          onSyncSkills={() => {
+            handleSyncSkills();
+          }}
           onUpdateSettings={persistSettings}
           onResetTaste={() => {
             resetTasteCounts(tasteProfile).then(setTasteProfile);
@@ -1297,18 +1363,48 @@ function ShotCoachMainApp() {
       )}
 
       {/* Modals used ONLY from main Camera screen (never stacked over Album detail!) */}
+      <PhotographerPickerModal
+        visible={showPhotographerPicker}
+        profiles={skillsBundle.profiles}
+        activeProfileId={activeProfile.id}
+        skillsVersion={skillsBundle.version}
+        syncing={syncingSkills}
+        onSelectProfile={(profile: PhotographerProfile) => {
+          setActiveProfileId(profile.id);
+          setContextHint(profile.contextHint);
+          setAspectRatio(profile.recommendedRatio);
+          setAperture(profile.recommendedAperture);
+          setGridMode(profile.recommendedGrid);
+          applyLens(profile.recommendedLens);
+          persistSettings({
+            ...settings,
+            activeProfileId: profile.id,
+            defaultAspectRatio: profile.recommendedRatio,
+            defaultAperture: profile.recommendedAperture,
+            defaultGrid: profile.recommendedGrid,
+          });
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+        }}
+        onSyncSkills={() => {
+          handleSyncSkills();
+        }}
+        onClose={() => setShowPhotographerPicker(false)}
+      />
+
       <TopicTipModal
         visible={showTopicTip}
-        skill={activeSkill}
+        profile={activeProfile}
         onClose={() => setShowTopicTip(false)}
-        onApplyPreset={({ ratio, aperture: nextAperture, lens: nextLens }) => {
+        onApplyPreset={({ ratio, aperture: nextAperture, lens: nextLens, grid: nextGrid }) => {
           setAspectRatio(ratio);
           setAperture(nextAperture);
+          setGridMode(nextGrid);
           applyLens(nextLens);
           persistSettings({
             ...settings,
             defaultAspectRatio: ratio,
             defaultAperture: nextAperture,
+            defaultGrid: nextGrid,
           });
           Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
         }}
@@ -1698,29 +1794,36 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
   },
-  contextStrip: {
-    paddingHorizontal: 14,
-    gap: 8,
+  photographerBar: {
     alignItems: 'center',
+    paddingHorizontal: 16,
   },
-  contextChip: {
-    paddingHorizontal: 12,
-    paddingVertical: 5,
+  photographerPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(255,255,255,0.09)',
     borderRadius: 999,
-    backgroundColor: 'rgba(255,255,255,0.08)',
-  },
-  contextChipActive: {
-    backgroundColor: 'rgba(245,196,81,0.2)',
+    paddingHorizontal: 14,
+    paddingVertical: 6,
     borderWidth: 1,
-    borderColor: '#F5C451',
+    maxWidth: '92%',
   },
-  contextText: {
-    color: 'rgba(255,255,255,0.7)',
+  photographerDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  photographerName: {
+    color: '#FFFFFF',
+    fontSize: 12.5,
+    fontWeight: '800',
+  },
+  photographerRole: {
+    color: 'rgba(255,255,255,0.75)',
     fontSize: 12,
-    fontWeight: '600',
-  },
-  contextTextActive: {
-    color: '#F5C451',
+    fontWeight: '500',
+    flexShrink: 1,
   },
   lensRow: {
     flexDirection: 'row',
