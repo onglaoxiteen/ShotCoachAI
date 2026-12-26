@@ -1318,7 +1318,7 @@ function ShotCoachMainApp() {
           onImportFromLibrary={handleImportFromLibrary}
           onAnalyzeDraft={(draft) => ensureConsentThenRun({ kind: 'draft', draft })}
           onSaveDraftsToPhotos={handleSaveDraftsToPhotos}
-          onSaveFilteredDraft={async (sourceDraft, filteredTempUri) => {
+          onSaveFilteredDraft={async (sourceDraft, filteredTempUri, _label, keepAiResult = true) => {
             const created = await saveDraftFromTempUri({
               tempUri: filteredTempUri,
               contextHint: sourceDraft.contextHint,
@@ -1326,7 +1326,7 @@ function ShotCoachMainApp() {
               aspectRatio: sourceDraft.aspectRatio,
               aperture: sourceDraft.aperture,
               source: 'camera',
-              aiResult: sourceDraft.aiResult ?? null,
+              aiResult: keepAiResult ? sourceDraft.aiResult ?? null : null,
             });
             setDrafts((prev) => [created, ...prev]);
             Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});

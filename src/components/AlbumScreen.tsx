@@ -26,6 +26,7 @@ import {
 } from '../data/photoFilters';
 import { getApertureMeta } from '../data/photoSkills';
 import { DraftPhoto, getScoreTier } from '../types';
+import { CropEditorOverlay } from './CropEditorOverlay';
 import { exportFilteredSvgToJpeg, FilteredPhotoView } from './FilteredPhotoView';
 import { RubricBreakdownCard } from './RubricBreakdownCard';
 
@@ -41,6 +42,7 @@ interface AlbumScreenProps {
     sourceDraft: DraftPhoto,
     filteredTempUri: string,
     filterLabel: string,
+    keepAiResult?: boolean,
   ) => Promise<DraftPhoto>;
   onDeleteDrafts: (ids: string[]) => void;
   onSpeakPrompt: (text: string) => void;
@@ -220,6 +222,7 @@ export const AlbumScreen: React.FC<AlbumScreenProps> = ({
   const [showOverlay, setShowOverlay] = useState(true);
   const [panelExpanded, setPanelExpanded] = useState(true);
   const [filterMode, setFilterMode] = useState(false);
+  const [cropMode, setCropMode] = useState(false);
   const [selectedFilterId, setSelectedFilterId] = useState<string>('original');
   const [filterIntensity, setFilterIntensity] = useState<number>(1.0);
   const [exportingFilter, setExportingFilter] = useState(false);
@@ -283,6 +286,7 @@ export const AlbumScreen: React.FC<AlbumScreenProps> = ({
     setSelectedId(id);
     setPanelExpanded(true);
     setFilterMode(false);
+    setCropMode(false);
     setSelectedFilterId('original');
     setFilterIntensity(1.0);
     onDetailVisibilityChange(true);
@@ -650,6 +654,19 @@ export const AlbumScreen: React.FC<AlbumScreenProps> = ({
                   </Text>
                 </View>
                 <View style={styles.detailHeaderRight}>
+                  <Pressable
+                    style={styles.overlayToggle}
+                    onPress={() => {
+                      setFilterMode(false);
+                      setCropMode(true);
+                    }}
+                  >
+                    <Ionicons
+                      name="crop-outline"
+                      size={16}
+                      color="rgba(255,255,255,0.85)"
+                    />
+                  </Pressable>
                   <Pressable
                     style={[styles.overlayToggle, filterMode && styles.filterToggleActive]}
                     onPress={() => {
@@ -1043,6 +1060,23 @@ export const AlbumScreen: React.FC<AlbumScreenProps> = ({
                 )}
               </Animated.View>
             </SafeAreaView>
+
+            {cropMode && (
+              <CropEditorOverlay
+                draft={activeDraft}
+                onCancel={() => setCropMode(false)}
+                onSaveCropped={async (sourceDraft, croppedUri) => {
+                  const savedDraft = await onSaveFilteredDraft(
+                    sourceDraft,
+                    croppedUri,
+                    'Cắt/Xoay',
+                    false,
+                  );
+                  setCropMode(false);
+                  setSelectedId(savedDraft.id);
+                }}
+              />
+            )}
           </View>
         );
       })()}
