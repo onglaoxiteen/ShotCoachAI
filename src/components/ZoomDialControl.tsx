@@ -697,9 +697,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   lensBtnActive: {
-    backgroundColor: 'transparent',
-    borderWidth: 1,
-    borderColor: 'rgba(245,196,81,0.65)',
+    backgroundColor: 'rgba(0,0,0,0.6)',
     paddingHorizontal: 10,
   },
   lensText: {

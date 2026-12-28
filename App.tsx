@@ -1029,8 +1029,8 @@ function ShotCoachMainApp() {
                         insets.bottom + (composePhase === 'ready' && aiResult ? 228 : 172),
                     }
                   : {
-                      paddingTop: insets.top + 40,
-                      paddingBottom: insets.bottom + 152,
+                      paddingTop: insets.top + 42,
+                      paddingBottom: insets.bottom + (aspectRatio === '3:4' ? 188 : 154),
                     },
               ]}
             >
@@ -1237,7 +1237,18 @@ function ShotCoachMainApp() {
 
                 {/* Tầng 1 (lower tier): Transparent Camera Controls + Flip Camera */}
                 {!isComposeMode && (
-                  <View style={styles.transparentControlsBar}>
+                  <View
+                    style={[
+                      styles.transparentControlsBar,
+                      aspectRatio === '9:16' && stageFrame
+                        ? {
+                            width: stageFrame.width,
+                            paddingHorizontal: 6,
+                            justifyContent: 'space-between',
+                          }
+                        : null,
+                    ]}
+                  >
                     <Pressable style={styles.topChip} onPress={cycleFlash}>
                       <Ionicons
                         name={
@@ -1921,7 +1932,7 @@ const styles = StyleSheet.create({
   floatingInfo: {
     width: '100%',
     alignItems: 'center',
-    gap: 6,
+    gap: 10,
   },
   poseControlPill: {
     flexDirection: 'row',
