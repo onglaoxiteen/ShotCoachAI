@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Animated,
   Dimensions,
+  Easing,
   LayoutChangeEvent,
   PanResponder,
   Platform,
@@ -9,6 +11,7 @@ import {
   Text,
   View,
 } from 'react-native';
+import Svg, { G, Line, Path, Polygon, Text as SvgText } from 'react-native-svg';
 import { CameraType, LensInfo } from 'expo-camera';
 import * as Haptics from 'expo-haptics';
 import { Ionicons } from '@expo/vector-icons';
@@ -16,6 +19,7 @@ import { Ionicons } from '@expo/vector-icons';
 export interface LensPresetOption {
   value: number;
   label: string;
+  mmLabel: string;
   isOptical: boolean;
 }
 
@@ -67,8 +71,8 @@ export function resolveHardwareLensAndZoom(
       activePhysicalLabel: 'Cam trước',
       physicalKey: 'front',
       presets: [
-        { value: 1, label: '1', isOptical: true },
-        { value: 1.5, label: '1.5', isOptical: false },
+        { value: 1, label: '1', mmLabel: '24MM', isOptical: true },
+        { value: 1.5, label: '1.5', mmLabel: '36MM', isOptical: false },
       ],
       minZoom,
       maxZoom,
@@ -111,14 +115,15 @@ export function resolveHardwareLensAndZoom(
 
   const presets: LensPresetOption[] = [];
   if (hasUltraWide) {
-    presets.push({ value: 0.5, label: '0.5', isOptical: true });
+    presets.push({ value: 0.5, label: '0.5', mmLabel: '13MM', isOptical: true });
   }
-  presets.push({ value: 1, label: '1', isOptical: true });
-  presets.push({ value: 2, label: '2', isOptical: teleOpticalBase === 2 });
+  presets.push({ value: 1, label: '1', mmLabel: '24MM', isOptical: true });
+  presets.push({ value: 2, label: '2', mmLabel: '48MM', isOptical: teleOpticalBase === 2 });
   if (teleOpticalBase && teleOpticalBase > 2) {
     presets.push({
       value: teleOpticalBase,
       label: String(teleOpticalBase),
+      mmLabel: teleOpticalBase === 5 ? '120MM' : '77MM',
       isOptical: true,
     });
   }
@@ -137,7 +142,7 @@ export function resolveHardwareLensAndZoom(
     return {
       selectedLens: hasLensList ? ULTRA_WIDE_TYPE : undefined,
       cameraZoom: Number(camZoom.toFixed(4)),
-      activePhysicalLabel: 'Cam siêu rộng 0.5x',
+      activePhysicalLabel: 'Cam siêu rộng',
       physicalKey: 'ultrawide',
       presets,
       minZoom,
@@ -174,7 +179,7 @@ export function resolveHardwareLensAndZoom(
   return {
     selectedLens: hasLensList && hasWide ? WIDE_TYPE : undefined,
     cameraZoom: Number(camZoom.toFixed(4)),
-    activePhysicalLabel: 'Cam chính 1x',
+    activePhysicalLabel: 'Cam chính',
     physicalKey: 'wide',
     presets,
     minZoom,
@@ -184,13 +189,26 @@ export function resolveHardwareLensAndZoom(
   };
 }
 
-function formatZoomBadge(z: number): string {
+function formatZoomNumber(z: number, withX = false): string {
   const rounded = Math.round(z * 10) / 10;
   if (Math.abs(rounded - Math.round(rounded)) < 0.04 && rounded >= 1) {
-    return `${Math.round(rounded)}x`;
+    return `${Math.round(rounded)}${withX ? 'x' : ''}`;
   }
-  return `${rounded.toFixed(1)}x`;
+  return `${rounded.toFixed(1)}${withX ? 'x' : ''}`;
 }
+
+function toFocalLengthMm(z: number): number {
+  return Math.round(clamp(z, 0.5, 20) * 24);
+}
+
+// Geometry constants for iPhone-style curved semi-circular zoom wheel
+const SCREEN_W = Dimensions.get('window').width;
+const ARC_SVG_W = Math.min(SCREEN_W, 430);
+const ARC_SVG_H = 148;
+const ARC_RADIUS = Math.round(ARC_SVG_W * 0.49);
+const ARC_CX = ARC_SVG_W / 2;
+const ARC_CY = ARC_RADIUS + 20;
+const DEG_PER_OCTAVE = 32; // Each doubling of zoom (0.5 -> 1 -> 2 -> 4) spans 32 degrees on the wheel
 
 interface ZoomDialControlProps {
   facing: CameraType;
@@ -208,23 +226,21 @@ export const ZoomDialControl: React.FC<ZoomDialControlProps> = ({
   onFlipCamera,
 }) => {
   const [dialOpen, setDialOpen] = useState(false);
-  const [trackWidth, setTrackWidth] = useState(220);
+  const [mountDial, setMountDial] = useState(false);
+  const dialAnim = useRef(new Animated.Value(0)).current;
 
   const hardware = useMemo(
     () => resolveHardwareLensAndZoom(zoomMultiplier, facing, availableLenses),
     [availableLenses, facing, zoomMultiplier],
   );
 
-  const autoCollapseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const holdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const clusterWidthRef = useRef(140);
+  const clusterWidthRef = useRef(136);
 
   const stateRef = useRef({
     facing,
     availableLenses,
     zoomMultiplier,
-    dialOpen,
-    trackWidth,
     hardware,
     onChangeZoom,
   });
@@ -232,8 +248,6 @@ export const ZoomDialControl: React.FC<ZoomDialControlProps> = ({
     facing,
     availableLenses,
     zoomMultiplier,
-    dialOpen,
-    trackWidth,
     hardware,
     onChangeZoom,
   };
@@ -246,21 +260,34 @@ export const ZoomDialControl: React.FC<ZoomDialControlProps> = ({
     lastSnappedPreset: null as number | null,
   });
 
-  const scheduleDialCollapse = useCallback(() => {
-    if (autoCollapseTimerRef.current) clearTimeout(autoCollapseTimerRef.current);
-    autoCollapseTimerRef.current = setTimeout(() => {
-      setDialOpen(false);
-    }, 2700);
-  }, []);
+  // Smooth spring entrance & crisp exit animation for the curved iPhone zoom wheel
+  useEffect(() => {
+    if (dialOpen) {
+      setMountDial(true);
+      Animated.spring(dialAnim, {
+        toValue: 1,
+        friction: 8,
+        tension: 120,
+        useNativeDriver: true,
+      }).start();
+    } else {
+      Animated.timing(dialAnim, {
+        toValue: 0,
+        duration: 180,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }).start(({ finished }) => {
+        if (finished) setMountDial(false);
+      });
+    }
+  }, [dialAnim, dialOpen]);
 
   useEffect(() => {
     return () => {
-      if (autoCollapseTimerRef.current) clearTimeout(autoCollapseTimerRef.current);
       if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
     };
   }, []);
 
-  // Collapse dial if camera flips front/back
   useEffect(() => {
     setDialOpen(false);
   }, [facing]);
@@ -274,10 +301,10 @@ export const ZoomDialControl: React.FC<ZoomDialControlProps> = ({
     } = stateRef.current;
     let next = clamp(rawNext, hw.minZoom, hw.maxZoom);
 
-    // Gentle magnetic snap around optical lens presets so hitting 1.0x / 2.0x / 3.0x is effortless
+    // Subtle magnetic detent at optical preset stops
     let snappedTo: number | null = null;
     for (const preset of hw.presets) {
-      const snapRadius = preset.value < 1 ? 0.025 : preset.value <= 2 ? 0.045 : 0.08;
+      const snapRadius = preset.value < 1 ? 0.022 : preset.value <= 2 ? 0.04 : 0.075;
       if (Math.abs(next - preset.value) <= snapRadius) {
         next = preset.value;
         snappedTo = preset.value;
@@ -297,16 +324,16 @@ export const ZoomDialControl: React.FC<ZoomDialControlProps> = ({
     emit(Number(next.toFixed(2)));
   }, []);
 
-  // PanResponder on the compact pill cluster:
-  // - Quick tap selects the tapped preset (0.5x, 1x, 2x, 3x/5x)
-  // - Hold (>=165ms) OR horizontal drag (>6px) seamlessly opens the zoom dial and glides zoom continuously!
+  // Unified PanResponder:
+  // - Quick tap selects the tapped preset (0.5, 1x, 2, 3)
+  // - Hold (>=145ms) OR horizontal drag (>5px) opens the curved iPhone zoom wheel
+  // - Releasing the finger immediately hides the zoom wheel smoothly!
   const clusterPanResponder = useRef(
     PanResponder.create({
       onStartShouldSetPanResponder: () => true,
       onMoveShouldSetPanResponder: () => true,
       onPanResponderTerminationRequest: () => false,
       onPanResponderGrant: (evt) => {
-        if (autoCollapseTimerRef.current) clearTimeout(autoCollapseTimerRef.current);
         if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
 
         const locX = evt.nativeEvent.locationX;
@@ -320,10 +347,10 @@ export const ZoomDialControl: React.FC<ZoomDialControlProps> = ({
           gestureRef.current.isSliding = true;
           setDialOpen(true);
           Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-        }, 165);
+        }, 145);
       },
       onPanResponderMove: (_evt, gesture) => {
-        if (!gestureRef.current.isSliding && Math.abs(gesture.dx) > 6) {
+        if (!gestureRef.current.isSliding && Math.abs(gesture.dx) > 5) {
           if (holdTimerRef.current) {
             clearTimeout(holdTimerRef.current);
             holdTimerRef.current = null;
@@ -333,8 +360,8 @@ export const ZoomDialControl: React.FC<ZoomDialControlProps> = ({
           Haptics.selectionAsync().catch(() => {});
         }
         if (gestureRef.current.isSliding) {
-          // Logarithmic zoom curve: every 68px of finger movement doubles/halves magnification
-          const factor = Math.pow(2, gesture.dx / 68);
+          // Swipe left to zoom in (wheel rotates left, matching real iPhone Camera!)
+          const factor = Math.pow(2, -gesture.dx / 66);
           const rawNext = gestureRef.current.startZoom * factor;
           emitSmoothZoom(rawNext);
         }
@@ -345,7 +372,8 @@ export const ZoomDialControl: React.FC<ZoomDialControlProps> = ({
           holdTimerRef.current = null;
         }
         if (gestureRef.current.isSliding) {
-          scheduleDialCollapse();
+          gestureRef.current.isSliding = false;
+          setDialOpen(false);
           return;
         }
         if (Math.hypot(gesture.dx, gesture.dy) <= 8) {
@@ -357,8 +385,7 @@ export const ZoomDialControl: React.FC<ZoomDialControlProps> = ({
               0,
               presets.length - 1,
             );
-            const target = presets[idx].value;
-            stateRef.current.onChangeZoom(target);
+            stateRef.current.onChangeZoom(presets[idx].value);
             Haptics.selectionAsync().catch(() => {});
           }
         }
@@ -368,57 +395,17 @@ export const ZoomDialControl: React.FC<ZoomDialControlProps> = ({
           clearTimeout(holdTimerRef.current);
           holdTimerRef.current = null;
         }
-        if (gestureRef.current.isSliding) {
-          scheduleDialCollapse();
-        }
+        gestureRef.current.isSliding = false;
+        setDialOpen(false);
       },
     }),
   ).current;
-
-  // PanResponder on the expanded ruler track so user can keep dragging directly on the slider
-  const rulerPanResponder = useRef(
-    PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
-      onMoveShouldSetPanResponder: () => true,
-      onPanResponderTerminationRequest: () => false,
-      onPanResponderGrant: (evt) => {
-        if (autoCollapseTimerRef.current) clearTimeout(autoCollapseTimerRef.current);
-        const { hardware: hw, trackWidth: tw } = stateRef.current;
-        gestureRef.current.lastPhysicalKey = hw.physicalKey;
-        gestureRef.current.lastSnappedPreset = null;
-        const ratio = clamp(evt.nativeEvent.locationX / Math.max(1, tw), 0, 1);
-        const tappedZoom = hw.minZoom * Math.pow(hw.maxZoom / hw.minZoom, ratio);
-        gestureRef.current.startZoom = tappedZoom;
-        emitSmoothZoom(tappedZoom);
-      },
-      onPanResponderMove: (evt) => {
-        const { hardware: hw, trackWidth: tw } = stateRef.current;
-        const ratio = clamp(evt.nativeEvent.locationX / Math.max(1, tw), 0, 1);
-        const nextZoom = hw.minZoom * Math.pow(hw.maxZoom / hw.minZoom, ratio);
-        emitSmoothZoom(nextZoom);
-      },
-      onPanResponderRelease: () => {
-        scheduleDialCollapse();
-      },
-      onPanResponderTerminate: () => {
-        scheduleDialCollapse();
-      },
-    }),
-  ).current;
-
-  // Ensure emitSmoothZoom reference inside PanResponders stays fresh
-  const emitRef = useRef(emitSmoothZoom);
-  emitRef.current = emitSmoothZoom;
 
   const handleClusterLayout = (e: LayoutChangeEvent) => {
     clusterWidthRef.current = e.nativeEvent.layout.width;
   };
 
-  const handleTrackLayout = (e: LayoutChangeEvent) => {
-    setTrackWidth(Math.max(120, e.nativeEvent.layout.width));
-  };
-
-  // Determine which preset pill is currently active (closest range)
+  // Determine active preset pill
   const activePresetIdx = useMemo(() => {
     const { presets } = hardware;
     let activeIdx = 0;
@@ -436,357 +423,319 @@ export const ZoomDialControl: React.FC<ZoomDialControlProps> = ({
     return activeIdx;
   }, [hardware, zoomMultiplier]);
 
-  const logSpan = Math.log(hardware.maxZoom / hardware.minZoom);
-  const progressRatio =
-    logSpan > 0
-      ? clamp(Math.log(clamp(zoomMultiplier, hardware.minZoom, hardware.maxZoom) / hardware.minZoom) / logSpan, 0, 1)
-      : 0;
+  // Build radial ticks along the logarithmic arc relative to current zoomMultiplier
+  const arcTicks = useMemo(() => {
+    const ticks: { angle: number; isMajor: boolean; label?: string; mm?: string; value: number }[] = [];
+    const totalSubTicks = 12; // per octave (2x zoom step)
+    const minLog = Math.log2(hardware.minZoom);
+    const maxLog = Math.log2(hardware.maxZoom);
+    const curLog = Math.log2(clamp(zoomMultiplier, hardware.minZoom, hardware.maxZoom));
 
-  if (dialOpen) {
-    return (
-      <View style={styles.dialContainer} pointerEvents="box-none">
-        {/* Live Magnification + Active Physical Camera Badge */}
-        <View style={styles.dialBadgeRow} pointerEvents="none">
-          <View style={styles.dialBadge}>
-            <Text style={styles.dialZoomText}>{formatZoomBadge(zoomMultiplier)}</Text>
-            <View style={styles.dialDot} />
-            <Text style={styles.dialLensLabel}>{hardware.activePhysicalLabel}</Text>
-          </View>
-        </View>
+    const startStep = Math.round(minLog * totalSubTicks);
+    const endStep = Math.round(maxLog * totalSubTicks);
 
-        <View style={styles.dialCard}>
-          {/* Logarithmic Ruler Slider Track */}
-          <View
-            style={styles.rulerHitBox}
-            onLayout={handleTrackLayout}
-            {...rulerPanResponder.panHandlers}
-          >
-            <View style={styles.rulerTrackBg} pointerEvents="none">
-              <View style={[styles.rulerTrackFill, { width: `${progressRatio * 100}%` }]} />
+    for (let s = startStep; s <= endStep; s += 1) {
+      const valLog = s / totalSubTicks;
+      const angle = (valLog - curLog) * DEG_PER_OCTAVE;
+      if (Math.abs(angle) > 68) continue;
+      const val = Math.pow(2, valLog);
+      const isMajor = hardware.presets.some((p) => Math.abs(Math.log2(p.value) - valLog) < 0.045);
+      ticks.push({
+        angle,
+        isMajor,
+        value: val,
+      });
+    }
+    return ticks;
+  }, [hardware, zoomMultiplier]);
+
+  const arcLabels = useMemo(() => {
+    const curLog = Math.log2(clamp(zoomMultiplier, hardware.minZoom, hardware.maxZoom));
+    return hardware.presets
+      .map((preset) => {
+        const angle = (Math.log2(preset.value) - curLog) * DEG_PER_OCTAVE;
+        if (Math.abs(angle) > 58) return null;
+        const isActive = Math.abs(zoomMultiplier - preset.value) < 0.08;
+        return {
+          ...preset,
+          angle,
+          isActive,
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null);
+  }, [hardware, zoomMultiplier]);
+
+  const arcTranslateY = dialAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [44, 0],
+  });
+  const arcScale = dialAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0.9, 1],
+  });
+  const compactOpacity = dialAnim.interpolate({
+    inputRange: [0, 0.65],
+    outputRange: [1, 0],
+    extrapolate: 'clamp',
+  });
+
+  // Arc dome SVG path spanning left to right across the bottom
+  const domePath = useMemo(() => {
+    const startAngle = (-76 * Math.PI) / 180;
+    const endAngle = (76 * Math.PI) / 180;
+    const x1 = ARC_CX + ARC_RADIUS * Math.sin(startAngle);
+    const y1 = ARC_CY - ARC_RADIUS * Math.cos(startAngle);
+    const x2 = ARC_CX + ARC_RADIUS * Math.sin(endAngle);
+    const y2 = ARC_CY - ARC_RADIUS * Math.cos(endAngle);
+    return `M ${x1} ${y1} A ${ARC_RADIUS} ${ARC_RADIUS} 0 0 1 ${x2} ${y2} L ${ARC_SVG_W} ${ARC_SVG_H} L 0 ${ARC_SVG_H} Z`;
+  }, []);
+
+  const rimPath = useMemo(() => {
+    const startAngle = (-76 * Math.PI) / 180;
+    const endAngle = (76 * Math.PI) / 180;
+    const x1 = ARC_CX + ARC_RADIUS * Math.sin(startAngle);
+    const y1 = ARC_CY - ARC_RADIUS * Math.cos(startAngle);
+    const x2 = ARC_CX + ARC_RADIUS * Math.sin(endAngle);
+    const y2 = ARC_CY - ARC_RADIUS * Math.cos(endAngle);
+    return `M ${x1} ${y1} A ${ARC_RADIUS} ${ARC_RADIUS} 0 0 1 ${x2} ${y2}`;
+  }, []);
+
+  const showFloatingZoomValue =
+    !hardware.presets.some((p) => Math.abs(zoomMultiplier - p.value) < 0.08);
+
+  return (
+    <View style={styles.rootWrap} pointerEvents="box-none">
+      {/* Curved iPhone-style Animated Zoom Wheel (floats above controls only while holding/sliding!) */}
+      {mountDial && (
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            styles.arcOverlay,
+            {
+              opacity: dialAnim,
+              transform: [{ translateY: arcTranslateY }, { scale: arcScale }],
+            },
+          ]}
+        >
+          {showFloatingZoomValue && (
+            <View style={styles.liveReadoutPill}>
+              <Text style={styles.liveReadoutZoom}>{formatZoomNumber(zoomMultiplier, true)}</Text>
+              <Text style={styles.liveReadoutSep}>·</Text>
+              <Text style={styles.liveReadoutMm}>{toFocalLengthMm(zoomMultiplier)}MM</Text>
             </View>
+          )}
 
-            {/* Minor ruler ticks */}
-            <View style={styles.minorTicksRow} pointerEvents="none">
-              {Array.from({ length: 21 }).map((_, idx) => (
-                <View
-                  key={idx}
-                  style={[
-                    styles.minorTick,
-                    idx % 5 === 0 && styles.majorTick,
-                  ]}
-                />
-              ))}
-            </View>
+          <Svg width={ARC_SVG_W} height={ARC_SVG_H}>
+            {/* Frosted dark dome matching iPhone Camera zoom arc */}
+            <Path d={domePath} fill="rgba(18,18,22,0.72)" />
+            <Path d={rimPath} stroke="rgba(255,255,255,0.2)" strokeWidth={1} fill="none" />
 
-            {/* Optical switchover markers on track */}
-            {hardware.presets.map((preset) => {
-              const pRatio =
-                logSpan > 0
-                  ? clamp(Math.log(preset.value / hardware.minZoom) / logSpan, 0, 1)
-                  : 0;
+            {/* Radial fine tick marks */}
+            {arcTicks.map((t, i) => {
+              const rad = (t.angle * Math.PI) / 180;
+              const outerR = ARC_RADIUS - 7;
+              const innerR = outerR - (t.isMajor ? 16 : 9);
+              const x1 = ARC_CX + outerR * Math.sin(rad);
+              const y1 = ARC_CY - outerR * Math.cos(rad);
+              const x2 = ARC_CX + innerR * Math.sin(rad);
+              const y2 = ARC_CY - innerR * Math.cos(rad);
               return (
-                <View
-                  key={preset.value}
-                  pointerEvents="none"
-                  style={[
-                    styles.presetMarkerDot,
-                    { left: `${pRatio * 100}%` },
-                    preset.isOptical && styles.presetMarkerOptical,
-                  ]}
+                <Line
+                  key={i}
+                  x1={x1}
+                  y1={y1}
+                  x2={x2}
+                  y2={y2}
+                  stroke={t.isMajor ? 'rgba(255,255,255,0.92)' : 'rgba(255,255,255,0.34)'}
+                  strokeWidth={t.isMajor ? 1.5 : 0.9}
+                  strokeLinecap="round"
                 />
               );
             })}
 
-            {/* Glowing Thumb */}
-            <View
-              pointerEvents="none"
-              style={[
-                styles.rulerThumb,
-                { left: clamp(progressRatio * trackWidth - 11, 0, Math.max(0, trackWidth - 22)) },
-              ]}
-            />
-          </View>
-
-          {/* Quick-tap preset pills + close button */}
-          <View style={styles.dialPresetsRow}>
-            <View style={styles.dialPresetsLeft}>
-              {hardware.presets.map((preset) => {
-                const isExact = Math.abs(zoomMultiplier - preset.value) < 0.06;
-                return (
-                  <Pressable
-                    key={preset.value}
-                    style={[styles.dialChip, isExact && styles.dialChipActive]}
-                    onPress={() => {
-                      onChangeZoom(preset.value);
-                      Haptics.selectionAsync().catch(() => {});
-                      scheduleDialCollapse();
-                    }}
+            {/* Curved optical focal length labels (0.5 / 13MM, 1x / 24MM, 2, 3 / 77MM) */}
+            {arcLabels.map((item) => {
+              const rad = (item.angle * Math.PI) / 180;
+              const textR = ARC_RADIUS - 42;
+              const tx = ARC_CX + textR * Math.sin(rad);
+              const ty = ARC_CY - textR * Math.cos(rad);
+              const mmR = ARC_RADIUS - 57;
+              const mx = ARC_CX + mmR * Math.sin(rad);
+              const my = ARC_CY - mmR * Math.cos(rad);
+              const color = item.isActive ? '#F5C451' : 'rgba(255,255,255,0.9)';
+              const mmColor = item.isActive ? 'rgba(245,196,81,0.88)' : 'rgba(255,255,255,0.52)';
+              const display = item.isActive ? `${item.label}x` : item.label;
+              return (
+                <G key={item.value}>
+                  <SvgText
+                    x={tx}
+                    y={ty}
+                    fill={color}
+                    fontSize={item.isActive ? 14.5 : 13}
+                    fontWeight={item.isActive ? '500' : '400'}
+                    textAnchor="middle"
+                    transform={`rotate(${item.angle}, ${tx}, ${ty})`}
                   >
-                    <Text style={[styles.dialChipText, isExact && styles.dialChipTextActive]}>
-                      {preset.label}x
-                    </Text>
-                  </Pressable>
-                );
-              })}
-              <Pressable
-                style={[
-                  styles.dialChip,
-                  Math.abs(zoomMultiplier - hardware.maxZoom) < 0.1 && styles.dialChipActive,
-                ]}
-                onPress={() => {
-                  onChangeZoom(hardware.maxZoom);
-                  Haptics.selectionAsync().catch(() => {});
-                  scheduleDialCollapse();
-                }}
+                    {display}
+                  </SvgText>
+                  {item.isOptical && (
+                    <SvgText
+                      x={mx}
+                      y={my}
+                      fill={mmColor}
+                      fontSize={9}
+                      fontWeight="400"
+                      letterSpacing={0.6}
+                      textAnchor="middle"
+                      transform={`rotate(${item.angle}, ${mx}, ${my})`}
+                    >
+                      {item.mmLabel}
+                    </SvgText>
+                  )}
+                </G>
+              );
+            })}
+
+            {/* Fixed top-center yellow pointer needle */}
+            <Polygon
+              points={`${ARC_CX - 3.5},${ARC_CY - ARC_RADIUS + 4} ${ARC_CX + 3.5},${ARC_CY - ARC_RADIUS + 4} ${ARC_CX},${ARC_CY - ARC_RADIUS + 14}`}
+              fill="#F5C451"
+            />
+          </Svg>
+        </Animated.View>
+      )}
+
+      {/* Always-visible compact lens pill cluster + camera flip button (outside viewfinder so 9:16 never hides it!) */}
+      <View style={styles.compactRow} pointerEvents="box-none">
+        <View style={styles.utilSpacer} pointerEvents="none" />
+
+        <Animated.View
+          style={[styles.lensCluster, { opacity: compactOpacity }]}
+          onLayout={handleClusterLayout}
+          {...clusterPanResponder.panHandlers}
+        >
+          {hardware.presets.map((item, idx) => {
+            const active = idx === activePresetIdx;
+            const label = active ? formatZoomNumber(zoomMultiplier, true) : item.label;
+            return (
+              <View
+                key={item.value}
+                pointerEvents="none"
+                style={[styles.lensBtn, active && styles.lensBtnActive]}
               >
-                <Text
-                  style={[
-                    styles.dialChipText,
-                    Math.abs(zoomMultiplier - hardware.maxZoom) < 0.1 && styles.dialChipTextActive,
-                  ]}
-                >
-                  {Math.round(hardware.maxZoom)}x
+                <Text style={[styles.lensText, active && styles.lensTextActive]}>
+                  {label}
                 </Text>
-              </Pressable>
-            </View>
+              </View>
+            );
+          })}
+        </Animated.View>
 
-            <Pressable
-              style={styles.dialCloseBtn}
-              hitSlop={8}
-              onPress={() => setDialOpen(false)}
-            >
-              <Ionicons name="chevron-down" size={16} color="rgba(255,255,255,0.85)" />
-            </Pressable>
-          </View>
-        </View>
+        <Animated.View style={{ opacity: compactOpacity }}>
+          <Pressable style={styles.utilCircle} onPress={onFlipCamera}>
+            <Ionicons name="camera-reverse-outline" size={19} color="rgba(255,255,255,0.92)" />
+          </Pressable>
+        </Animated.View>
       </View>
-    );
-  }
-
-  return (
-    <View style={styles.compactRow} pointerEvents="box-none">
-      <View style={styles.utilSpacer} pointerEvents="none" />
-
-      <View
-        style={styles.lensCluster}
-        onLayout={handleClusterLayout}
-        {...clusterPanResponder.panHandlers}
-      >
-        {hardware.presets.map((item, idx) => {
-          const active = idx === activePresetIdx;
-          const label = active ? formatZoomBadge(zoomMultiplier) : item.label;
-          return (
-            <View
-              key={item.value}
-              pointerEvents="none"
-              style={[styles.lensBtn, active && styles.lensBtnActive]}
-            >
-              <Text style={[styles.lensText, active && styles.lensTextActive]}>
-                {label}
-              </Text>
-            </View>
-          );
-        })}
-      </View>
-
-      <Pressable style={styles.utilCircle} onPress={onFlipCamera}>
-        <Ionicons name="camera-reverse-outline" size={20} color="#FFFFFF" />
-      </Pressable>
     </View>
   );
 };
 
 const styles = StyleSheet.create({
+  rootWrap: {
+    width: '100%',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+  },
   compactRow: {
-    position: 'absolute',
-    left: 12,
-    right: 12,
-    bottom: 10,
+    width: '100%',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    zIndex: 30,
+    paddingHorizontal: 14,
   },
   utilCircle: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: 'rgba(12,12,16,0.62)',
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: 'rgba(14,14,18,0.62)',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.18)',
+    borderColor: 'rgba(255,255,255,0.16)',
     alignItems: 'center',
     justifyContent: 'center',
   },
   utilSpacer: {
-    width: 36,
-    height: 36,
+    width: 34,
+    height: 34,
   },
   lensCluster: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(12,12,16,0.62)',
+    backgroundColor: 'rgba(14,14,18,0.64)',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.18)',
+    borderColor: 'rgba(255,255,255,0.16)',
     borderRadius: 999,
     padding: 3,
-    gap: 3,
+    gap: 2,
   },
   lensBtn: {
-    minWidth: 34,
-    height: 28,
-    paddingHorizontal: 9,
+    minWidth: 32,
+    height: 27,
+    paddingHorizontal: 8,
     borderRadius: 999,
     alignItems: 'center',
     justifyContent: 'center',
   },
   lensBtnActive: {
-    backgroundColor: 'rgba(34,34,42,0.95)',
-    paddingHorizontal: 11,
+    backgroundColor: 'rgba(42,42,48,0.9)',
+    paddingHorizontal: 10,
   },
   lensText: {
-    color: 'rgba(255,255,255,0.78)',
-    fontSize: 12,
-    fontWeight: '700',
+    color: 'rgba(255,255,255,0.82)',
+    fontSize: 11.5,
+    fontWeight: '400',
+    fontVariant: ['tabular-nums'],
   },
   lensTextActive: {
     color: '#F5C451',
-    fontSize: 12.5,
-    fontWeight: '800',
+    fontSize: 12,
+    fontWeight: '500',
+    fontVariant: ['tabular-nums'],
   },
-  dialContainer: {
+  arcOverlay: {
     position: 'absolute',
-    left: 10,
-    right: 10,
-    bottom: 8,
-    zIndex: 35,
-    gap: 6,
-  },
-  dialBadgeRow: {
+    bottom: -10,
     alignItems: 'center',
+    justifyContent: 'flex-end',
+    zIndex: 40,
   },
-  dialBadge: {
+  liveReadoutPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    backgroundColor: 'rgba(10,10,14,0.84)',
-    paddingHorizontal: 12,
-    paddingVertical: 4,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: 'rgba(245,196,81,0.45)',
-  },
-  dialZoomText: {
-    color: '#F5C451',
-    fontSize: 13,
-    fontWeight: '800',
-  },
-  dialDot: {
-    width: 3,
-    height: 3,
-    borderRadius: 1.5,
-    backgroundColor: 'rgba(255,255,255,0.45)',
-  },
-  dialLensLabel: {
-    color: 'rgba(255,255,255,0.9)',
-    fontSize: 11.5,
-    fontWeight: '600',
-  },
-  dialCard: {
-    backgroundColor: 'rgba(12,12,18,0.84)',
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.2)',
-    paddingHorizontal: 14,
-    paddingTop: 10,
-    paddingBottom: 9,
-    gap: 8,
-  },
-  rulerHitBox: {
-    height: 32,
-    justifyContent: 'center',
-  },
-  rulerTrackBg: {
-    height: 3,
-    borderRadius: 2,
-    backgroundColor: 'rgba(255,255,255,0.18)',
-    overflow: 'hidden',
-  },
-  rulerTrackFill: {
-    height: '100%',
-    backgroundColor: '#F5C451',
-  },
-  minorTicksRow: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  minorTick: {
-    width: 1,
-    height: 6,
-    backgroundColor: 'rgba(255,255,255,0.25)',
-  },
-  majorTick: {
-    height: 11,
-    backgroundColor: 'rgba(255,255,255,0.5)',
-  },
-  presetMarkerDot: {
-    position: 'absolute',
-    width: 6,
-    height: 6,
-    marginLeft: -3,
-    borderRadius: 3,
-    backgroundColor: 'rgba(255,255,255,0.55)',
-  },
-  presetMarkerOptical: {
-    backgroundColor: '#FDE68A',
-  },
-  rulerThumb: {
-    position: 'absolute',
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    backgroundColor: '#F5C451',
-    borderWidth: 2.5,
-    borderColor: '#FFFFFF',
-  },
-  dialPresetsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  dialPresetsLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  dialChip: {
+    gap: 5,
+    marginBottom: 6,
     paddingHorizontal: 10,
-    paddingVertical: 4,
+    paddingVertical: 3,
     borderRadius: 999,
-    backgroundColor: 'rgba(255,255,255,0.1)',
-  },
-  dialChipActive: {
-    backgroundColor: 'rgba(245,196,81,0.22)',
+    backgroundColor: 'rgba(14,14,18,0.78)',
     borderWidth: 1,
-    borderColor: '#F5C451',
+    borderColor: 'rgba(245,196,81,0.38)',
   },
-  dialChipText: {
-    color: 'rgba(255,255,255,0.78)',
-    fontSize: 11.5,
-    fontWeight: '700',
-  },
-  dialChipTextActive: {
+  liveReadoutZoom: {
     color: '#F5C451',
+    fontSize: 12.5,
+    fontWeight: '500',
+    fontVariant: ['tabular-nums'],
   },
-  dialCloseBtn: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: 'rgba(255,255,255,0.12)',
-    alignItems: 'center',
-    justifyContent: 'center',
+  liveReadoutSep: {
+    color: 'rgba(255,255,255,0.38)',
+    fontSize: 11,
+  },
+  liveReadoutMm: {
+    color: 'rgba(255,255,255,0.78)',
+    fontSize: 11,
+    fontWeight: '400',
+    letterSpacing: 0.4,
+    fontVariant: ['tabular-nums'],
   },
 });

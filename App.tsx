@@ -13,7 +13,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   AvailableLenses,
   CameraType,
@@ -141,6 +141,7 @@ function lensPresetToMultiplier(preset: RecommendedLens): number {
 }
 
 function ShotCoachMainApp() {
+  const insets = useSafeAreaInsets();
   const cameraRef = useRef<CameraView | null>(null);
   const [permission, requestPermission] = useCameraPermissions();
 
@@ -1015,8 +1016,22 @@ function ShotCoachMainApp() {
           </SafeAreaView>
         ) : (
           <View style={styles.root}>
-            {/* Full-screen WYSIWYG Viewfinder Viewport (9:16 and 3:4 span full 100% width!) */}
-            <View style={styles.cameraViewport} onLayout={handleViewportLayout}>
+            {/* Balanced WYSIWYG Viewfinder Viewport seated cleanly between top HUD and bottom deck */}
+            <View
+              style={[
+                styles.cameraViewport,
+                isComposeMode
+                  ? {
+                      paddingTop: insets.top + 86,
+                      paddingBottom: insets.bottom + 190,
+                    }
+                  : {
+                      paddingTop: insets.top + 48,
+                      paddingBottom: insets.bottom + 152,
+                    },
+              ]}
+            >
+              <View style={styles.stageBounds} onLayout={handleViewportLayout}>
               <View
                 style={[
                   styles.cameraStage,
@@ -1112,20 +1127,7 @@ function ShotCoachMainApp() {
                 </View>
               )}
 
-              {!isComposeMode && (
-                <ZoomDialControl
-                  facing={facing}
-                  availableLenses={availableLenses}
-                  zoomMultiplier={zoomMultiplier}
-                  onChangeZoom={setZoomMultiplier}
-                  onFlipCamera={() => {
-                    setFacing((prev) => (prev === 'back' ? 'front' : 'back'));
-                    setZoomMultiplier(1.0);
-                    Haptics.selectionAsync().catch(() => {});
-                  }}
-                />
-              )}
-
+              </View>
               </View>
             </View>
 
@@ -1352,27 +1354,19 @@ function ShotCoachMainApp() {
                   </View>
                 )}
 
-                {composePhase === 'ready' && aiResult ? (
-                  <ComposeBottomStrip
-                    result={aiResult}
-                    isSpeaking={isSpeaking}
-                    onSpeakPrompt={() => speakVietnamese(aiResult.subject_voice_prompt)}
-                    onOpenDetails={() => setShowCoachSheet(true)}
+                {!isComposeMode ? (
+                  <ZoomDialControl
+                    facing={facing}
+                    availableLenses={availableLenses}
+                    zoomMultiplier={zoomMultiplier}
+                    onChangeZoom={setZoomMultiplier}
+                    onFlipCamera={() => {
+                      setFacing((prev) => (prev === 'back' ? 'front' : 'back'));
+                      setZoomMultiplier(1.0);
+                      Haptics.selectionAsync().catch(() => {});
+                    }}
                   />
-                ) : !isComposeMode && (focusLocked || (focusVisible && focusNormalized)) ? (
-                  <View style={styles.tipPill} pointerEvents="none">
-                    <Ionicons
-                      name={focusLocked ? 'lock-closed' : 'locate-outline'}
-                      size={13}
-                      color="#F5C451"
-                    />
-                    <Text style={styles.tipPillText} numberOfLines={1}>
-                      {focusLocked
-                        ? 'Đã khóa AE/AF — vuốt dọc chỉnh sáng, chạm chỗ khác mở khóa'
-                        : 'Nhấn giữ để khóa AE/AF · Vuốt dọc chỉnh sáng'}
-                    </Text>
-                  </View>
-                ) : isComposeMode && settings.showTopicTips ? (
+                ) : settings.showTopicTips && composePhase !== 'ready' ? (
                   <Pressable
                     style={styles.topicTipPill}
                     onPress={() => {
@@ -1421,12 +1415,23 @@ function ShotCoachMainApp() {
                       </Text>
                     </View>
                   ) : null
+                ) : composePhase === 'ready' && aiResult ? (
+                  <ComposeBottomStrip
+                    result={aiResult}
+                    isSpeaking={isSpeaking}
+                    onSpeakPrompt={() => speakVietnamese(aiResult.subject_voice_prompt)}
+                    onOpenDetails={() => setShowCoachSheet(true)}
+                  />
                 ) : (
                   <View style={styles.composeLensBar}>
                     <Text style={styles.composeZoomLabel}>
-                      {aiResult && composePhase === 'ready'
-                        ? `Khung đề xuất · ${zoomMultiplier.toFixed(1)}x (${hardwareZoom.activePhysicalLabel})`
-                        : 'Chế độ AI Compose'}
+                      {composePhase === 'scanning'
+                        ? 'Đang phân tích khung hình...'
+                        : composePhase === 'aim_ring'
+                          ? 'Căn vòng tròn vào chủ thể'
+                          : composePhase === 'zoom_frame'
+                            ? 'Đang căn khung đề xuất...'
+                            : 'Chế độ AI Compose'}
                     </Text>
                   </View>
                 )}
@@ -1706,15 +1711,17 @@ const styles = StyleSheet.create({
   },
   cameraViewport: {
     flex: 1,
+    backgroundColor: '#000000',
+  },
+  stageBounds: {
+    flex: 1,
+    width: '100%',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#000000',
-    paddingTop: 50,
-    paddingBottom: 66,
   },
   cameraStage: {
     overflow: 'hidden',
-    borderRadius: 12,
+    borderRadius: 16,
     backgroundColor: '#000000',
   },
   cameraStageFallback: {
@@ -1945,7 +1952,7 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   floatingInfo: {
-    paddingHorizontal: 12,
+    width: '100%',
     alignItems: 'center',
     gap: 6,
   },
