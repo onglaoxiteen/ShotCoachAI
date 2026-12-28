@@ -1,240 +1,313 @@
-import React from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import Svg, { Circle, Line, Path } from 'react-native-svg';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { getPoseById } from '../data/poseCatalog';
-import { AICoachResult, PoseTemplate } from '../types';
+import * as Haptics from 'expo-haptics';
+import { AICoachResult, RubricBreakdown } from '../types';
 
 interface ComposeBottomStripProps {
   result: AICoachResult;
-  activePoseId: string | null;
   isSpeaking: boolean;
-  onSelectPose: (poseId: string) => void;
   onSpeakPrompt: () => void;
   onOpenDetails: () => void;
 }
 
-const MiniPoseThumb: React.FC<{ pose: PoseTemplate | undefined; active: boolean }> = ({
-  pose,
-  active,
-}) => {
-  if (!pose) return null;
-  return (
-    <Svg width={28} height={44} viewBox="0 0 100 160">
-      {pose.shapes.map((shape, idx) => {
-        const common = {
-          stroke: active ? '#F5C451' : '#FFFFFF',
-          strokeWidth: 4.5,
-          strokeLinecap: 'round' as const,
-          strokeLinejoin: 'round' as const,
-          fill: 'none',
-        };
-        if (
-          shape.type === 'circle' &&
-          shape.cx !== undefined &&
-          shape.cy !== undefined &&
-          shape.r !== undefined
-        ) {
-          return <Circle key={idx} cx={shape.cx} cy={shape.cy} r={shape.r} {...common} />;
-        }
-        if (
-          shape.type === 'line' &&
-          shape.x1 !== undefined &&
-          shape.y1 !== undefined &&
-          shape.x2 !== undefined &&
-          shape.y2 !== undefined
-        ) {
-          return <Line key={idx} x1={shape.x1} y1={shape.y1} x2={shape.x2} y2={shape.y2} {...common} />;
-        }
-        if (shape.type === 'path' && shape.d) {
-          return <Path key={idx} d={shape.d} {...common} />;
-        }
-        return null;
-      })}
-    </Svg>
+interface AxisDiagnosis {
+  key: keyof RubricBreakdown;
+  label: string;
+  score: number;
+  color: string;
+  isWeak: boolean;
+  why: string;
+  fix: string;
+}
+
+function scoreColor(val: number): string {
+  if (val >= 20) return '#34D399';
+  if (val >= 16) return '#5EEAD4';
+  if (val >= 13) return '#F5C451';
+  return '#FB7185';
+}
+
+function cleanText(text: string | undefined, fallback: string): string {
+  const t = (text || '').trim();
+  return t.length > 0 ? t : fallback;
+}
+
+function buildLightingFix(lightingNote: string, compositionTip: string): string {
+  const lower = lightingNote.toLowerCase();
+  if (
+    lower.includes('ngược sáng') ||
+    lower.includes('tối') ||
+    lower.includes('thiếu sáng')
+  ) {
+    return 'Xoay chủ thể đón nguồn sáng cửa sổ/đèn xéo 45° hoặc vuốt tăng nhẹ mặt trời (+0.4 EV).';
+  }
+  if (lower.includes('cháy') || lower.includes('chói') || lower.includes('gắt')) {
+    return 'Chạm vào vùng sáng rồi vuốt giảm nhẹ mặt trời (-0.4 EV) hoặc dịch vào bóng râm dịu.';
+  }
+  if (lower.includes('tẻ nhạt') || lower.includes('phẳng') || lower.includes('thiếu điểm nhấn')) {
+    return 'Đổi góc đón sáng xéo 45° để tạo khối bóng đổ & nhấn giữ chủ thể để khóa nét/đo sáng.';
+  }
+  // If Gemini's lighting_note already includes an action verb, surface it; otherwise pair with composition_tip
+  if (
+    lower.includes('hãy') ||
+    lower.includes('nên') ||
+    lower.includes('xoay') ||
+    lower.includes('dịch') ||
+    lower.includes('kéo')
+  ) {
+    return lightingNote;
+  }
+  return cleanText(
+    compositionTip,
+    'Xoay góc máy đón ánh sáng mềm chiếu xéo 45° vào mặt chính của chủ thể.',
   );
-};
+}
+
+function buildDiagnoses(result: AICoachResult): AxisDiagnosis[] {
+  const rubric: RubricBreakdown = result.rubric ?? {
+    composition: Math.round(result.composition_score / 4),
+    background_clean: Math.round(result.composition_score / 4),
+    lighting: Math.round(result.composition_score / 4),
+    angle_pose: Math.round(result.composition_score / 4),
+  };
+
+  const items: AxisDiagnosis[] = [
+    {
+      key: 'lighting',
+      label: 'Ánh sáng',
+      score: rubric.lighting,
+      color: scoreColor(rubric.lighting),
+      isWeak: rubric.lighting < 18,
+      why: cleanText(result.lighting_note, result.one_line_reason),
+      fix: buildLightingFix(
+        cleanText(result.lighting_note, ''),
+        cleanText(result.composition_tip, ''),
+      ),
+    },
+    {
+      key: 'background_clean',
+      label: 'Hậu cảnh',
+      score: rubric.background_clean,
+      color: scoreColor(rubric.background_clean),
+      isWeak: rubric.background_clean < 18,
+      why: cleanText(
+        result.avoid_warning || result.rubric_note,
+        'Hậu cảnh còn chi tiết thừa làm phân tán sự chú ý khỏi chủ thể.',
+      ),
+      fix:
+        result.recommended_zoom > 1.08
+          ? `Zoom lên ${result.recommended_zoom.toFixed(1)}x hoặc tiến gần hơn để cắt gọn đồ rối ở rìa khung.`
+          : cleanText(
+              result.composition_tip,
+              'Dịch nhẹ góc máy sang vùng nền thoáng sạch, loại bỏ đồ thừa ở 4 góc.',
+            ),
+    },
+    {
+      key: 'composition',
+      label: 'Bố cục',
+      score: rubric.composition,
+      color: scoreColor(rubric.composition),
+      isWeak: rubric.composition < 18,
+      why: cleanText(
+        result.one_line_reason || result.rubric_note,
+        'Vị trí chủ thể chưa nằm đúng điểm nhấn vàng của khung hình.',
+      ),
+      fix: cleanText(
+        result.composition_tip,
+        'Đưa chủ thể về giao điểm 1/3 và chừa khoảng thở cân đối.',
+      ),
+    },
+    {
+      key: 'angle_pose',
+      label: result.has_person ? 'Góc & dáng' : 'Góc máy',
+      score: rubric.angle_pose,
+      color: scoreColor(rubric.angle_pose),
+      isWeak: rubric.angle_pose < 18,
+      why: cleanText(
+        result.rubric_note || result.one_line_reason,
+        `Góc máy hiện tại chưa tôn rõ chiều sâu chủ thể.`,
+      ),
+      fix: result.has_person
+        ? `${cleanText(result.pose_tip, 'Thả lỏng vai tự nhiên')} (${result.recommended_angle_label}).`
+        : `${result.recommended_angle_label}: ${cleanText(result.angle_tip, 'Căn thẳng máy theo vòng hướng dẫn.')}`,
+    },
+  ];
+
+  // Sort ascending so the lowest-scoring axis is always shown first
+  items.sort((a, b) => a.score - b.score);
+
+  // Return weak axes (< 19/25), or at least the #1 lowest axis for fine-tuning
+  const weakOnes = items.filter((item) => item.score < 19);
+  return weakOnes.length > 0 ? weakOnes : [items[0]];
+}
 
 /**
- * High-contrast compact horizontal strip in focused AI Compose mode.
- * Adapts automatically: shows pose thumbnails & voice prompt when a person is detected,
- * or clean angle/composition cards for objects, food, and landscapes.
+ * Focused AI Compose bottom coaching bar:
+ * - Main card directly tells the user WHICH rubric axis scored lowest, WHY, and HOW to improve right now.
+ * - Single compact icon button on the right opens the full CoachSuggestionSheet.
  */
 export const ComposeBottomStrip: React.FC<ComposeBottomStripProps> = ({
   result,
-  activePoseId,
   isSpeaking,
-  onSelectPose,
   onSpeakPrompt,
   onOpenDetails,
 }) => {
+  const diagnoses = useMemo(() => buildDiagnoses(result), [result]);
+  const [diagIdx, setDiagIdx] = useState(0);
+
+  useEffect(() => {
+    setDiagIdx(0);
+  }, [result.analyzed_at]);
+
+  const active = diagnoses[diagIdx % diagnoses.length] ?? diagnoses[0];
+  const hasMultiple = diagnoses.length > 1;
+
   return (
-    <View style={styles.wrap}>
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.scroll}
+    <View style={styles.row}>
+      <Pressable
+        style={[styles.coachCard, { borderColor: `${active.color}55` }]}
+        onPress={() => {
+          if (hasMultiple) {
+            setDiagIdx((prev) => (prev + 1) % diagnoses.length);
+            Haptics.selectionAsync().catch(() => {});
+          } else {
+            onOpenDetails();
+          }
+        }}
       >
-        {result.has_person ? (
-          <>
-            <Pressable style={styles.voiceCard} onPress={onSpeakPrompt}>
-              <Ionicons
-                name={isSpeaking ? 'volume-high' : 'mic-outline'}
-                size={18}
-                color="#F5C451"
-              />
-              <Text style={styles.voiceLabel}>Đọc mẫu</Text>
-            </Pressable>
+        <View style={styles.headerRow}>
+          <View style={[styles.axisBadge, { backgroundColor: `${active.color}22` }]}>
+            <Ionicons
+              name={active.isWeak ? 'alert-circle' : 'sparkles'}
+              size={12}
+              color={active.color}
+            />
+            <Text style={[styles.axisBadgeText, { color: active.color }]}>
+              {active.isWeak ? 'Điểm thấp: ' : 'Tinh chỉnh: '}
+              {active.label} {active.score}/25
+            </Text>
+          </View>
 
-            {result.suggested_poses.map((item) => {
-              const pose = getPoseById(item.pose_id);
-              const selected = activePoseId === item.pose_id;
-              return (
-                <Pressable
-                  key={item.pose_id}
-                  style={[styles.poseCard, selected && styles.poseCardActive]}
-                  onPress={() => onSelectPose(item.pose_id)}
-                >
-                  <MiniPoseThumb pose={pose} active={selected} />
-                  <View style={styles.poseTextCol}>
-                    <Text
-                      style={[styles.poseName, selected && { color: '#F5C451' }]}
-                      numberOfLines={1}
-                    >
-                      {item.label}
-                    </Text>
-                    <Text style={styles.poseMeta} numberOfLines={1}>
-                      {pose?.peopleCount || 'Dáng gợi ý'}
-                    </Text>
-                  </View>
-                </Pressable>
-              );
-            })}
-          </>
-        ) : (
-          <>
-            <Pressable style={styles.infoCard} onPress={onOpenDetails}>
-              <Ionicons name="videocam-outline" size={16} color="#5EEAD4" />
-              <View style={styles.poseTextCol}>
-                <Text style={styles.infoLabel}>GÓC MÁY</Text>
-                <Text style={styles.infoValue} numberOfLines={1}>
-                  {result.recommended_angle_label}
-                </Text>
-              </View>
-            </Pressable>
+          <Text style={styles.metaHint} numberOfLines={1}>
+            {result.recommended_angle_label}
+            {hasMultiple ? ` · ${(diagIdx % diagnoses.length) + 1}/${diagnoses.length} ↻` : ''}
+          </Text>
+        </View>
 
-            <Pressable style={styles.infoCard} onPress={onOpenDetails}>
-              <Ionicons name="grid-outline" size={16} color="#60A5FA" />
-              <View style={styles.poseTextCol}>
-                <Text style={styles.infoLabel}>BỐ CỤC</Text>
-                <Text style={styles.infoValue} numberOfLines={1}>
-                  {result.recommended_lens} · {result.recommended_zoom.toFixed(1)}x
-                </Text>
-              </View>
-            </Pressable>
-          </>
+        <Text style={styles.whyText} numberOfLines={1}>
+          <Text style={styles.whyLabel}>Vì sao: </Text>
+          {active.why}
+        </Text>
+
+        <Text style={styles.fixText} numberOfLines={2}>
+          <Text style={styles.fixLabel}>→ Cải thiện: </Text>
+          {active.fix}
+        </Text>
+      </Pressable>
+
+      <View style={styles.rightBtns}>
+        {result.has_person && Boolean(result.subject_voice_prompt) && (
+          <Pressable style={styles.iconBtnVoice} onPress={onSpeakPrompt}>
+            <Ionicons
+              name={isSpeaking ? 'volume-high' : 'mic-outline'}
+              size={18}
+              color="#F5C451"
+            />
+          </Pressable>
         )}
 
-        <Pressable style={styles.detailCard} onPress={onOpenDetails}>
-          <Ionicons name="list-outline" size={18} color="#FFFFFF" />
-          <Text style={styles.detailLabel}>Chi tiết</Text>
+        <Pressable style={styles.iconBtnDetail} onPress={onOpenDetails}>
+          <Ionicons name="options-outline" size={20} color="#FFFFFF" />
         </Pressable>
-      </ScrollView>
+      </View>
     </View>
   );
 };
 
 const styles = StyleSheet.create({
-  wrap: {
+  row: {
     width: '100%',
-  },
-  scroll: {
-    gap: 8,
-    paddingHorizontal: 2,
-    alignItems: 'center',
-  },
-  voiceCard: {
-    height: 54,
-    paddingHorizontal: 13,
-    borderRadius: 14,
-    backgroundColor: 'rgba(18,16,10,0.9)',
-    borderWidth: 1,
-    borderColor: 'rgba(245,196,81,0.55)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 2,
-  },
-  voiceLabel: {
-    color: '#FDE68A',
-    fontSize: 10.5,
-    fontWeight: '700',
-  },
-  poseCard: {
-    height: 54,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    paddingHorizontal: 10,
-    borderRadius: 14,
-    backgroundColor: 'rgba(14,16,22,0.9)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.2)',
-    maxWidth: 170,
   },
-  poseCardActive: {
-    borderColor: '#F5C451',
-    backgroundColor: 'rgba(24,22,12,0.94)',
-  },
-  infoCard: {
-    height: 54,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 9,
+  coachCard: {
+    flex: 1,
+    backgroundColor: 'rgba(13,15,21,0.92)',
+    borderRadius: 18,
     paddingHorizontal: 12,
-    borderRadius: 14,
-    backgroundColor: 'rgba(14,16,22,0.9)',
+    paddingVertical: 9,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.2)',
-    maxWidth: 195,
+    gap: 3,
   },
-  infoLabel: {
-    color: 'rgba(255,255,255,0.58)',
-    fontSize: 9.5,
-    fontWeight: '700',
-    letterSpacing: 0.4,
-  },
-  infoValue: {
-    color: '#FFFFFF',
-    fontSize: 12.5,
-    fontWeight: '700',
-  },
-  poseTextCol: {
-    flexShrink: 1,
-  },
-  poseName: {
-    color: '#FFFFFF',
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  poseMeta: {
-    color: 'rgba(255,255,255,0.68)',
-    fontSize: 10,
-    marginTop: 1,
-  },
-  detailCard: {
-    height: 54,
-    paddingHorizontal: 13,
-    borderRadius: 14,
-    backgroundColor: 'rgba(14,16,22,0.9)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.2)',
+  headerRow: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 2,
+    justifyContent: 'space-between',
+    gap: 6,
+    marginBottom: 1,
   },
-  detailLabel: {
-    color: '#FFFFFF',
+  axisBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 999,
+  },
+  axisBadgeText: {
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  metaHint: {
+    color: 'rgba(255,255,255,0.58)',
     fontSize: 10.5,
     fontWeight: '600',
+    flexShrink: 1,
+  },
+  whyText: {
+    color: 'rgba(255,255,255,0.84)',
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  whyLabel: {
+    color: 'rgba(255,255,255,0.52)',
+    fontWeight: '700',
+  },
+  fixText: {
+    color: '#F8FAFC',
+    fontSize: 12.5,
+    fontWeight: '600',
+    lineHeight: 16.5,
+  },
+  fixLabel: {
+    color: '#5EEAD4',
+    fontWeight: '800',
+  },
+  rightBtns: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  iconBtnVoice: {
+    width: 40,
+    height: 40,
+    borderRadius: 14,
+    backgroundColor: 'rgba(20,18,10,0.92)',
+    borderWidth: 1,
+    borderColor: 'rgba(245,196,81,0.5)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  iconBtnDetail: {
+    width: 44,
+    height: 44,
+    borderRadius: 15,
+    backgroundColor: 'rgba(18,20,28,0.92)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.24)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

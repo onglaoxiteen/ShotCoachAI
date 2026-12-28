@@ -34,6 +34,7 @@ interface ProfileSettingsScreenProps {
   skillsVersion: string;
   skillsSource: 'remote' | 'cache' | 'default';
   syncingSkills?: boolean;
+  detectedCamerasSummary?: string;
   onSyncSkills: () => void;
   onUpdateSettings: (next: AppSettings) => void;
   onResetTaste: () => void;
@@ -55,6 +56,7 @@ export const ProfileSettingsScreen: React.FC<ProfileSettingsScreenProps> = ({
   skillsVersion,
   skillsSource,
   syncingSkills,
+  detectedCamerasSummary,
   onSyncSkills,
   onUpdateSettings,
   onResetTaste,
@@ -426,13 +428,25 @@ export const ProfileSettingsScreen: React.FC<ProfileSettingsScreenProps> = ({
         <View style={styles.groupCard}>
           <View style={styles.row}>
             <Text style={styles.rowTitle}>Phiên bản</Text>
-            <Text style={styles.rowValue}>1.1.0 (Rubric v3 · SDK 58)</Text>
+            <Text style={styles.rowValue}>1.2.0 (Rubric v3 · SDK 58)</Text>
           </View>
+          {detectedCamerasSummary ? (
+            <>
+              <View style={styles.sep} />
+              <View style={styles.row}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.rowTitle}>Cụm ống kính đã nhận diện</Text>
+                  <Text style={styles.rowSub}>{detectedCamerasSummary}</Text>
+                </View>
+                <Ionicons name="camera-outline" size={18} color="#5EEAD4" />
+              </View>
+            </>
+          ) : null}
           <View style={styles.sep} />
           <View style={styles.guideBlock}>
             <Text style={styles.guideTitle}>Quy trình chụp nhanh</Text>
             <Text style={styles.guideLine}>1. Chọn chủ đề & chạm dải mẹo vàng để xem 3 quy tắc vàng.</Text>
-            <Text style={styles.guideLine}>2. Đổi khung hình (3:4, 1:1, 16:9) & khẩu độ f/ ở thanh trên.</Text>
+            <Text style={styles.guideLine}>2. Đổi khung hình (3:4, 1:1, 9:16) & khẩu độ f/ ở thanh trên.</Text>
             <Text style={styles.guideLine}>3. Bấm AI Compose để căn góc → chụp liên tục lưu vào Thư viện.</Text>
             <Text style={styles.guideLine}>4. Chấm điểm Rubric 4 trục trong Thư viện & chọn ảnh đẹp lưu máy.</Text>
           </View>

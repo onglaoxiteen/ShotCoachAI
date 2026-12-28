@@ -3,8 +3,8 @@ import {
   ActivityIndicator,
   Alert,
   Animated,
-  GestureResponderEvent,
   LayoutChangeEvent,
+  PanResponder,
   Platform,
   Pressable,
   ScrollView,
@@ -15,6 +15,7 @@ import {
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import {
+  AvailableLenses,
   CameraType,
   CameraView,
   FlashMode,
@@ -37,6 +38,7 @@ import { DotScanOverlay } from './src/components/DotScanOverlay';
 import { ARComposeOverlay } from './src/components/ARComposeOverlay';
 import { FocusReticle } from './src/components/FocusReticle';
 import { ComposeBottomStrip } from './src/components/ComposeBottomStrip';
+import { ZoomDialControl, resolveHardwareLensAndZoom } from './src/components/ZoomDialControl';
 import { FloatingTabBar } from './src/components/FloatingTabBar';
 import { AlbumScreen } from './src/components/AlbumScreen';
 import { ProfileSettingsScreen } from './src/components/ProfileSettingsScreen';
@@ -81,6 +83,7 @@ import {
   AspectRatioOption,
   ContextHint,
   DraftPhoto,
+  getScoreTier,
   GridMode,
   NormalizedPoint,
   PhotographerProfile,
@@ -131,15 +134,10 @@ const GRID_LABELS: Record<GridMode, string> = {
   off: 'Tắt',
 };
 
-const LENS_FALLBACK_ZOOM: Record<RecommendedLens, number> = {
-  '0.5x': 0,
-  '1x': 0.02,
-  '2x': 0.2,
-};
-
-function zoomMultiplierToValue(multiplier: number): number {
-  const clamped = Math.max(1.0, Math.min(2.6, multiplier));
-  return Number(((clamped - 1.0) * 0.21).toFixed(3));
+function lensPresetToMultiplier(preset: RecommendedLens): number {
+  if (preset === '0.5x') return 0.5;
+  if (preset === '2x') return 2.0;
+  return 1.0;
 }
 
 function ShotCoachMainApp() {
@@ -172,20 +170,24 @@ function ShotCoachMainApp() {
   const [contextHint, setContextHint] = useState<ContextHint>('auto');
   const [facing, setFacing] = useState<CameraType>('back');
   const [flash, setFlash] = useState<FlashMode>('off');
-  const [lens, setLens] = useState<RecommendedLens>('1x');
   const [availableLenses, setAvailableLenses] = useState<LensInfo[]>([]);
-  const [cameraZoom, setCameraZoom] = useState<number>(LENS_FALLBACK_ZOOM['1x']);
+  const [backLensesCache, setBackLensesCache] = useState<LensInfo[]>([]);
+  const [zoomMultiplier, setZoomMultiplier] = useState<number>(1.0);
+  const preComposeZoomRef = useRef<number>(1.0);
   const [autofocusMode, setAutofocusMode] = useState<FocusMode>('off');
   const [timerSec, setTimerSec] = useState<0 | 3 | 5>(0);
   const [countdown, setCountdown] = useState<number | null>(null);
 
-  // Tap-to-focus & EV Metering state
+  // Tap-to-focus, Long-press AE/AF Lock & Smooth EV Metering state
   const [focusTap, setFocusTap] = useState<{ x: number; y: number } | null>(null);
   const [focusNormalized, setFocusNormalized] = useState<NormalizedPoint | null>(null);
   const [focusVisible, setFocusVisible] = useState(false);
   const [focusLocked, setFocusLocked] = useState(false);
   const [evValue, setEvValue] = useState(0);
+  const [isAdjustingEv, setIsAdjustingEv] = useState(false);
   const focusHideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const stageHoldTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const afUnlockTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isAdjustingEvRef = useRef(false);
 
@@ -194,7 +196,6 @@ function ShotCoachMainApp() {
 
   // Focused 4-step AI Compose state
   const [composePhase, setComposePhase] = useState<AIComposePhase>('idle');
-  const [tipCycleIdx, setTipCycleIdx] = useState(0);
   const zoomAnimTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const [activePoseId, setActivePoseId] = useState<string | null>(null);
@@ -274,16 +275,10 @@ function ShotCoachMainApp() {
   }, []);
 
   useEffect(() => {
-    if (composePhase !== 'ready') return;
-    const id = setInterval(() => {
-      setTipCycleIdx((prev) => (prev + 1) % 2);
-    }, 4000);
-    return () => clearInterval(id);
-  }, [composePhase]);
-
-  useEffect(() => {
     return () => {
       if (focusHideTimerRef.current) clearTimeout(focusHideTimerRef.current);
+      if (stageHoldTimerRef.current) clearTimeout(stageHoldTimerRef.current);
+      if (afUnlockTimerRef.current) clearTimeout(afUnlockTimerRef.current);
       if (zoomAnimTimerRef.current) clearInterval(zoomAnimTimerRef.current);
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     };
@@ -343,45 +338,83 @@ function ShotCoachMainApp() {
     return { width, height: width / targetRatio };
   }, [aspectRatio, viewportSize]);
 
+  const syncAvailableLenses = useCallback(
+    (lenses: LensInfo[]) => {
+      if (!Array.isArray(lenses) || lenses.length === 0) return;
+      setAvailableLenses(lenses);
+      if (facing === 'back') {
+        setBackLensesCache(lenses);
+      }
+    },
+    [facing],
+  );
+
   const handleCameraReady = useCallback(async () => {
     if (Platform.OS !== 'ios' || !cameraRef.current) return;
     try {
       const lenses = await cameraRef.current.getAvailableLensesAsync();
-      if (Array.isArray(lenses)) setAvailableLenses(lenses);
+      syncAvailableLenses(lenses);
     } catch {
       // Graceful fallback
     }
-  }, []);
+  }, [syncAvailableLenses]);
 
-  const selectedLensDeviceType = useMemo(() => {
-    if (Platform.OS !== 'ios' || facing !== 'back' || availableLenses.length === 0) {
+  const handleAvailableLensesChanged = useCallback(
+    (event: AvailableLenses) => {
+      if (event?.lenses) {
+        syncAvailableLenses(event.lenses);
+      }
+    },
+    [syncAvailableLenses],
+  );
+
+  // Refresh available lenses whenever user flips between front & back camera
+  useEffect(() => {
+    if (Platform.OS !== 'ios' || !cameraRef.current) return;
+    const id = setTimeout(() => {
+      cameraRef.current
+        ?.getAvailableLensesAsync()
+        .then(syncAvailableLenses)
+        .catch(() => {});
+    }, 180);
+    return () => clearTimeout(id);
+  }, [facing, syncAvailableLenses]);
+
+  const hardwareZoom = useMemo(
+    () => resolveHardwareLensAndZoom(zoomMultiplier, facing, availableLenses),
+    [availableLenses, facing, zoomMultiplier],
+  );
+
+  const detectedCamerasSummary = useMemo(() => {
+    const sourceLenses = backLensesCache.length > 0 ? backLensesCache : availableLenses;
+    if (Platform.OS !== 'ios' || sourceLenses.length === 0) {
       return undefined;
     }
-    const targetType =
-      lens === '0.5x'
-        ? 'AVCaptureDeviceTypeBuiltInUltraWideCamera'
-        : lens === '2x'
-          ? 'AVCaptureDeviceTypeBuiltInTelephotoCamera'
-          : 'AVCaptureDeviceTypeBuiltInWideAngleCamera';
-    return availableLenses.find((l) => l.deviceType === targetType)?.deviceType;
-  }, [availableLenses, facing, lens]);
+    const backResolution = resolveHardwareLensAndZoom(1, 'back', sourceLenses);
+    const parts: string[] = [];
+    if (sourceLenses.some((l) => l.deviceType === 'AVCaptureDeviceTypeBuiltInUltraWideCamera')) {
+      parts.push('0.5x Siêu rộng');
+    }
+    if (sourceLenses.some((l) => l.deviceType === 'AVCaptureDeviceTypeBuiltInWideAngleCamera')) {
+      parts.push('1x Chính');
+    }
+    if (sourceLenses.some((l) => l.deviceType === 'AVCaptureDeviceTypeBuiltInTelephotoCamera')) {
+      parts.push(`${backResolution.teleOpticalBase ?? 3}x Tele`);
+    }
+    if (sourceLenses.some((l) => l.deviceType === 'AVCaptureDeviceTypeBuiltInLiDARDepthCamera')) {
+      parts.push('LiDAR');
+    }
+    if (parts.length === 0) return undefined;
+    return `${backResolution.detectedBackPhysicalCount} ống kính sau (${parts.join(' · ')})`;
+  }, [availableLenses, backLensesCache]);
 
   const applyLens = useCallback(
     (nextLens: RecommendedLens) => {
-      setLens(nextLens);
-      const hasHardware =
-        Platform.OS === 'ios' &&
-        facing === 'back' &&
-        availableLenses.some((l) =>
-          nextLens === '0.5x'
-            ? l.deviceType === 'AVCaptureDeviceTypeBuiltInUltraWideCamera'
-            : nextLens === '2x'
-              ? l.deviceType === 'AVCaptureDeviceTypeBuiltInTelephotoCamera'
-              : l.deviceType === 'AVCaptureDeviceTypeBuiltInWideAngleCamera',
-        );
-      setCameraZoom(hasHardware ? 0 : LENS_FALLBACK_ZOOM[nextLens]);
+      const target = lensPresetToMultiplier(nextLens);
+      const clamped = Math.max(hardwareZoom.minZoom, Math.min(hardwareZoom.maxZoom, target));
+      setZoomMultiplier(clamped);
     },
-    [availableLenses, facing],
+    [hardwareZoom.maxZoom, hardwareZoom.minZoom],
   );
 
   const scheduleFocusHide = useCallback((locked: boolean) => {
@@ -391,33 +424,190 @@ function ShotCoachMainApp() {
       setFocusVisible(false);
       setFocusNormalized(null);
       setEvValue(0);
-    }, 3400);
+    }, 3600);
   }, []);
 
-  const handleStageTap = useCallback(
-    (event: GestureResponderEvent) => {
-      if (composePhase === 'scanning' || viewSize.width <= 0 || viewSize.height <= 0) return;
-      const { locationX, locationY } = event.nativeEvent;
-      if (locationY < 16 || locationY > viewSize.height - 16) return;
+  // Keep latest values in a ref so stagePanResponder is created ONCE and never drops frames mid-drag
+  const stageStateRef = useRef({
+    composePhase,
+    isComposeMode,
+    viewSize,
+    focusVisible,
+    focusLocked,
+    evValue,
+    scheduleFocusHide,
+  });
+  stageStateRef.current = {
+    composePhase,
+    isComposeMode,
+    viewSize,
+    focusVisible,
+    focusLocked,
+    evValue,
+    scheduleFocusHide,
+  };
 
-      setFocusTap({ x: locationX, y: locationY });
-      setFocusNormalized({
-        x: Math.round((locationX / viewSize.width) * 1000),
-        y: Math.round((locationY / viewSize.height) * 1000),
-      });
-      setFocusVisible(true);
-      setFocusLocked(false);
-      setEvValue(0);
-      Haptics.selectionAsync().catch(() => {});
+  const stageGestureRef = useRef({
+    grantX: 0,
+    grantY: 0,
+    startEv: 0,
+    didLockOnHold: false,
+    isDraggingEv: false,
+    ignoreTouch: false,
+  });
 
-      if (Platform.OS === 'ios') {
-        setAutofocusMode('on');
-        setTimeout(() => setAutofocusMode('off'), 260);
-      }
-      scheduleFocusHide(false);
-    },
-    [composePhase, scheduleFocusHide, viewSize.height, viewSize.width],
-  );
+  const stagePanResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: (evt) => {
+        const { composePhase: phase, isComposeMode: compose, viewSize: vs } = stageStateRef.current;
+        if (phase === 'scanning' || vs.width <= 0 || vs.height <= 0) return false;
+        const { locationY } = evt.nativeEvent;
+        // Leave bottom strip inside viewfinder free for ZoomDialControl & flip button
+        if (!compose && locationY > vs.height - 54) return false;
+        if (locationY < 10 || locationY > vs.height - 10) return false;
+        return true;
+      },
+      onMoveShouldSetPanResponder: (_evt, gesture) => {
+        const { composePhase: phase, focusVisible: vis } = stageStateRef.current;
+        if (phase === 'scanning') return false;
+        return vis && Math.abs(gesture.dy) > 6 && Math.abs(gesture.dy) > Math.abs(gesture.dx) * 0.8;
+      },
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderGrant: (evt) => {
+        if (stageHoldTimerRef.current) {
+          clearTimeout(stageHoldTimerRef.current);
+          stageHoldTimerRef.current = null;
+        }
+        const { locationX, locationY } = evt.nativeEvent;
+        stageGestureRef.current = {
+          grantX: locationX,
+          grantY: locationY,
+          startEv: stageStateRef.current.evValue,
+          didLockOnHold: false,
+          isDraggingEv: false,
+          ignoreTouch: false,
+        };
+
+        // Hold for 460ms (iPhone Camera style) -> Lock AE/AF at touch point!
+        stageHoldTimerRef.current = setTimeout(() => {
+          if (stageGestureRef.current.isDraggingEv) return;
+          const { viewSize: vs } = stageStateRef.current;
+          if (vs.width <= 0 || vs.height <= 0) return;
+
+          stageGestureRef.current.didLockOnHold = true;
+          stageGestureRef.current.startEv = 0;
+
+          if (focusHideTimerRef.current) clearTimeout(focusHideTimerRef.current);
+          if (afUnlockTimerRef.current) clearTimeout(afUnlockTimerRef.current);
+
+          setFocusTap({ x: locationX, y: locationY });
+          setFocusNormalized({
+            x: Math.round((locationX / vs.width) * 1000),
+            y: Math.round((locationY / vs.height) * 1000),
+          });
+          setFocusVisible(true);
+          setFocusLocked(true);
+          setEvValue(0);
+
+          if (Platform.OS === 'ios') {
+            // Keep autofocus = 'on' to lock focus once on iOS AVFoundation
+            setAutofocusMode('on');
+          }
+          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+        }, 460);
+      },
+      onPanResponderMove: (_evt, gesture) => {
+        const moved = Math.hypot(gesture.dx, gesture.dy);
+        if (!stageGestureRef.current.didLockOnHold && moved > 9 && stageHoldTimerRef.current) {
+          clearTimeout(stageHoldTimerRef.current);
+          stageHoldTimerRef.current = null;
+        }
+
+        const canAdjustEv =
+          stageStateRef.current.focusVisible || stageGestureRef.current.didLockOnHold;
+        if (!canAdjustEv) return;
+
+        if (
+          stageGestureRef.current.isDraggingEv ||
+          (Math.abs(gesture.dy) > 7 && Math.abs(gesture.dy) >= Math.abs(gesture.dx) * 0.75)
+        ) {
+          if (!stageGestureRef.current.isDraggingEv) {
+            stageGestureRef.current.isDraggingEv = true;
+            stageGestureRef.current.startEv = stageStateRef.current.evValue;
+            isAdjustingEvRef.current = true;
+            setIsAdjustingEv(true);
+            if (focusHideTimerRef.current) clearTimeout(focusHideTimerRef.current);
+          }
+
+          // Smooth 60fps continuous EV sensitivity: ~62px swipe = 1.0 EV (drag up = +EV, down = -EV)
+          const deltaEv = (-gesture.dy / 124) * 2.0;
+          const nextEv = Math.max(
+            -2,
+            Math.min(2, stageGestureRef.current.startEv + deltaEv),
+          );
+          setEvValue(Number(nextEv.toFixed(3)));
+        }
+      },
+      onPanResponderRelease: (_evt, gesture) => {
+        if (stageHoldTimerRef.current) {
+          clearTimeout(stageHoldTimerRef.current);
+          stageHoldTimerRef.current = null;
+        }
+
+        if (stageGestureRef.current.isDraggingEv) {
+          isAdjustingEvRef.current = false;
+          setIsAdjustingEv(false);
+          stageStateRef.current.scheduleFocusHide(stageStateRef.current.focusLocked);
+          return;
+        }
+
+        if (stageGestureRef.current.didLockOnHold) {
+          isAdjustingEvRef.current = false;
+          setIsAdjustingEv(false);
+          return;
+        }
+
+        // Quick tap (<460ms, minimal movement): set focus point & unlock AE/AF if previously locked
+        if (Math.hypot(gesture.dx, gesture.dy) <= 10) {
+          const { viewSize: vs, scheduleFocusHide: sched } = stageStateRef.current;
+          if (vs.width <= 0 || vs.height <= 0) return;
+          const { grantX, grantY } = stageGestureRef.current;
+
+          setFocusTap({ x: grantX, y: grantY });
+          setFocusNormalized({
+            x: Math.round((grantX / vs.width) * 1000),
+            y: Math.round((grantY / vs.height) * 1000),
+          });
+          setFocusVisible(true);
+          setFocusLocked(false);
+          setEvValue(0);
+          Haptics.selectionAsync().catch(() => {});
+
+          if (Platform.OS === 'ios') {
+            if (afUnlockTimerRef.current) clearTimeout(afUnlockTimerRef.current);
+            setAutofocusMode('on');
+            afUnlockTimerRef.current = setTimeout(() => {
+              if (!stageStateRef.current.focusLocked) {
+                setAutofocusMode('off');
+              }
+            }, 260);
+          }
+          sched(false);
+        }
+      },
+      onPanResponderTerminate: () => {
+        if (stageHoldTimerRef.current) {
+          clearTimeout(stageHoldTimerRef.current);
+          stageHoldTimerRef.current = null;
+        }
+        if (stageGestureRef.current.isDraggingEv) {
+          isAdjustingEvRef.current = false;
+          setIsAdjustingEv(false);
+          stageStateRef.current.scheduleFocusHide(stageStateRef.current.focusLocked);
+        }
+      },
+    }),
+  ).current;
 
   const handleExitCompose = useCallback(() => {
     if (zoomAnimTimerRef.current) {
@@ -427,45 +617,51 @@ function ShotCoachMainApp() {
     setComposePhase('idle');
     setAiResult(null);
     setActivePoseId(null);
-    setCameraZoom(LENS_FALLBACK_ZOOM[lens]);
+    setZoomMultiplier(preComposeZoomRef.current);
     Speech.stop().catch(() => {});
     setIsSpeaking(false);
     Haptics.selectionAsync().catch(() => {});
-  }, [lens]);
+  }, []);
 
-  const smoothZoomTo = useCallback(
-    (targetZoom: number) => {
+  const smoothZoomToMultiplier = useCallback(
+    (targetMult: number) => {
       if (zoomAnimTimerRef.current) clearInterval(zoomAnimTimerRef.current);
-      const start = cameraZoom;
-      const end = Math.max(0, Math.min(0.42, targetZoom));
-      if (Math.abs(end - start) < 0.02) return;
+      const start = zoomMultiplier;
+      const end = Math.max(
+        hardwareZoom.minZoom,
+        Math.min(hardwareZoom.maxZoom, Number(targetMult.toFixed(2))),
+      );
+      if (Math.abs(end - start) < 0.03) {
+        setZoomMultiplier(end);
+        return;
+      }
       let step = 0;
-      const totalSteps = 18;
+      const totalSteps = 16;
       zoomAnimTimerRef.current = setInterval(() => {
         step += 1;
         const t = step / totalSteps;
         const eased = 1 - (1 - t) * (1 - t);
-        setCameraZoom(start + (end - start) * eased);
+        setZoomMultiplier(Number((start + (end - start) * eased).toFixed(2)));
         if (step >= totalSteps && zoomAnimTimerRef.current) {
           clearInterval(zoomAnimTimerRef.current);
           zoomAnimTimerRef.current = null;
         }
-      }, 45);
+      }, 42);
     },
-    [cameraZoom],
+    [hardwareZoom.maxZoom, hardwareZoom.minZoom, zoomMultiplier],
   );
 
   const handleAimLocked = useCallback(() => {
     setComposePhase('zoom_frame');
     if (aiResult) {
       setGridMode(aiResult.recommended_grid);
-      smoothZoomTo(zoomMultiplierToValue(aiResult.recommended_zoom));
+      const baseMult = Math.max(1.0, preComposeZoomRef.current);
+      smoothZoomToMultiplier(baseMult * aiResult.recommended_zoom);
     }
-  }, [aiResult, smoothZoomTo]);
+  }, [aiResult, smoothZoomToMultiplier]);
 
   const handleZoomFrameDone = useCallback(() => {
     setComposePhase('ready');
-    setTipCycleIdx(0);
     if (aiResult && settings.voiceEnabled && aiResult.has_person && aiResult.subject_voice_prompt) {
       Speech.speak(aiResult.subject_voice_prompt, {
         language: 'vi-VN',
@@ -500,6 +696,7 @@ function ShotCoachMainApp() {
   }, []);
 
   const runLiveCompose = useCallback(async () => {
+    preComposeZoomRef.current = zoomMultiplier;
     setComposePhase('scanning');
     setFocusVisible(false);
     try {
@@ -777,11 +974,10 @@ function ShotCoachMainApp() {
 
   const evOverlayOpacity = Math.abs(evValue) * 0.14;
   const evOverlayColor = evValue >= 0 ? 'rgba(255,255,245,1)' : 'rgba(0,0,0,1)';
-  const readyShortLine = aiResult
-    ? tipCycleIdx === 0
-      ? aiResult.one_line_reason
-      : aiResult.lighting_note
-    : '';
+  const readyTier = aiResult ? getScoreTier(aiResult.composition_score) : null;
+  const readyRubricSummary = aiResult?.rubric
+    ? `Bố cục ${aiResult.rubric.composition} · Nền ${aiResult.rubric.background_clean} · Sáng ${aiResult.rubric.lighting} · Góc ${aiResult.rubric.angle_pose}`
+    : aiResult?.one_line_reason || '';
 
   const showFloatingTabBar =
     !(activeTab === 'camera' && isComposeMode) &&
@@ -835,15 +1031,16 @@ function ShotCoachMainApp() {
                 style={StyleSheet.absoluteFill}
                 facing={facing}
                 flash={flash}
-                zoom={cameraZoom}
+                zoom={hardwareZoom.cameraZoom}
                 autofocus={autofocusMode}
-                selectedLens={selectedLensDeviceType}
+                selectedLens={hardwareZoom.selectedLens}
                 animateShutter={false}
                 active={cameraActive}
                 onCameraReady={handleCameraReady}
+                onAvailableLensesChanged={handleAvailableLensesChanged}
               />
 
-              {focusVisible && Math.abs(evValue) > 0.05 && (
+              {focusVisible && Math.abs(evValue) > 0.04 && (
                 <View
                   pointerEvents="none"
                   style={[
@@ -853,7 +1050,8 @@ function ShotCoachMainApp() {
                 />
               )}
 
-              <Pressable style={styles.absFill} onPress={handleStageTap} />
+              {/* Unified touch layer: Tap = Focus, Hold = AE/AF Lock, Vertical Swipe = 60fps EV */}
+              <View style={styles.absFill} {...stagePanResponder.panHandlers} />
 
               <CompositionGrid mode={gridMode} width={viewSize.width} height={viewSize.height} />
 
@@ -888,25 +1086,8 @@ function ShotCoachMainApp() {
                   visible={focusVisible}
                   evValue={evValue}
                   locked={focusLocked}
+                  isAdjustingEv={isAdjustingEv}
                   stageWidth={viewSize.width}
-                  onChangeEV={(next) => {
-                    setEvValue(next);
-                    scheduleFocusHide(focusLocked);
-                  }}
-                  onToggleLock={() => {
-                    const nextLock = !focusLocked;
-                    setFocusLocked(nextLock);
-                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-                    scheduleFocusHide(nextLock);
-                  }}
-                  onInteractionStart={() => {
-                    isAdjustingEvRef.current = true;
-                    if (focusHideTimerRef.current) clearTimeout(focusHideTimerRef.current);
-                  }}
-                  onInteractionEnd={() => {
-                    isAdjustingEvRef.current = false;
-                    scheduleFocusHide(focusLocked);
-                  }}
                 />
               )}
 
@@ -932,39 +1113,17 @@ function ShotCoachMainApp() {
               )}
 
               {!isComposeMode && (
-                <View style={styles.viewfinderLensRow} pointerEvents="box-none">
-                  <View style={styles.utilSpacer} />
-
-                  <View style={styles.lensCluster}>
-                    {(['0.5x', '1x', '2x'] as RecommendedLens[]).map((item) => {
-                      const active = lens === item;
-                      return (
-                        <Pressable
-                          key={item}
-                          style={[styles.lensBtn, active && styles.lensBtnActive]}
-                          onPress={() => {
-                            applyLens(item);
-                            Haptics.selectionAsync().catch(() => {});
-                          }}
-                        >
-                          <Text style={[styles.lensText, active && styles.lensTextActive]}>
-                            {item}
-                          </Text>
-                        </Pressable>
-                      );
-                    })}
-                  </View>
-
-                  <Pressable
-                    style={styles.utilCircle}
-                    onPress={() => {
-                      setFacing((prev) => (prev === 'back' ? 'front' : 'back'));
-                      Haptics.selectionAsync().catch(() => {});
-                    }}
-                  >
-                    <Ionicons name="camera-reverse-outline" size={20} color="#FFFFFF" />
-                  </Pressable>
-                </View>
+                <ZoomDialControl
+                  facing={facing}
+                  availableLenses={availableLenses}
+                  zoomMultiplier={zoomMultiplier}
+                  onChangeZoom={setZoomMultiplier}
+                  onFlipCamera={() => {
+                    setFacing((prev) => (prev === 'back' ? 'front' : 'back'));
+                    setZoomMultiplier(1.0);
+                    Haptics.selectionAsync().catch(() => {});
+                  }}
+                />
               )}
 
               </View>
@@ -1126,11 +1285,26 @@ function ShotCoachMainApp() {
 
                   {composePhase === 'ready' && aiResult && (
                     <Pressable style={styles.readyPill} onPress={() => setShowCoachSheet(true)}>
-                      <View style={styles.readyScoreBadge}>
-                        <Text style={styles.readyScoreText}>{aiResult.composition_score}</Text>
+                      <View
+                        style={[
+                          styles.readyScoreBadge,
+                          readyTier && {
+                            borderColor: readyTier.color,
+                            backgroundColor: `${readyTier.color}22`,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.readyScoreText,
+                            readyTier && { color: readyTier.color },
+                          ]}
+                        >
+                          {aiResult.composition_score}
+                        </Text>
                       </View>
-                      <Text style={styles.readyPillText} numberOfLines={2}>
-                        {readyShortLine}
+                      <Text style={styles.readyPillText} numberOfLines={1}>
+                        {readyRubricSummary}
                       </Text>
                       <Ionicons name="chevron-forward" size={14} color="rgba(255,255,255,0.7)" />
                     </Pressable>
@@ -1181,12 +1355,7 @@ function ShotCoachMainApp() {
                 {composePhase === 'ready' && aiResult ? (
                   <ComposeBottomStrip
                     result={aiResult}
-                    activePoseId={activePoseId}
                     isSpeaking={isSpeaking}
-                    onSelectPose={(id) => {
-                      setActivePoseId((prev) => (prev === id ? null : id));
-                      Haptics.selectionAsync().catch(() => {});
-                    }}
                     onSpeakPrompt={() => speakVietnamese(aiResult.subject_voice_prompt)}
                     onOpenDetails={() => setShowCoachSheet(true)}
                   />
@@ -1199,8 +1368,8 @@ function ShotCoachMainApp() {
                     />
                     <Text style={styles.tipPillText} numberOfLines={1}>
                       {focusLocked
-                        ? 'Đã khóa nét — bấm "AI Compose" để căn góc'
-                        : 'Đã chọn chủ thể — kéo mặt trời chỉnh sáng'}
+                        ? 'Đã khóa AE/AF — vuốt dọc chỉnh sáng, chạm chỗ khác mở khóa'
+                        : 'Nhấn giữ để khóa AE/AF · Vuốt dọc chỉnh sáng'}
                     </Text>
                   </View>
                 ) : isComposeMode && settings.showTopicTips ? (
@@ -1256,7 +1425,7 @@ function ShotCoachMainApp() {
                   <View style={styles.composeLensBar}>
                     <Text style={styles.composeZoomLabel}>
                       {aiResult && composePhase === 'ready'
-                        ? `Khung đề xuất · ${aiResult.recommended_zoom.toFixed(1)}x`
+                        ? `Khung đề xuất · ${zoomMultiplier.toFixed(1)}x (${hardwareZoom.activePhysicalLabel})`
                         : 'Chế độ AI Compose'}
                     </Text>
                   </View>
@@ -1378,6 +1547,7 @@ function ShotCoachMainApp() {
           skillsVersion={skillsBundle.version}
           skillsSource={skillsSource}
           syncingSkills={syncingSkills}
+          detectedCamerasSummary={detectedCamerasSummary}
           onSyncSkills={() => {
             handleSyncSkills();
           }}
@@ -1417,16 +1587,17 @@ function ShotCoachMainApp() {
         skillsVersion={skillsBundle.version}
         syncing={syncingSkills}
         onSelectProfile={(profile: PhotographerProfile) => {
+          const safeRatio = getAspectRatioMeta(profile.recommendedRatio).id;
           setActiveProfileId(profile.id);
           setContextHint(profile.contextHint);
-          setAspectRatio(profile.recommendedRatio);
+          setAspectRatio(safeRatio);
           setAperture(profile.recommendedAperture);
           setGridMode(profile.recommendedGrid);
           applyLens(profile.recommendedLens);
           persistSettings({
             ...settings,
             activeProfileId: profile.id,
-            defaultAspectRatio: profile.recommendedRatio,
+            defaultAspectRatio: safeRatio,
             defaultAperture: profile.recommendedAperture,
             defaultGrid: profile.recommendedGrid,
           });
@@ -1443,13 +1614,14 @@ function ShotCoachMainApp() {
         profile={activeProfile}
         onClose={() => setShowTopicTip(false)}
         onApplyPreset={({ ratio, aperture: nextAperture, lens: nextLens, grid: nextGrid }) => {
-          setAspectRatio(ratio);
+          const safeRatio = getAspectRatioMeta(ratio).id;
+          setAspectRatio(safeRatio);
           setAperture(nextAperture);
           setGridMode(nextGrid);
           applyLens(nextLens);
           persistSettings({
             ...settings,
-            defaultAspectRatio: ratio,
+            defaultAspectRatio: safeRatio,
             defaultAperture: nextAperture,
             defaultGrid: nextGrid,
           });
