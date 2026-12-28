@@ -18,6 +18,7 @@ import {
   NormalizedPoint,
   PhotographerProfile,
   RubricBreakdown,
+  ScoringDebugInfo,
   SkillsBundle,
   TasteProfile,
 } from '../types';
@@ -102,6 +103,31 @@ function normalizeRubric(raw: unknown): RubricBreakdown | undefined {
     return undefined;
   }
   return { composition, background_clean, lighting, angle_pose };
+}
+
+function normalizeScoringDebug(raw: unknown): ScoringDebugInfo | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const r = raw as Record<string, unknown>;
+  const composition_style =
+    typeof r.composition_style === 'string' && r.composition_style.trim()
+      ? r.composition_style.trim()
+      : 'Chưa xác định';
+  return {
+    composition_style,
+    composition_reason:
+      typeof r.composition_reason === 'string' ? r.composition_reason.trim() : '',
+    background_reason:
+      typeof r.background_reason === 'string' ? r.background_reason.trim() : '',
+    lighting_reason: typeof r.lighting_reason === 'string' ? r.lighting_reason.trim() : '',
+    angle_pose_reason:
+      typeof r.angle_pose_reason === 'string' ? r.angle_pose_reason.trim() : '',
+    penalties_applied:
+      typeof r.penalties_applied === 'string' && r.penalties_applied.trim()
+        ? r.penalties_applied.trim()
+        : 'Không có lỗi cứng',
+    zoom_crop_reason:
+      typeof r.zoom_crop_reason === 'string' ? r.zoom_crop_reason.trim() : '',
+  };
 }
 
 function normalizeRecommendedFilter(
@@ -478,6 +504,7 @@ export async function analyzeCameraFrame(input: AnalyzeFrameInput): Promise<AICo
       skills_version:
         typeof data.skills_version === 'string' ? data.skills_version : bundle.version,
       rubric_note: typeof data.rubric_note === 'string' ? data.rubric_note : undefined,
+      scoring_debug: normalizeScoringDebug(data.scoring_debug),
       topic_tip: typeof data.topic_tip === 'string' ? data.topic_tip : profile.shortTip,
       recommended_filter: normalizeRecommendedFilter(
         data.recommended_filter,

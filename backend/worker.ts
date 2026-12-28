@@ -306,7 +306,12 @@ Quy tắc tọa độ [0..1000]:
 6. target_pitch_deg: PHẢI khớp với recommended_angle thực tế (top_down: -75..-90; high_angle: -25..-50; eye_level: -8..+8; low_angle: +10..+20). Không bắt dựng thẳng 0° nếu user đang chụp thú cưng/món ăn từ trên xuống.
 7. has_person: true nếu có người rõ trong khung, false nếu chỉ là đồ vật/cảnh/đồ ăn.
 8. recommended_filter: đề xuất 1 bộ thông số chỉnh màu ảnh tự nhiên hợp ánh sáng ảnh & phong cách (${styleObj?.label || 'Tự nhiên'}): name (tên filter ngắn 2–4 chữ), reason (lý do <= 12 chữ), brightness (-0.25..0.25), contrast (0.8..1.35), saturation (0.6..1.35), warmth (-0.2..0.2, dương là ấm), fade (0..0.18).
-9. Câu chữ tiếng Việt cực ngắn (tối đa 14–18 chữ).`;
+9. Câu chữ tiếng Việt cực ngắn (tối đa 14–18 chữ).
+10. scoring_debug (bắt buộc trả đầy đủ để debug & tinh chỉnh skill):
+   - composition_style: gọi đúng tên bố cục đang áp dụng/chấm (vd: "Quy tắc 1/3", "Điểm vàng", "Đường dẫn", "Trung tâm", "Đối xứng", "Khung trong khung", "Khoảng trống âm", "Cận cảnh lấp đầy").
+   - composition_reason, background_reason, lighting_reason, angle_pose_reason: lý do cụ thể vì sao chấm đúng điểm đó cho từng trục (nêu rõ vật thể/lỗi thấy trong ảnh, KHÔNG viết chung chung kiểu "ổn/đẹp").
+   - penalties_applied: ghi rõ lỗi cứng nào trong hardPenalties đã bị trừ (hoặc "Không có lỗi cứng").
+   - zoom_crop_reason: giải thích vì sao chọn mức recommended_zoom & best_crop đó (hoặc vì sao giữ nguyên toàn khung).`;
 }
 
 export default {
@@ -506,6 +511,7 @@ export default {
         'clutter_boxes',
         'rubric',
         'rubric_note',
+        'scoring_debug',
         'topic_tip',
         'recommended_filter',
         'composition_score',
@@ -559,6 +565,27 @@ export default {
           },
         },
         rubric_note: { type: 'STRING' },
+        scoring_debug: {
+          type: 'OBJECT',
+          required: [
+            'composition_style',
+            'composition_reason',
+            'background_reason',
+            'lighting_reason',
+            'angle_pose_reason',
+            'penalties_applied',
+            'zoom_crop_reason',
+          ],
+          properties: {
+            composition_style: { type: 'STRING' },
+            composition_reason: { type: 'STRING' },
+            background_reason: { type: 'STRING' },
+            lighting_reason: { type: 'STRING' },
+            angle_pose_reason: { type: 'STRING' },
+            penalties_applied: { type: 'STRING' },
+            zoom_crop_reason: { type: 'STRING' },
+          },
+        },
         topic_tip: { type: 'STRING' },
         recommended_filter: {
           type: 'OBJECT',

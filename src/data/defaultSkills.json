@@ -157,7 +157,7 @@
       ],
       "avoid": "Tránh flash trực diện và tránh hậu cảnh bừa bộn nhiều màu rối mắt.",
       "aiCriteria": "RẤT KHẮT KHE về độ sạch nền và sự tinh gọn của chủ thể: đồ uống/sản phẩm đặt cân đối, có khoảng thở, góc nghiêng tôn hình khối (35–45° hoặc 90°), ánh sáng xéo làm nổi chất liệu.",
-      "hardPenalties": "Lộ quần áo rối, rác, giấy ăn nhàu, dây sạc hoặc đồ bừa bộn phía sau -> background_clean <= 12! Flash gắt chói phản quang -> lighting <= 14.",
+      "hardPenalties": "Lộ quần áo rối, rác, giấy ăn nhàu, dây sạc hoặc bàn ghế/nền gạch lộn xộn phía sau -> background_clean <= 12! Chủ thể quá nhỏ lọt thỏm giữa nền/sàn trống thừa -> composition <= 14. Flash gắt chói phản quang -> lighting <= 14.",
       "rubricWeights": {
         "composition": 25,
         "background_clean": 35,

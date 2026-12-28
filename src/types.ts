@@ -151,6 +151,16 @@ export interface AIFilterRecommendation {
   fade: number;       // 0..0.18
 }
 
+export interface ScoringDebugInfo {
+  composition_style: string;
+  composition_reason: string;
+  background_reason: string;
+  lighting_reason: string;
+  angle_pose_reason: string;
+  penalties_applied: string;
+  zoom_crop_reason: string;
+}
+
 export interface AICoachResult {
   source: 'cloud_ai' | 'demo_mode';
   scene_detected: string;
@@ -158,7 +168,7 @@ export interface AICoachResult {
   lighting_note: string;
   one_line_reason: string;
   recommended_lens: RecommendedLens;
-  /** Suggested digital/optical zoom multiplier relative to current preview (1.0 - 2.6) */
+  /** Suggested digital/optical zoom multiplier relative to current preview (0.5 - 5.0) */
   recommended_zoom: number;
   recommended_angle: CameraAngleType;
   recommended_angle_label: string;
@@ -178,6 +188,7 @@ export interface AICoachResult {
   profile_name?: string;
   skills_version?: string;
   rubric_note?: string;
+  scoring_debug?: ScoringDebugInfo;
   topic_tip?: string;
   recommended_filter?: AIFilterRecommendation;
   angle_tip: string;
