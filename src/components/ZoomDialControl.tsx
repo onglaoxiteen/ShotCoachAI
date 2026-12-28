@@ -216,6 +216,7 @@ interface ZoomDialControlProps {
   zoomMultiplier: number;
   onChangeZoom: (nextMultiplier: number) => void;
   onFlipCamera: () => void;
+  showFlipButton?: boolean;
 }
 
 export const ZoomDialControl: React.FC<ZoomDialControlProps> = ({
@@ -224,6 +225,7 @@ export const ZoomDialControl: React.FC<ZoomDialControlProps> = ({
   zoomMultiplier,
   onChangeZoom,
   onFlipCamera,
+  showFlipButton = true,
 }) => {
   const [dialOpen, setDialOpen] = useState(false);
   const [mountDial, setMountDial] = useState(false);
@@ -605,9 +607,15 @@ export const ZoomDialControl: React.FC<ZoomDialControlProps> = ({
         </Animated.View>
       )}
 
-      {/* Always-visible compact lens pill cluster + camera flip button (outside viewfinder so 9:16 never hides it!) */}
-      <View style={styles.compactRow} pointerEvents="box-none">
-        <View style={styles.utilSpacer} pointerEvents="none" />
+      {/* Always-visible compact transparent lens row (sits cleanly as tier 2 over viewfinder!) */}
+      <View
+        style={[
+          styles.compactRow,
+          !showFlipButton && styles.compactRowCentered,
+        ]}
+        pointerEvents="box-none"
+      >
+        {showFlipButton && <View style={styles.utilSpacer} pointerEvents="none" />}
 
         <Animated.View
           style={[styles.lensCluster, { opacity: compactOpacity }]}
@@ -631,11 +639,13 @@ export const ZoomDialControl: React.FC<ZoomDialControlProps> = ({
           })}
         </Animated.View>
 
-        <Animated.View style={{ opacity: compactOpacity }}>
-          <Pressable style={styles.utilCircle} onPress={onFlipCamera}>
-            <Ionicons name="camera-reverse-outline" size={19} color="rgba(255,255,255,0.92)" />
-          </Pressable>
-        </Animated.View>
+        {showFlipButton && (
+          <Animated.View style={{ opacity: compactOpacity }}>
+            <Pressable style={styles.utilCircle} onPress={onFlipCamera}>
+              <Ionicons name="camera-reverse-outline" size={19} color="rgba(255,255,255,0.92)" />
+            </Pressable>
+          </Animated.View>
+        )}
       </View>
     </View>
   );
@@ -654,13 +664,14 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 14,
   },
+  compactRowCentered: {
+    justifyContent: 'center',
+  },
   utilCircle: {
     width: 34,
     height: 34,
     borderRadius: 17,
-    backgroundColor: 'rgba(14,14,18,0.62)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.16)',
+    backgroundColor: 'transparent',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -671,36 +682,43 @@ const styles = StyleSheet.create({
   lensCluster: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(14,14,18,0.64)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.16)',
+    backgroundColor: 'transparent',
     borderRadius: 999,
-    padding: 3,
-    gap: 2,
+    paddingVertical: 2,
+    paddingHorizontal: 2,
+    gap: 8,
   },
   lensBtn: {
     minWidth: 32,
-    height: 27,
-    paddingHorizontal: 8,
+    height: 28,
+    paddingHorizontal: 7,
     borderRadius: 999,
     alignItems: 'center',
     justifyContent: 'center',
   },
   lensBtnActive: {
-    backgroundColor: 'rgba(42,42,48,0.9)',
+    backgroundColor: 'transparent',
+    borderWidth: 1,
+    borderColor: 'rgba(245,196,81,0.65)',
     paddingHorizontal: 10,
   },
   lensText: {
-    color: 'rgba(255,255,255,0.82)',
-    fontSize: 11.5,
+    color: 'rgba(255,255,255,0.9)',
+    fontSize: 12,
     fontWeight: '400',
     fontVariant: ['tabular-nums'],
+    textShadowColor: 'rgba(0,0,0,0.72)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 3,
   },
   lensTextActive: {
     color: '#F5C451',
-    fontSize: 12,
+    fontSize: 12.5,
     fontWeight: '500',
     fontVariant: ['tabular-nums'],
+    textShadowColor: 'rgba(0,0,0,0.75)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 3,
   },
   arcOverlay: {
     position: 'absolute',
