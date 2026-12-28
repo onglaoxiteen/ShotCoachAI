@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Alert,
   Animated,
+  Easing,
   LayoutChangeEvent,
   PanResponder,
   Platform,
@@ -325,7 +326,7 @@ function ShotCoachMainApp() {
     setViewSize({ width, height });
   };
 
-  // Exact WYSIWYG frame matching selected aspect ratio (3:4, 1:1, 9:16, 16:9)
+  // Exact WYSIWYG frame matching selected aspect ratio (3:4, 1:1, 9:16)
   const stageFrame = useMemo(() => {
     const { width: vw, height: vh } = viewportSize;
     if (vw <= 0 || vh <= 0) return null;
@@ -337,6 +338,34 @@ function ShotCoachMainApp() {
     const width = vw;
     return { width, height: width / targetRatio };
   }, [aspectRatio, viewportSize]);
+
+  const stageAnimW = useRef(new Animated.Value(0)).current;
+  const stageAnimH = useRef(new Animated.Value(0)).current;
+  const stageAnimInitRef = useRef(false);
+
+  useEffect(() => {
+    if (!stageFrame) return;
+    if (!stageAnimInitRef.current) {
+      stageAnimInitRef.current = true;
+      stageAnimW.setValue(stageFrame.width);
+      stageAnimH.setValue(stageFrame.height);
+      return;
+    }
+    Animated.parallel([
+      Animated.timing(stageAnimW, {
+        toValue: stageFrame.width,
+        duration: 240,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: false,
+      }),
+      Animated.timing(stageAnimH, {
+        toValue: stageFrame.height,
+        duration: 240,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: false,
+      }),
+    ]).start();
+  }, [stageAnimH, stageAnimW, stageFrame]);
 
   const syncAvailableLenses = useCallback(
     (lenses: LensInfo[]) => {
@@ -1030,16 +1059,16 @@ function ShotCoachMainApp() {
                     }
                   : {
                       paddingTop: insets.top + 42,
-                      paddingBottom: insets.bottom + (aspectRatio === '3:4' ? 188 : 154),
+                      paddingBottom: insets.bottom + 188,
                     },
               ]}
             >
               <View style={styles.stageBounds} onLayout={handleViewportLayout}>
-              <View
+              <Animated.View
                 style={[
                   styles.cameraStage,
                   stageFrame
-                    ? { width: stageFrame.width, height: stageFrame.height }
+                    ? { width: stageAnimW, height: stageAnimH }
                     : styles.cameraStageFallback,
                 ]}
                 onLayout={handleLayout}
@@ -1130,7 +1159,7 @@ function ShotCoachMainApp() {
                 </View>
               )}
 
-              </View>
+              </Animated.View>
               </View>
             </View>
 
@@ -1235,20 +1264,9 @@ function ShotCoachMainApp() {
                   />
                 )}
 
-                {/* Tầng 1 (lower tier): Transparent Camera Controls + Flip Camera */}
+                {/* Tầng 1 (lower tier): Transparent Camera Controls + Flip Camera (fixed width across all ratios) */}
                 {!isComposeMode && (
-                  <View
-                    style={[
-                      styles.transparentControlsBar,
-                      aspectRatio === '9:16' && stageFrame
-                        ? {
-                            width: stageFrame.width,
-                            paddingHorizontal: 6,
-                            justifyContent: 'space-between',
-                          }
-                        : null,
-                    ]}
-                  >
+                  <View style={styles.transparentControlsBar}>
                     <Pressable style={styles.topChip} onPress={cycleFlash}>
                       <Ionicons
                         name={
@@ -1766,10 +1784,12 @@ const styles = StyleSheet.create({
   },
   transparentControlsBar: {
     width: '100%',
+    maxWidth: 316,
+    alignSelf: 'center',
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-around',
-    paddingHorizontal: 10,
+    justifyContent: 'space-between',
+    paddingHorizontal: 6,
     paddingVertical: 2,
     backgroundColor: 'transparent',
   },
