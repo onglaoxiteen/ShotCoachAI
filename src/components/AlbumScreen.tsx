@@ -29,6 +29,7 @@ import { getApertureMeta } from '../data/photoSkills';
 import { DraftPhoto, getScoreTier } from '../types';
 import { CropEditorOverlay } from './CropEditorOverlay';
 import { exportFilteredSvgToJpeg, FilteredPhotoView } from './FilteredPhotoView';
+import { AIDebugCard } from './AIDebugCard';
 import { RubricBreakdownCard } from './RubricBreakdownCard';
 
 interface AlbumScreenProps {
@@ -1047,6 +1048,7 @@ export const AlbumScreen: React.FC<AlbumScreenProps> = ({
                           <Ionicons name="warning-outline" size={14} color="#FB7185" />
                           <Text style={styles.warnText}>{result.avoid_warning}</Text>
                         </View>
+                        <AIDebugCard result={result} />
                       </ScrollView>
                     )}
                   </>

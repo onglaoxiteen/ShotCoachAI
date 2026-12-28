@@ -298,9 +298,11 @@ Quy tắc tọa độ [0..1000]:
 1. subject_point: tâm chủ thể chính.
 2. best_crop: **KHÔNG bắt buộc phải crop!** CHỈ thu gọn best_crop khi thực sự cần cắt bỏ rìa rối/vật thừa hoặc sửa lệch để TĂNG điểm bố cục/hậu cảnh. Nếu ảnh gốc đã cân đối, sạch sẽ, hoặc tận dụng khoảng trống âm (negative space / bầu trời / biển / tối giản) đẹp (đặc biệt khi điểm >= 82 và clutter_boxes rỗng) thì BẮT BUỘC giữ nguyên toàn khung (ymin: 0, xmin: 0, ymax: 1000, xmax: 1000).
 3. recommended_lens & recommended_zoom (0.5 đến 5.0): TỰ CÂN NHẮC tiêu cự chính xác và trả về **bất kỳ số thập phân nào phù hợp** (vd: 0.5, 0.8, 1.0, 1.3, 1.7, 2.3, 2.5, 3.2...). KHÔNG khóa cứng ở 1.2x hay 2.0x!
+   - Công thức BẮT BUỘC khớp best_crop: recommended_zoom ≈ 1000 / max(best_crop.xmax - best_crop.xmin, best_crop.ymax - best_crop.ymin).
    - Nếu khung gốc đã đẹp, không cần crop/zoom → giữ recommended_zoom = 1.0.
    - Nếu cảnh rộng / phòng hẹp cần lấy bao quát → recommended_lens = "0.5x", recommended_zoom từ 0.5 đến 0.9.
-   - Nếu cần tiến sát/cô lập chủ thể & cắt nền rối → chọn đúng tỉ lệ zoom tương ứng best_crop (vd 1.4, 1.8, 2.3, 2.5, 3.1...); recommended_lens = "2x" nếu zoom >= 1.8, "1x" nếu 1.0..1.79.
+   - Nếu background_clean <= 14 hoặc có clutter_boxes (bàn ghế/rác/đồ thừa quanh chủ thể), PHẢI zoom dứt khoát (thường 1.8x–3.0x tùy kích thước chủ thể trong khung) để CẮT HẲN vật thừa khỏi 4 rìa, KHÔNG đề xuất zoom quá nhỏ 1.2x–1.5x nếu vật thừa vẫn còn lọt trong khung!
+   - recommended_lens = "2x" nếu zoom >= 1.8, "1x" nếu 1.0..1.79.
 4. clutter_boxes: tối đa 2 vùng rối thực sự thấy trong ảnh (rỗng [] nếu nền sạch).
 5. recommended_aperture: ['off','f1.4','f2.0','f2.8','f4.0','f8.0'].
 6. target_pitch_deg: PHẢI khớp với recommended_angle thực tế (top_down: -75..-90; high_angle: -25..-50; eye_level: -8..+8; low_angle: +10..+20). Không bắt dựng thẳng 0° nếu user đang chụp thú cưng/món ăn từ trên xuống.
