@@ -162,6 +162,14 @@ export const ComposeBottomStrip: React.FC<ComposeBottomStripProps> = ({
 
   const active = diagnoses[diagIdx % diagnoses.length] ?? diagnoses[0];
   const hasMultiple = diagnoses.length > 1;
+  const totalTierColor =
+    result.composition_score >= 85
+      ? '#34D399'
+      : result.composition_score >= 73
+        ? '#5EEAD4'
+        : result.composition_score >= 58
+          ? '#F5C451'
+          : '#FB7185';
 
   return (
     <View style={styles.row}>
@@ -177,21 +185,31 @@ export const ComposeBottomStrip: React.FC<ComposeBottomStripProps> = ({
         }}
       >
         <View style={styles.headerRow}>
-          <View style={[styles.axisBadge, { backgroundColor: `${active.color}22` }]}>
-            <Ionicons
-              name={active.isWeak ? 'alert-circle' : 'sparkles'}
-              size={12}
-              color={active.color}
-            />
-            <Text style={[styles.axisBadgeText, { color: active.color }]}>
-              {active.isWeak ? 'Điểm thấp: ' : 'Tinh chỉnh: '}
-              {active.label} {active.score}/25
-            </Text>
+          <View style={styles.headerLeft}>
+            <View
+              style={[
+                styles.totalScorePill,
+                { borderColor: totalTierColor, backgroundColor: `${totalTierColor}20` },
+              ]}
+            >
+              <Text style={[styles.totalScoreText, { color: totalTierColor }]}>
+                {result.composition_score}
+              </Text>
+            </View>
+            <View style={[styles.axisBadge, { backgroundColor: `${active.color}22` }]}>
+              <Ionicons
+                name={active.isWeak ? 'alert-circle' : 'sparkles'}
+                size={11}
+                color={active.color}
+              />
+              <Text style={[styles.axisBadgeText, { color: active.color }]} numberOfLines={1}>
+                {active.label} {active.score}/25
+              </Text>
+            </View>
           </View>
 
           <Text style={styles.metaHint} numberOfLines={1}>
-            {result.recommended_angle_label}
-            {hasMultiple ? ` · ${(diagIdx % diagnoses.length) + 1}/${diagnoses.length} ↻` : ''}
+            {hasMultiple ? `${(diagIdx % diagnoses.length) + 1}/${diagnoses.length} ↻` : result.recommended_angle_label}
           </Text>
         </View>
 
@@ -251,6 +269,26 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 6,
     marginBottom: 1,
+  },
+  headerLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    flexShrink: 1,
+  },
+  totalScorePill: {
+    minWidth: 26,
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+    borderRadius: 6,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  totalScoreText: {
+    fontSize: 10.5,
+    fontWeight: '800',
+    fontVariant: ['tabular-nums'],
   },
   axisBadge: {
     flexDirection: 'row',

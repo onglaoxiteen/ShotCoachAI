@@ -418,10 +418,13 @@ export async function analyzeCameraFrame(input: AnalyzeFrameInput): Promise<AICo
       (bestCrop.xmax - bestCrop.xmin) / 1000,
       (bestCrop.ymax - bestCrop.ymin) / 1000,
     );
-    const derivedZoom = clamp(1 / Math.max(0.42, cropSpan), 1.0, 2.4);
+    const derivedZoom =
+      lens === '0.5x'
+        ? 0.5
+        : clamp(1 / Math.max(0.32, cropSpan), 1.0, lens === '2x' ? 3.0 : 2.4);
     const recommendedZoom =
       typeof data.recommended_zoom === 'number'
-        ? Number(clamp(data.recommended_zoom, 1.0, 2.6).toFixed(2))
+        ? Number(clamp(data.recommended_zoom, 0.5, 5.0).toFixed(2))
         : Number(derivedZoom.toFixed(2));
 
     let targetPitchDeg =

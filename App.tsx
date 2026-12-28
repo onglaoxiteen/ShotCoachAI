@@ -83,7 +83,6 @@ import {
   AspectRatioOption,
   ContextHint,
   DraftPhoto,
-  getScoreTier,
   GridMode,
   NormalizedPoint,
   PhotographerProfile,
@@ -656,8 +655,15 @@ function ShotCoachMainApp() {
     setComposePhase('zoom_frame');
     if (aiResult) {
       setGridMode(aiResult.recommended_grid);
-      const baseMult = Math.max(1.0, preComposeZoomRef.current);
-      smoothZoomToMultiplier(baseMult * aiResult.recommended_zoom);
+      let targetMult = aiResult.recommended_zoom;
+      if (aiResult.recommended_lens === '0.5x') {
+        targetMult = 0.5;
+      } else if (aiResult.recommended_lens === '2x') {
+        targetMult = Math.max(2.0, Math.min(3.5, aiResult.recommended_zoom));
+      } else {
+        targetMult = Math.max(1.0, Math.min(2.6, aiResult.recommended_zoom));
+      }
+      smoothZoomToMultiplier(targetMult);
     }
   }, [aiResult, smoothZoomToMultiplier]);
 
@@ -975,10 +981,6 @@ function ShotCoachMainApp() {
 
   const evOverlayOpacity = Math.abs(evValue) * 0.14;
   const evOverlayColor = evValue >= 0 ? 'rgba(255,255,245,1)' : 'rgba(0,0,0,1)';
-  const readyTier = aiResult ? getScoreTier(aiResult.composition_score) : null;
-  const readyRubricSummary = aiResult?.rubric
-    ? `Bố cục ${aiResult.rubric.composition} · Nền ${aiResult.rubric.background_clean} · Sáng ${aiResult.rubric.lighting} · Góc ${aiResult.rubric.angle_pose}`
-    : aiResult?.one_line_reason || '';
 
   const showFloatingTabBar =
     !(activeTab === 'camera' && isComposeMode) &&
@@ -1022,8 +1024,9 @@ function ShotCoachMainApp() {
                 styles.cameraViewport,
                 isComposeMode
                   ? {
-                      paddingTop: insets.top + 86,
-                      paddingBottom: insets.bottom + 190,
+                      paddingTop: insets.top + 8,
+                      paddingBottom:
+                        insets.bottom + (composePhase === 'ready' && aiResult ? 228 : 172),
                     }
                   : {
                       paddingTop: insets.top + 48,
@@ -1248,71 +1251,7 @@ function ShotCoachMainApp() {
                     />
                   </View>
                 </>
-              ) : (
-                <>
-                  <View style={styles.composeTopBar}>
-                    <View style={styles.composeBadgePill}>
-                      <Ionicons name="sparkles" size={13} color="#5EEAD4" />
-                      <Text style={styles.composeBadgeText} numberOfLines={1}>
-                        {composePhase === 'scanning'
-                          ? 'Đang phân tích...'
-                          : aiResult?.scene_detected || 'AI Compose'}
-                      </Text>
-                    </View>
-                    <View style={styles.composeTopActions}>
-                      {settings.showTopicTips && (
-                        <Pressable
-                          style={styles.composeMiniBtn}
-                          onPress={() => {
-                            setShowTopicTip(true);
-                            Haptics.selectionAsync().catch(() => {});
-                          }}
-                        >
-                          <Ionicons name="bulb-outline" size={16} color={activeProfile.badgeColor} />
-                        </Pressable>
-                      )}
-                      {composePhase !== 'scanning' && (
-                        <Pressable
-                          style={styles.composeMiniBtn}
-                          onPress={() => runLiveCompose()}
-                        >
-                          <Ionicons name="refresh" size={16} color="#FFFFFF" />
-                        </Pressable>
-                      )}
-                      <Pressable style={styles.composeMiniBtn} onPress={handleExitCompose}>
-                        <Ionicons name="close" size={18} color="#FFFFFF" />
-                      </Pressable>
-                    </View>
-                  </View>
-
-                  {composePhase === 'ready' && aiResult && (
-                    <Pressable style={styles.readyPill} onPress={() => setShowCoachSheet(true)}>
-                      <View
-                        style={[
-                          styles.readyScoreBadge,
-                          readyTier && {
-                            borderColor: readyTier.color,
-                            backgroundColor: `${readyTier.color}22`,
-                          },
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.readyScoreText,
-                            readyTier && { color: readyTier.color },
-                          ]}
-                        >
-                          {aiResult.composition_score}
-                        </Text>
-                      </View>
-                      <Text style={styles.readyPillText} numberOfLines={1}>
-                        {readyRubricSummary}
-                      </Text>
-                      <Ionicons name="chevron-forward" size={14} color="rgba(255,255,255,0.7)" />
-                    </Pressable>
-                  )}
-                </>
-              )}
+              ) : null}
             </SafeAreaView>
 
             {/* Floating Translucent Camera Controls Deck (floatingInfo stacked cleanly above pills!) */}
@@ -1354,7 +1293,7 @@ function ShotCoachMainApp() {
                   </View>
                 )}
 
-                {!isComposeMode ? (
+                {(!isComposeMode || composePhase !== 'scanning') && (
                   <ZoomDialControl
                     facing={facing}
                     availableLenses={availableLenses}
@@ -1366,21 +1305,7 @@ function ShotCoachMainApp() {
                       Haptics.selectionAsync().catch(() => {});
                     }}
                   />
-                ) : settings.showTopicTips && composePhase !== 'ready' ? (
-                  <Pressable
-                    style={styles.topicTipPill}
-                    onPress={() => {
-                      setShowTopicTip(true);
-                      Haptics.selectionAsync().catch(() => {});
-                    }}
-                  >
-                    <Ionicons name="bulb-outline" size={13} color={activeProfile.badgeColor} />
-                    <Text style={styles.topicTipText} numberOfLines={1}>
-                      {activeProfile.shortTip}
-                    </Text>
-                    <Ionicons name="chevron-forward" size={13} color="rgba(255,255,255,0.6)" />
-                  </Pressable>
-                ) : null}
+                )}
               </View>
               <BlurView intensity={48} tint="dark" style={styles.bottomGlassCard}>
                 {!isComposeMode ? (

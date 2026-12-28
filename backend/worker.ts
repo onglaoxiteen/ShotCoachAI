@@ -297,7 +297,10 @@ ${poseList || '- portrait_3_4_angle: Nghiêng vai 45°\n- full_leg_extension: K�
 Quy tắc tọa độ [0..1000]:
 1. subject_point: tâm chủ thể chính.
 2. best_crop: khung cắt ĐẸP NHẤT (gần tỉ lệ ${aspectRatio}, rộng/cao >= 380). Nếu thừa rìa rối thì thu gọn để cắt bỏ.
-3. recommended_zoom: 1.0 đến 2.4 tương ứng best_crop.
+3. recommended_lens & recommended_zoom (0.5 đến 3.5): TỰ CÂN NHẮC tiêu cự tối ưu theo bối cảnh, KHÔNG mặc định trả 1.2x!
+   - Phong cảnh / kiến trúc rộng / phòng hẹp cần lấy rộng → "0.5x", recommended_zoom = 0.5.
+   - Đồ vật / món ăn / ly nước / chân dung cần cô lập chủ thể, cắt nền rối → "2x", recommended_zoom = 2.0 (hoặc 1.6..2.6).
+   - Ảnh nhóm / toàn thân vừa khung → "1x", recommended_zoom = 1.0..1.4.
 4. clutter_boxes: tối đa 2 vùng rối thực sự thấy trong ảnh (rỗng [] nếu nền sạch).
 5. recommended_aperture: ['off','f1.4','f2.0','f2.8','f4.0','f8.0'].
 6. target_pitch_deg: PHẢI khớp với recommended_angle thực tế (top_down: -75..-90; high_angle: -25..-50; eye_level: -8..+8; low_angle: +10..+20). Không bắt dựng thẳng 0° nếu user đang chụp thú cưng/món ăn từ trên xuống.
@@ -520,7 +523,7 @@ export default {
         lighting_note: { type: 'STRING' },
         one_line_reason: { type: 'STRING' },
         recommended_lens: { type: 'STRING', enum: ['0.5x', '1x', '2x'] },
-        recommended_zoom: { type: 'NUMBER', minimum: 1, maximum: 2.6 },
+        recommended_zoom: { type: 'NUMBER', minimum: 0.5, maximum: 3.5 },
         recommended_angle: {
           type: 'STRING',
           enum: ['low_angle', 'eye_level', 'high_angle', 'top_down', 'over_shoulder'],
