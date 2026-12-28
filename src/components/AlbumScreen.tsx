@@ -185,17 +185,20 @@ const PhotoSlide: React.FC<PhotoSlideProps> = React.memo(
               </View>
             ))}
 
-            <View
-              style={[
-                styles.cropBox,
-                {
-                  left: (result.best_crop.xmin / 1000) * rect.width,
-                  top: (result.best_crop.ymin / 1000) * rect.height,
-                  width: ((result.best_crop.xmax - result.best_crop.xmin) / 1000) * rect.width,
-                  height: ((result.best_crop.ymax - result.best_crop.ymin) / 1000) * rect.height,
-                },
-              ]}
-            />
+            {result.best_crop.xmax - result.best_crop.xmin < 940 ||
+            result.best_crop.ymax - result.best_crop.ymin < 940 ? (
+              <View
+                style={[
+                  styles.cropBox,
+                  {
+                    left: (result.best_crop.xmin / 1000) * rect.width,
+                    top: (result.best_crop.ymin / 1000) * rect.height,
+                    width: ((result.best_crop.xmax - result.best_crop.xmin) / 1000) * rect.width,
+                    height: ((result.best_crop.ymax - result.best_crop.ymin) / 1000) * rect.height,
+                  },
+                ]}
+              />
+            ) : null}
           </View>
         )}
       </View>

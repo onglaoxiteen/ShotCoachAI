@@ -296,11 +296,11 @@ ${poseList || '- portrait_3_4_angle: Nghiêng vai 45°\n- full_leg_extension: K�
 
 Quy tắc tọa độ [0..1000]:
 1. subject_point: tâm chủ thể chính.
-2. best_crop: khung cắt ĐẸP NHẤT (gần tỉ lệ ${aspectRatio}, rộng/cao >= 380). Nếu thừa rìa rối thì thu gọn để cắt bỏ.
-3. recommended_lens & recommended_zoom (0.5 đến 3.5): TỰ CÂN NHẮC tiêu cự tối ưu theo bối cảnh, KHÔNG mặc định trả 1.2x!
-   - Phong cảnh / kiến trúc rộng / phòng hẹp cần lấy rộng → "0.5x", recommended_zoom = 0.5.
-   - Đồ vật / món ăn / ly nước / chân dung cần cô lập chủ thể, cắt nền rối → "2x", recommended_zoom = 2.0 (hoặc 1.6..2.6).
-   - Ảnh nhóm / toàn thân vừa khung → "1x", recommended_zoom = 1.0..1.4.
+2. best_crop: **KHÔNG bắt buộc phải crop!** CHỈ thu gọn best_crop khi thực sự cần cắt bỏ rìa rối/vật thừa hoặc sửa lệch để TĂNG điểm bố cục/hậu cảnh. Nếu ảnh gốc đã cân đối, sạch sẽ, hoặc tận dụng khoảng trống âm (negative space / bầu trời / biển / tối giản) đẹp (đặc biệt khi điểm >= 82 và clutter_boxes rỗng) thì BẮT BUỘC giữ nguyên toàn khung (ymin: 0, xmin: 0, ymax: 1000, xmax: 1000).
+3. recommended_lens & recommended_zoom (0.5 đến 5.0): TỰ CÂN NHẮC tiêu cự chính xác và trả về **bất kỳ số thập phân nào phù hợp** (vd: 0.5, 0.8, 1.0, 1.3, 1.7, 2.3, 2.5, 3.2...). KHÔNG khóa cứng ở 1.2x hay 2.0x!
+   - Nếu khung gốc đã đẹp, không cần crop/zoom → giữ recommended_zoom = 1.0.
+   - Nếu cảnh rộng / phòng hẹp cần lấy bao quát → recommended_lens = "0.5x", recommended_zoom từ 0.5 đến 0.9.
+   - Nếu cần tiến sát/cô lập chủ thể & cắt nền rối → chọn đúng tỉ lệ zoom tương ứng best_crop (vd 1.4, 1.8, 2.3, 2.5, 3.1...); recommended_lens = "2x" nếu zoom >= 1.8, "1x" nếu 1.0..1.79.
 4. clutter_boxes: tối đa 2 vùng rối thực sự thấy trong ảnh (rỗng [] nếu nền sạch).
 5. recommended_aperture: ['off','f1.4','f2.0','f2.8','f4.0','f8.0'].
 6. target_pitch_deg: PHẢI khớp với recommended_angle thực tế (top_down: -75..-90; high_angle: -25..-50; eye_level: -8..+8; low_angle: +10..+20). Không bắt dựng thẳng 0° nếu user đang chụp thú cưng/món ăn từ trên xuống.
@@ -523,7 +523,7 @@ export default {
         lighting_note: { type: 'STRING' },
         one_line_reason: { type: 'STRING' },
         recommended_lens: { type: 'STRING', enum: ['0.5x', '1x', '2x'] },
-        recommended_zoom: { type: 'NUMBER', minimum: 0.5, maximum: 3.5 },
+        recommended_zoom: { type: 'NUMBER', minimum: 0.5, maximum: 5.0 },
         recommended_angle: {
           type: 'STRING',
           enum: ['low_angle', 'eye_level', 'high_angle', 'top_down', 'over_shoulder'],

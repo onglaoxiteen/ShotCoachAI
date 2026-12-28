@@ -684,15 +684,8 @@ function ShotCoachMainApp() {
     setComposePhase('zoom_frame');
     if (aiResult) {
       setGridMode(aiResult.recommended_grid);
-      let targetMult = aiResult.recommended_zoom;
-      if (aiResult.recommended_lens === '0.5x') {
-        targetMult = 0.5;
-      } else if (aiResult.recommended_lens === '2x') {
-        targetMult = Math.max(2.0, Math.min(3.5, aiResult.recommended_zoom));
-      } else {
-        targetMult = Math.max(1.0, Math.min(2.6, aiResult.recommended_zoom));
-      }
-      smoothZoomToMultiplier(targetMult);
+      // Respect exact continuous zoom recommended by AI (e.g. 0.8x, 1.0x, 1.4x, 2.3x, 2.5x)
+      smoothZoomToMultiplier(aiResult.recommended_zoom);
     }
   }, [aiResult, smoothZoomToMultiplier]);
 
