@@ -447,15 +447,15 @@ export async function analyzeCameraFrame(input: AnalyzeFrameInput): Promise<AICo
     const derivedZoom =
       lens === '0.5x' && cropSpan >= 0.92
         ? 0.5
-        : clamp(1 / Math.max(0.28, cropSpan), 1.0, 3.5);
+        : clamp(1 / Math.max(0.42, cropSpan), 1.0, 2.4);
 
     let recommendedZoom =
       typeof data.recommended_zoom === 'number'
         ? Number(clamp(data.recommended_zoom, 0.5, 5.0).toFixed(2))
         : Number(derivedZoom.toFixed(2));
 
-    // When AI drew a meaningful tight crop to cut out clutter, don't let a timid 1.2x override the actual crop zoom math
-    if (cropSpan < 0.78 && recommendedZoom < derivedZoom - 0.25) {
+    // Only lift a timid recommended_zoom toward derivedZoom when best_crop is a realistic subject-safe crop
+    if (cropSpan >= 0.42 && cropSpan < 0.78 && recommendedZoom < derivedZoom - 0.25) {
       recommendedZoom = Number(derivedZoom.toFixed(2));
     }
 

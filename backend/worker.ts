@@ -296,14 +296,17 @@ ${poseList || '- portrait_3_4_angle: Nghiêng vai 45°\n- full_leg_extension: K�
 
 Quy tắc tọa độ [0..1000]:
 1. subject_point: tâm chủ thể chính.
-2. best_crop: **KHÔNG bắt buộc phải crop!** CHỈ thu gọn best_crop khi thực sự cần cắt bỏ rìa rối/vật thừa hoặc sửa lệch để TĂNG điểm bố cục/hậu cảnh. Nếu ảnh gốc đã cân đối, sạch sẽ, hoặc tận dụng khoảng trống âm (negative space / bầu trời / biển / tối giản) đẹp (đặc biệt khi điểm >= 82 và clutter_boxes rỗng) thì BẮT BUỘC giữ nguyên toàn khung (ymin: 0, xmin: 0, ymax: 1000, xmax: 1000).
+2. best_crop: **KHÔNG bắt buộc phải crop!**
+   - **BẮT BUỘC bao trọn 100% chủ thể chính** (không bao giờ cắt cụt tay cầm/quai cốc, chữ/logo, đầu, chân, hay chi tiết chính) và chừa khoảng thở tối thiểu 5–10% xung quanh chủ thể.
+   - CHỈ thu gọn best_crop khi còn nhiều nền rối bao quanh VÀ chủ thể thực sự nhỏ trong khung (chiếm < 55% chiều ngang/dọc) sao cho cắt xong vẫn còn nguyên vẹn chủ thể.
+   - Nếu chủ thể chính đã chiếm >= 60% chiều ngang/dọc khung (hoặc ảnh gốc đã cân đối/đẹp, điểm >= 82 và clutter_boxes rỗng) thì BẮT BUỘC giữ nguyên toàn khung (ymin: 0, xmin: 0, ymax: 1000, xmax: 1000) và nhắc người dùng dọn nền hoặc đổi góc thay vì zoom cắt cụt chủ thể!
 3. recommended_lens & recommended_zoom (0.5 đến 5.0): TỰ CÂN NHẮC tiêu cự chính xác và trả về **bất kỳ số thập phân nào phù hợp** (vd: 0.5, 0.8, 1.0, 1.3, 1.7, 2.3, 2.5, 3.2...). KHÔNG khóa cứng ở 1.2x hay 2.0x!
    - Công thức BẮT BUỘC khớp best_crop: recommended_zoom ≈ 1000 / max(best_crop.xmax - best_crop.xmin, best_crop.ymax - best_crop.ymin).
-   - Nếu khung gốc đã đẹp, không cần crop/zoom → giữ recommended_zoom = 1.0.
+   - Nếu khung gốc đã đẹp HOẶC chủ thể đã to trong khung (>= 60%) → giữ recommended_zoom nhẹ (1.0 đến 1.25).
    - Nếu cảnh rộng / phòng hẹp cần lấy bao quát → recommended_lens = "0.5x", recommended_zoom từ 0.5 đến 0.9.
-   - Nếu background_clean <= 14 hoặc có clutter_boxes (bàn ghế/rác/đồ thừa quanh chủ thể), PHẢI zoom dứt khoát (thường 1.8x–3.0x tùy kích thước chủ thể trong khung) để CẮT HẲN vật thừa khỏi 4 rìa, KHÔNG đề xuất zoom quá nhỏ 1.2x–1.5x nếu vật thừa vẫn còn lọt trong khung!
+   - CHỈ khi chủ thể nhỏ trong khung rộng VÀ background_clean <= 14 hoặc có clutter_boxes ở rìa xa chủ thể → mới zoom dứt khoát (1.8x–3.0x) để cắt bỏ vật thừa mà VẪN giữ nguyên vẹn 100% chủ thể.
    - recommended_lens = "2x" nếu zoom >= 1.8, "1x" nếu 1.0..1.79.
-4. clutter_boxes: tối đa 2 vùng rối thực sự thấy trong ảnh (rỗng [] nếu nền sạch).
+4. clutter_boxes: tối đa 2 vùng rối thực sự nằm NGOÀI chủ thể chính (không khoanh trùm lên chủ thể; để rỗng [] nếu nền sạch).
 5. recommended_aperture: ['off','f1.4','f2.0','f2.8','f4.0','f8.0'].
 6. target_pitch_deg: PHẢI khớp với recommended_angle thực tế (top_down: -75..-90; high_angle: -25..-50; eye_level: -8..+8; low_angle: +10..+20). Không bắt dựng thẳng 0° nếu user đang chụp thú cưng/món ăn từ trên xuống.
 7. has_person: true nếu có người rõ trong khung, false nếu chỉ là đồ vật/cảnh/đồ ăn.
