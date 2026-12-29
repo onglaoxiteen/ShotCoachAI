@@ -296,16 +296,14 @@ ${poseList || '- portrait_3_4_angle: Nghiêng vai 45°\n- full_leg_extension: K�
 
 Quy tắc tọa độ [0..1000]:
 1. subject_point: tâm chủ thể chính.
-2. best_crop: **KHÔNG bắt buộc phải crop!**
-   - **BẮT BUỘC bao trọn 100% chủ thể chính** (không bao giờ cắt cụt tay cầm/quai cốc, chữ/logo, đầu, chân, hay chi tiết chính) và chừa khoảng thở tối thiểu 5–10% xung quanh chủ thể.
-   - CHỈ thu gọn best_crop khi còn nhiều nền rối bao quanh VÀ chủ thể thực sự nhỏ trong khung (chiếm < 55% chiều ngang/dọc) sao cho cắt xong vẫn còn nguyên vẹn chủ thể.
-   - Nếu chủ thể chính đã chiếm >= 60% chiều ngang/dọc khung (hoặc ảnh gốc đã cân đối/đẹp, điểm >= 82 và clutter_boxes rỗng) thì BẮT BUỘC giữ nguyên toàn khung (ymin: 0, xmin: 0, ymax: 1000, xmax: 1000) và nhắc người dùng dọn nền hoặc đổi góc thay vì zoom cắt cụt chủ thể!
-3. recommended_lens & recommended_zoom (0.5 đến 5.0): TỰ CÂN NHẮC tiêu cự chính xác và trả về **bất kỳ số thập phân nào phù hợp** (vd: 0.5, 0.8, 1.0, 1.3, 1.7, 2.3, 2.5, 3.2...). KHÔNG khóa cứng ở 1.2x hay 2.0x!
-   - Công thức BẮT BUỘC khớp best_crop: recommended_zoom ≈ 1000 / max(best_crop.xmax - best_crop.xmin, best_crop.ymax - best_crop.ymin).
-   - Nếu khung gốc đã đẹp HOẶC chủ thể đã to trong khung (>= 60%) → giữ recommended_zoom nhẹ (1.0 đến 1.25).
-   - Nếu cảnh rộng / phòng hẹp cần lấy bao quát → recommended_lens = "0.5x", recommended_zoom từ 0.5 đến 0.9.
-   - CHỈ khi chủ thể nhỏ trong khung rộng VÀ background_clean <= 14 hoặc có clutter_boxes ở rìa xa chủ thể → mới zoom dứt khoát (1.8x–3.0x) để cắt bỏ vật thừa mà VẪN giữ nguyên vẹn 100% chủ thể.
-   - recommended_lens = "2x" nếu zoom >= 1.8, "1x" nếu 1.0..1.79.
+2. best_crop: Cân nhắc giữa **giữ không gian** và **cắt gọn tập trung chủ thể** theo đúng hồ sơ ${profile.name} và thực tế bức ảnh:
+   - **Bao trọn chủ thể chính** (không cắt cụt quai cốc, chữ/logo, đầu, bàn chân...) và chừa khoảng thở hợp lý.
+   - **NÊN GIỮ TOÀN KHUNG** (ymin: 0, xmin: 0, ymax: 1000, xmax: 1000) khi không gian xung quanh thực sự kể câu chuyện/tôn chủ thể (phong cảnh, kiến trúc, du lịch, khoảng trống âm đẹp, nền vốn đã sạch gọn).
+   - **NÊN CẮT GỌN / ZOOM SÁT** khi rìa ảnh có vật thể thừa/bàn ghế/rác/nền rối làm giảm điểm, hoặc khi hồ sơ hiện tại (${profile.name}) ưu tiên cô lập chủ thể (vd: chân dung, đồ ăn, ly nước, đồ vật tĩnh).
+3. recommended_lens & recommended_zoom (0.5 đến 5.0): Tự quyết định **bất kỳ số thập phân chính xác nào** (vd: 0.5, 0.8, 1.0, 1.3, 1.7, 2.2, 2.5, 3.0...) khớp đúng với best_crop: recommended_zoom ≈ 1000 / max(best_crop.xmax - best_crop.xmin, best_crop.ymax - best_crop.ymin).
+   - Chỉ giữ 1.0 khi toàn khung thực sự tốt hơn việc zoom (không mặc định giữ 1.0 cho ảnh nền rối).
+   - Chọn 0.5–0.9 (lens "0.5x") khi cần mở rộng không gian (phong cảnh, kiến trúc, phòng hẹp).
+   - Chọn 1.2–3.0+ (lens "1x" nếu < 1.8, "2x" nếu >= 1.8) khi zoom vào giúp loại bỏ rìa rối và làm nổi bật chủ thể rõ ràng hơn.
 4. clutter_boxes: tối đa 2 vùng rối thực sự nằm NGOÀI chủ thể chính (không khoanh trùm lên chủ thể; để rỗng [] nếu nền sạch).
 5. recommended_aperture: ['off','f1.4','f2.0','f2.8','f4.0','f8.0'].
 6. target_pitch_deg: PHẢI khớp với recommended_angle thực tế (top_down: -75..-90; high_angle: -25..-50; eye_level: -8..+8; low_angle: +10..+20). Không bắt dựng thẳng 0° nếu user đang chụp thú cưng/món ăn từ trên xuống.
