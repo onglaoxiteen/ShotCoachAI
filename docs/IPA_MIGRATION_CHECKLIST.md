@@ -97,6 +97,10 @@ Hiện tại app dùng `expo-camera` và đang có các giải pháp tạm (work
     - `NSMicrophoneUsageDescription` (giữ nếu dự định quay video, hoặc bỏ nếu chỉ chụp ảnh).
   - Kiểm tra `assets/icon.png` và splash screen hiển thị đẹp trên màn hình chính iPhone.
 
+- [ ] **Tắt / xóa thẻ `AI Debug` trước khi xuất bản IPA chính thức:**
+  - Thẻ `AI Debug · Cơ sở chấm điểm` (`src/components/AIDebugCard.tsx`) hiện đang giữ lại trong cả `CoachSuggestionSheet.tsx` và `AlbumScreen.tsx` để dễ theo dõi & tinh chỉnh skill khi test.
+  - Khi xuất IPA phát hành: **vô hiệu hóa hoặc gỡ `<AIDebugCard />`** khỏi cả 2 nơi trên (và có thể lược bỏ `scoring_debug` khỏi prompt/schema trong `backend/worker.ts` để giảm token & tăng tốc độ phản hồi).
+
 ---
 
 ## 5. Quy trình xuất IPA & cài qua SideStore (không cần Mac)

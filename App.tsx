@@ -870,7 +870,9 @@ function ShotCoachMainApp() {
           aspectRatio,
           aperture,
           source: 'camera',
-          aiResult: composePhase === 'ready' ? aiResult : null,
+          // Never attach pre-shot AI Compose overlays/score to the newly captured photo;
+          // user can tap "Chấm điểm AI" in Album to analyze the actual saved shot.
+          aiResult: null,
         });
         setDrafts((prev) => [draft, ...prev]);
         recordTopicShot(tasteProfile, contextHint).then(setTasteProfile);
@@ -885,10 +887,8 @@ function ShotCoachMainApp() {
     }
   }, [
     activeProfile.id,
-    aiResult,
     aperture,
     aspectRatio,
-    composePhase,
     contextHint,
     shutterBlink,
     tasteProfile,

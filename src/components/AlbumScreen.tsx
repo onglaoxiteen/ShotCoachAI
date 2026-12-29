@@ -1054,7 +1054,7 @@ export const AlbumScreen: React.FC<AlbumScreenProps> = ({
                   </>
                 ) : (
                   <Text style={styles.unscoredHint}>
-                    Chạm "Chấm điểm AI" bên dưới để xem điểm Rubric 4 trục, vùng cần tránh và mẹo chụp.
+                    Ảnh chưa được chấm điểm. Chạm "Chấm điểm AI" bên dưới để phân tích đúng bức ảnh này (kèm AI Debug & gợi ý lọc màu).
                   </Text>
                 )}
               </Animated.View>
