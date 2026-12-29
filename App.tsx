@@ -1257,10 +1257,10 @@ function ShotCoachMainApp() {
                   />
                 )}
 
-                {/* Tầng 1 (lower tier): Transparent Camera Controls + Flip Camera (fixed width across all ratios) */}
+                {/* Tầng 1 (lower tier): Transparent Camera Controls + Flip Camera (fixed slot widths prevent shifting) */}
                 {!isComposeMode && (
                   <View style={styles.transparentControlsBar}>
-                    <Pressable style={styles.topChip} onPress={cycleFlash}>
+                    <Pressable style={[styles.topChip, styles.slotIcon]} onPress={cycleFlash}>
                       <Ionicons
                         name={
                           flash === 'on'
@@ -1275,8 +1275,9 @@ function ShotCoachMainApp() {
                       />
                     </Pressable>
 
-                    <Pressable style={styles.topChip} onPress={cycleAspectRatio}>
+                    <Pressable style={[styles.topChip, styles.slotRatio]} onPress={cycleAspectRatio}>
                       <Text
+                        numberOfLines={1}
                         style={[
                           styles.topChipText,
                           aspectRatio !== '3:4' && { color: '#5EEAD4' },
@@ -1287,7 +1288,11 @@ function ShotCoachMainApp() {
                     </Pressable>
 
                     <Pressable
-                      style={[styles.topChip, showApertureBar && styles.topChipActive]}
+                      style={[
+                        styles.topChip,
+                        styles.slotAperture,
+                        showApertureBar && styles.topChipActive,
+                      ]}
                       onPress={() => {
                         setShowApertureBar((v) => !v);
                         Haptics.selectionAsync().catch(() => {});
@@ -1300,6 +1305,7 @@ function ShotCoachMainApp() {
                         style={styles.controlIconShadow}
                       />
                       <Text
+                        numberOfLines={1}
                         style={[
                           styles.topChipText,
                           (aperture !== 'off' || showApertureBar) && { color: '#F5C451' },
@@ -1309,17 +1315,19 @@ function ShotCoachMainApp() {
                       </Text>
                     </Pressable>
 
-                    <Pressable style={styles.topChip} onPress={cycleGrid}>
+                    <Pressable style={[styles.topChip, styles.slotGrid]} onPress={cycleGrid}>
                       <Ionicons
                         name="grid-outline"
                         size={15}
                         color="#FFFFFF"
                         style={styles.controlIconShadow}
                       />
-                      <Text style={styles.topChipText}>{GRID_LABELS[gridMode]}</Text>
+                      <Text numberOfLines={1} style={styles.topChipText}>
+                        {GRID_LABELS[gridMode]}
+                      </Text>
                     </Pressable>
 
-                    <Pressable style={styles.topChip} onPress={cycleTimer}>
+                    <Pressable style={[styles.topChip, styles.slotTimer]} onPress={cycleTimer}>
                       <Ionicons
                         name="timer-outline"
                         size={15}
@@ -1327,6 +1335,7 @@ function ShotCoachMainApp() {
                         style={styles.controlIconShadow}
                       />
                       <Text
+                        numberOfLines={1}
                         style={[styles.topChipText, timerSec > 0 && { color: '#F5C451' }]}
                       >
                         {timerSec === 0 ? '0s' : `${timerSec}s`}
@@ -1334,7 +1343,7 @@ function ShotCoachMainApp() {
                     </Pressable>
 
                     <Pressable
-                      style={styles.topChip}
+                      style={[styles.topChip, styles.slotIcon]}
                       onPress={() =>
                         persistSettings({ ...settings, showHorizon: !settings.showHorizon })
                       }
@@ -1348,7 +1357,7 @@ function ShotCoachMainApp() {
                     </Pressable>
 
                     <Pressable
-                      style={styles.topChip}
+                      style={[styles.topChip, styles.slotIcon]}
                       onPress={() => {
                         setFacing((prev) => (prev === 'back' ? 'front' : 'back'));
                         setZoomMultiplier(1.0);
@@ -1777,23 +1786,38 @@ const styles = StyleSheet.create({
   },
   transparentControlsBar: {
     width: '100%',
-    maxWidth: 316,
+    maxWidth: 320,
     alignSelf: 'center',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 6,
+    paddingHorizontal: 4,
     paddingVertical: 2,
     backgroundColor: 'transparent',
   },
   topChip: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 3,
-    paddingHorizontal: 7,
     paddingVertical: 5,
     borderRadius: 999,
     backgroundColor: 'transparent',
+  },
+  slotIcon: {
+    width: 32,
+  },
+  slotRatio: {
+    width: 42,
+  },
+  slotAperture: {
+    width: 58,
+  },
+  slotGrid: {
+    width: 58,
+  },
+  slotTimer: {
+    width: 42,
   },
   topChipActive: {
     backgroundColor: 'rgba(245,196,81,0.18)',

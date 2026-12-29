@@ -35,17 +35,42 @@ export const FilteredPhotoView: React.FC<FilteredPhotoViewProps> = ({
 
   // Keying Svg by filterId forces react-native-svg on iOS to re-apply FeColorMatrix immediately
   // whenever switching directly from one filter to another without resetting to Original first.
+  // Explicit viewBox + userSpaceOnUse filterUnits ensures iOS RNSVGFilter's CIBlendWithMask
+  // never clips or renders transparent/blank during toDataURL export.
   return (
-    <Svg key={filterId} ref={svgRef} width={width} height={height}>
+    <Svg
+      key={filterId}
+      ref={svgRef}
+      width={width}
+      height={height}
+      viewBox={`0 0 ${width} ${height}`}
+    >
       {colorMatrix ? (
         <Defs>
-          <Filter id={filterId}>
-            <FeColorMatrix type="matrix" values={colorMatrix} />
+          <Filter
+            id={filterId}
+            x={0}
+            y={0}
+            width={width}
+            height={height}
+            filterUnits="userSpaceOnUse"
+            primitiveUnits="userSpaceOnUse"
+          >
+            <FeColorMatrix
+              x={0}
+              y={0}
+              width={width}
+              height={height}
+              type="matrix"
+              values={colorMatrix}
+            />
           </Filter>
         </Defs>
       ) : null}
       <SvgImage
         href={{ uri }}
+        x={0}
+        y={0}
         width={width}
         height={height}
         preserveAspectRatio="xMidYMid slice"
@@ -57,32 +82,32 @@ export const FilteredPhotoView: React.FC<FilteredPhotoViewProps> = ({
 
 export async function exportFilteredSvgToJpeg(
   svgInstance: Svg | null,
-  naturalW: number,
-  naturalH: number,
+  _naturalW: number,
+  _naturalH: number,
 ): Promise<string> {
   if (!svgInstance || typeof svgInstance.toDataURL !== 'function') {
     throw new Error('Không thể khởi tạo bộ xuất màu ảnh.');
   }
 
-  const maxSide = 1280;
-  const ratio = naturalW > 0 && naturalH > 0 ? naturalW / naturalH : 3 / 4;
-  const exportW = ratio >= 1 ? maxSide : Math.round(maxSide * ratio);
-  const exportH = ratio >= 1 ? Math.round(maxSide / ratio) : maxSide;
+  // Wait 2 frames so any newly switched filterId / FeColorMatrix finishes mounting on iOS
+  await new Promise<void>((resolve) =>
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+  );
 
+  // Do NOT pass mismatched { width, height } options to toDataURL on iOS:
+  // RNSVGSvgView already renders at native Retina scale (3x on iPhone => ~1080x1440px),
+  // and keeping bounds identical to preview prevents RNSVGFilter from returning a blank white mask.
   const base64Png = await new Promise<string>((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('Xuất màu ảnh quá thời gian.')), 8000);
     try {
-      svgInstance.toDataURL(
-        (b64: string) => {
-          clearTimeout(timer);
-          if (!b64) {
-            reject(new Error('Không xuất được dữ liệu ảnh đã chỉnh màu.'));
-          } else {
-            resolve(b64);
-          }
-        },
-        { width: exportW, height: exportH },
-      );
+      svgInstance.toDataURL((b64: string) => {
+        clearTimeout(timer);
+        if (!b64) {
+          reject(new Error('Không xuất được dữ liệu ảnh đã chỉnh màu.'));
+        } else {
+          resolve(b64);
+        }
+      });
     } catch (err) {
       clearTimeout(timer);
       reject(err);
@@ -90,6 +115,11 @@ export async function exportFilteredSvgToJpeg(
   });
 
   const cleanBase64 = base64Png.replace(/^data:image\/\w+;base64,/, '');
+  // Guard against accidental blank/transparent PNG exports (which flatten to solid white JPEG)
+  if (cleanBase64.length < 24000) {
+    throw new Error('Ảnh xuất ra bị trống — hãy thử chạm lại bộ lọc rồi lưu.');
+  }
+
   const tmpPng = new File(Paths.cache, `sc_filter_${Date.now()}.png`);
   await tmpPng.write(cleanBase64, { encoding: 'base64' });
 
