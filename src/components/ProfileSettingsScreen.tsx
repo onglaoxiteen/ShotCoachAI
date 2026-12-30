@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import appConfig from '../../app.json';
 import { IS_NATIVE_VISION_AVAILABLE } from '../../modules/shotcoach-vision/src';
 import {
   AESTHETIC_STYLES,
@@ -431,8 +432,8 @@ export const ProfileSettingsScreen: React.FC<ProfileSettingsScreenProps> = ({
             <Text style={styles.rowTitle}>Phiên bản</Text>
             <Text style={styles.rowValue}>
               {IS_NATIVE_VISION_AVAILABLE
-                ? '1.3.0 (Hybrid Apple Vision ANE)'
-                : '1.2.0 (Expo Go · SDK 58)'}
+                ? `v${appConfig.expo.version} (b${appConfig.expo.ios.buildNumber} · Hybrid ANE)`
+                : `v${appConfig.expo.version} (Expo Go · SDK 58)`}
             </Text>
           </View>
           {detectedCamerasSummary ? (

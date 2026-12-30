@@ -47,15 +47,25 @@ jobs:
         working-directory: ios
         run: pod install
 
-      - name: Detect Xcode workspace and scheme
+      - name: Detect Xcode workspace, scheme & app version
         id: xcode-info
         working-directory: ios
         run: |
           WORKSPACE=$(ls -d *.xcworkspace | head -n 1)
           SCHEME="${WORKSPACE%.xcworkspace}"
+          APP_VERSION=$(node -p "require('../app.json').expo.version")
+          SHORT_SHA=$(git rev-parse --short HEAD)
+          BUILD_NUM="${{ github.run_number }}"
+          IPA_NAME="ShotCoachAI-v${APP_VERSION}-b${BUILD_NUM}-${SHORT_SHA}.ipa"
+          ARTIFACT_NAME="ShotCoachAI-unsigned-ipa-v${APP_VERSION}-b${BUILD_NUM}-${SHORT_SHA}"
           echo "workspace=$WORKSPACE" >> "$GITHUB_OUTPUT"
           echo "scheme=$SCHEME" >> "$GITHUB_OUTPUT"
-          echo "Detected workspace: $WORKSPACE, scheme: $SCHEME"
+          echo "app_version=$APP_VERSION" >> "$GITHUB_OUTPUT"
+          echo "build_num=$BUILD_NUM" >> "$GITHUB_OUTPUT"
+          echo "short_sha=$SHORT_SHA" >> "$GITHUB_OUTPUT"
+          echo "ipa_name=$IPA_NAME" >> "$GITHUB_OUTPUT"
+          echo "artifact_name=$ARTIFACT_NAME" >> "$GITHUB_OUTPUT"
+          echo "Detected workspace: $WORKSPACE, scheme: $SCHEME, IPA: $IPA_NAME"
 
       - name: Build unsigned Release .app (device arm64)
         working-directory: ios
@@ -74,7 +84,7 @@ jobs:
             PROVISIONING_PROFILE_SPECIFIER="" \
             ONLY_ACTIVE_ARCH=NO
 
-      - name: Package unsigned .ipa for SideStore
+      - name: Package versioned unsigned .ipa for SideStore
         working-directory: ios
         run: |
           APP_PATH=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
@@ -82,12 +92,17 @@ jobs:
           rm -rf ../output Payload
           mkdir -p Payload ../output
           cp -r "$APP_PATH" Payload/
-          zip -r -y ../output/ShotCoachAI-unsigned.ipa Payload
-          ls -lh ../output/ShotCoachAI-unsigned.ipa
+          APP_BUNDLE=$(find Payload -maxdepth 1 -name "*.app" | head -n 1)
+          if [ -f "$APP_BUNDLE/Info.plist" ]; then
+            /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${{ steps.xcode-info.outputs.app_version }}" "$APP_BUNDLE/Info.plist" || true
+            /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${{ steps.xcode-info.outputs.build_num }}" "$APP_BUNDLE/Info.plist" || true
+          fi
+          zip -r -y "../output/${{ steps.xcode-info.outputs.ipa_name }}" Payload
+          ls -lh "../output/${{ steps.xcode-info.outputs.ipa_name }}"
 
-      - name: Upload ShotCoachAI-unsigned.ipa artifact
+      - name: Upload versioned IPA artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ShotCoachAI-unsigned-ipa
-          path: output/ShotCoachAI-unsigned.ipa
+          name: ${{ steps.xcode-info.outputs.artifact_name }}
+          path: output/${{ steps.xcode-info.outputs.ipa_name }}
           retention-days: 14
