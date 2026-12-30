@@ -726,10 +726,10 @@ public final class ShotCoachVisionView: ExpoView {
           if device.isExposurePointOfInterestSupported {
             device.exposurePointOfInterest = devicePoint
           }
-          if lock {
-            if device.isExposureModeSupported(.autoExpose) {
-              device.exposureMode = .autoExpose
-            }
+          // Force an immediate spot-metering pass on the tapped point (setting only
+          // exposurePointOfInterest while staying in .continuousAutoExposure is lazy on iOS).
+          if device.isExposureModeSupported(.autoExpose) {
+            device.exposureMode = .autoExpose
           } else if device.isExposureModeSupported(.continuousAutoExposure) {
             device.exposureMode = .continuousAutoExposure
           }
@@ -741,11 +741,18 @@ public final class ShotCoachVisionView: ExpoView {
         if !lock {
           let work = DispatchWorkItem { [weak self] in
             guard let self, !self.isAeAfLocked, let dev = self.currentInput?.device else { return }
+            let center = CGPoint(x: 0.5, y: 0.5)
             do {
               try dev.lockForConfiguration()
               defer { dev.unlockForConfiguration() }
+              if dev.isFocusPointOfInterestSupported {
+                dev.focusPointOfInterest = center
+              }
               if dev.isFocusModeSupported(.continuousAutoFocus) {
                 dev.focusMode = .continuousAutoFocus
+              }
+              if dev.isExposurePointOfInterestSupported {
+                dev.exposurePointOfInterest = center
               }
               if dev.isExposureModeSupported(.continuousAutoExposure) {
                 dev.exposureMode = .continuousAutoExposure
@@ -753,7 +760,8 @@ public final class ShotCoachVisionView: ExpoView {
             } catch {}
           }
           self.focusResetWorkItem = work
-          self.sessionQueue.asyncAfter(deadline: .now() + 3.2, execute: work)
+          // Slightly longer than JS focusHideTimer (3.6s) so JS drives the normal reset cleanly
+          self.sessionQueue.asyncAfter(deadline: .now() + 4.5, execute: work)
         }
       }
     }
