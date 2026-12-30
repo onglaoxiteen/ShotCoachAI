@@ -38,6 +38,7 @@ import { PoseOverlay } from './src/components/PoseOverlay';
 import { DotScanOverlay } from './src/components/DotScanOverlay';
 import { ARComposeOverlay } from './src/components/ARComposeOverlay';
 import { LiveVisionOverlay } from './src/components/LiveVisionOverlay';
+import { SubjectDrawOverlay } from './src/components/SubjectDrawOverlay';
 import { FocusReticle } from './src/components/FocusReticle';
 import { ComposeBottomStrip } from './src/components/ComposeBottomStrip';
 import { ZoomDialControl, resolveHardwareLensAndZoom } from './src/components/ZoomDialControl';
@@ -95,6 +96,7 @@ import {
   ContextHint,
   DraftPhoto,
   GridMode,
+  NormalizedBox,
   NormalizedPoint,
   PhotographerProfile,
   RecommendedLens,
@@ -199,6 +201,8 @@ function ShotCoachMainApp() {
   // Tap-to-focus, Long-press AE/AF Lock & Smooth EV Metering state
   const [focusTap, setFocusTap] = useState<{ x: number; y: number } | null>(null);
   const [focusNormalized, setFocusNormalized] = useState<NormalizedPoint | null>(null);
+  const [isDrawSubjectMode, setIsDrawSubjectMode] = useState(false);
+  const [manualSubjectBox, setManualSubjectBox] = useState<NormalizedBox | null>(null);
   const [focusVisible, setFocusVisible] = useState(false);
   const [focusLocked, setFocusLocked] = useState(false);
   const [evValue, setEvValue] = useState(0);
@@ -865,6 +869,18 @@ function ShotCoachMainApp() {
           }
         : null;
 
+      const activeSubjectBox: NormalizedBox | null = manualSubjectBox
+        ? IS_NATIVE_VISION_AVAILABLE && trackedSubject?.box
+          ? trackedSubject.box
+          : manualSubjectBox
+        : null;
+      const effectiveFocusPoint: NormalizedPoint | null = activeSubjectBox
+        ? {
+            x: Math.round((activeSubjectBox.xmin + activeSubjectBox.xmax) / 2),
+            y: Math.round((activeSubjectBox.ymin + activeSubjectBox.ymax) / 2),
+          }
+        : focusNormalized;
+
       const result = await analyzeCameraFrame({
         imageUri: frameUri,
         contextHint,
@@ -876,7 +892,8 @@ function ShotCoachMainApp() {
         rollDeg: sensors.rollDeg,
         pitchDeg: sensors.pitchDeg,
         proxyUrl: settings.proxyUrl,
-        focusPoint: focusNormalized,
+        focusPoint: effectiveFocusPoint,
+        focusBox: activeSubjectBox,
         activePoseId,
         onDeviceVision,
       });
@@ -897,12 +914,14 @@ function ShotCoachMainApp() {
     aspectRatio,
     contextHint,
     focusNormalized,
+    manualSubjectBox,
     nativeHardware?.opticalPresets,
     sensors.pitchDeg,
     sensors.rollDeg,
     settings.proxyUrl,
     skillsBundle,
     tasteProfile,
+    trackedSubject,
     zoomMultiplier,
   ]);
 
@@ -1208,14 +1227,16 @@ function ShotCoachMainApp() {
                   blurAperture={getCoreImageBlurAperture(aperture) ?? 0}
                   visionEnabled={cameraActive}
                   trackingTarget={
-                    isComposeMode && aiResult
-                      ? {
-                          xmin: aiResult.best_crop.xmin,
-                          ymin: aiResult.best_crop.ymin,
-                          xmax: aiResult.best_crop.xmax,
-                          ymax: aiResult.best_crop.ymax,
-                        }
-                      : null
+                    manualSubjectBox
+                      ? manualSubjectBox
+                      : isComposeMode && aiResult
+                        ? {
+                            xmin: aiResult.best_crop.xmin,
+                            ymin: aiResult.best_crop.ymin,
+                            xmax: aiResult.best_crop.xmax,
+                            ymax: aiResult.best_crop.ymax,
+                          }
+                        : null
                   }
                   onHardwareInfo={handleNativeHardwareInfo}
                   onVisionTelemetry={handleVisionTelemetry}
@@ -1285,6 +1306,52 @@ function ShotCoachMainApp() {
                 onAimLocked={handleAimLocked}
                 onZoomFrameDone={handleZoomFrameDone}
               />
+
+              <SubjectDrawOverlay
+                width={viewSize.width}
+                height={viewSize.height}
+                drawingEnabled={isDrawSubjectMode}
+                lockedBox={manualSubjectBox}
+                trackedBox={
+                  IS_NATIVE_VISION_AVAILABLE && manualSubjectBox
+                    ? trackedSubject?.box ?? null
+                    : null
+                }
+                isNativeTracking={IS_NATIVE_VISION_AVAILABLE}
+                onBoxCommitted={(box) => {
+                  setManualSubjectBox(box);
+                  setIsDrawSubjectMode(false);
+                }}
+                onClearBox={() => setManualSubjectBox(null)}
+                onCancelDraw={() => setIsDrawSubjectMode(false)}
+              />
+
+              {!isComposeMode && !isDrawSubjectMode && (
+                <Pressable
+                  style={[
+                    styles.drawSubjectFab,
+                    manualSubjectBox && styles.drawSubjectFabActive,
+                  ]}
+                  onPress={() => {
+                    Haptics.selectionAsync().catch(() => {});
+                    setIsDrawSubjectMode(true);
+                  }}
+                >
+                  <Ionicons
+                    name="scan-outline"
+                    size={15}
+                    color={manualSubjectBox ? '#09090B' : '#FFFFFF'}
+                  />
+                  <Text
+                    style={[
+                      styles.drawSubjectFabText,
+                      manualSubjectBox && styles.drawSubjectFabTextActive,
+                    ]}
+                  >
+                    {manualSubjectBox ? 'Khoanh lại' : 'Khoanh'}
+                  </Text>
+                </Pressable>
+              )}
 
               {focusTap && (
                 <FocusReticle
@@ -2404,5 +2471,33 @@ const styles = StyleSheet.create({
     color: 'rgba(255,255,255,0.8)',
     fontSize: 13.5,
     fontWeight: '500',
+  },
+  drawSubjectFab: {
+    position: 'absolute',
+    right: 12,
+    bottom: 12,
+    zIndex: 9,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: 'rgba(12,12,16,0.68)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.28)',
+  },
+  drawSubjectFabActive: {
+    backgroundColor: '#F5C451',
+    borderColor: '#FDE68A',
+  },
+  drawSubjectFabText: {
+    color: '#FFFFFF',
+    fontSize: 11.5,
+    fontWeight: '600',
+  },
+  drawSubjectFabTextActive: {
+    color: '#09090B',
+    fontWeight: '700',
   },
 });

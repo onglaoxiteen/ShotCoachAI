@@ -56,6 +56,7 @@ export interface AnalyzeFrameInput {
   pitchDeg: number;
   proxyUrl: string;
   focusPoint?: NormalizedPoint | null;
+  focusBox?: NormalizedBox | null;
   activePoseId?: string | null;
   onDeviceVision?: OnDeviceVisionSnapshot | null;
 }
@@ -395,6 +396,7 @@ export async function analyzeCameraFrame(input: AnalyzeFrameInput): Promise<AICo
           pitch_deg: input.pitchDeg,
         },
         focus_point: input.focusPoint ?? null,
+        focus_box: input.focusBox ?? null,
         active_pose_id: input.activePoseId ?? null,
         on_device_vision: input.onDeviceVision ?? null,
         available_poses: POSE_CATALOG.map((p) => ({

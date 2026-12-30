@@ -141,6 +141,12 @@ interface CoachRequestBody {
     x: number;
     y: number;
   } | null;
+  focus_box?: {
+    xmin: number;
+    ymin: number;
+    xmax: number;
+    ymax: number;
+  } | null;
   active_pose_id?: string | null;
   available_poses?: IncomingPose[];
   on_device_vision?: OnDeviceVisionPayload | null;
@@ -310,9 +316,11 @@ function buildSystemPrompt(
       ? `Chủ đề user hay chụp & lưu nhất: ${taste.top_topics.join(', ')}. Hãy cá nhân hóa topic_tip thật thực tế.`
       : 'Chưa có lịch sử gu rõ ràng — gợi ý mẹo dễ áp dụng ngay cho người mới.';
 
-  const focusNote = body.focus_point
-    ? `Người dùng VỪA CHẠM màn hình tại tọa độ (x=${Math.round(body.focus_point.x)}, y=${Math.round(body.focus_point.y)}) trên thang [0..1000]. HÃY coi đối tượng tại đó là CHỦ THỂ CHÍNH.`
-    : 'Người dùng chưa chạm chọn chủ thể cụ thể — tự xác định chủ thể nổi bật nhất.';
+  const focusNote = body.focus_box
+    ? `Người dùng VỪA DÙNG NGÓN TAY KHOANH KHUNG CHỦ THỂ CHÍNH tại tọa độ [xmin=${Math.round(body.focus_box.xmin)}, ymin=${Math.round(body.focus_box.ymin)}, xmax=${Math.round(body.focus_box.xmax)}, ymax=${Math.round(body.focus_box.ymax)}] trên thang [0..1000]. BẮT BUỘC coi đúng người/vật nằm trong khung này là CHỦ THỂ CHÍNH (không chọn nhầm người/vật khác bên cạnh). Khi đề xuất best_crop & recommended_zoom, PHẢI bao trọn khung chủ thể này, chừa khoảng thở hợp lý và cắt bỏ các vùng rối bên ngoài!`
+    : body.focus_point
+      ? `Người dùng VỪA CHẠM màn hình tại tọa độ (x=${Math.round(body.focus_point.x)}, y=${Math.round(body.focus_point.y)}) trên thang [0..1000]. HÃY coi đối tượng tại đó là CHỦ THỂ CHÍNH.`
+      : 'Người dùng chưa chạm chọn chủ thể cụ thể — tự xác định chủ thể nổi bật nhất.';
 
   const v = body.on_device_vision;
   let onDeviceVisionBlock = '';
