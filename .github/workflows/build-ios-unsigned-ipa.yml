@@ -8,8 +8,6 @@ on:
         required: false
         default: 'true'
   push:
-    branches:
-      - 'feat/hybrid-ondevice-ipa'
     tags:
       - 'v*'
 
