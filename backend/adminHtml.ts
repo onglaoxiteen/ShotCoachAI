@@ -107,6 +107,7 @@ export function renderAdminHtml(): string {
       <div class="row" style="justify-content:space-between;margin-bottom:10px;">
         <strong>Cấu hình chung (Global Rubric & Xu hướng)</strong>
         <div class="row">
+          <button onclick="exportBundleJson()">Xuất JSON</button>
           <button class="teal" onclick="toggleJsonMode()">JSON nâng cao</button>
           <button class="primary" onclick="publishBundle()">Lưu & Publish Live</button>
         </div>
@@ -137,6 +138,7 @@ export function renderAdminHtml(): string {
       <textarea id="rawJsonArea" style="min-height:260px;font-family:monospace;font-size:12px;"></textarea>
       <div class="row" style="margin-top:8px;">
         <button class="teal" onclick="applyRawJson()">Áp dụng JSON vào form</button>
+        <button onclick="exportBundleJson()">Tải file JSON (.json)</button>
       </div>
     </div>
 
@@ -396,6 +398,27 @@ function applyRawJson() {
     renderProfiles(); renderEditor();
     setStatus('ok', 'Đã áp dụng JSON. Nhấn "Lưu & Publish Live" để đẩy lên server.');
   } catch (e) { setStatus('err', 'JSON lỗi: ' + e.message); }
+}
+
+function exportBundleJson() {
+  if (!bundle) {
+    setStatus('err', 'Chưa có dữ liệu Skill để xuất.');
+    return;
+  }
+  syncGlobalIntoBundle();
+  const safeVersion = String(bundle.version || 'export').replace(/[^a-zA-Z0-9._-]/g, '_');
+  const fileName = 'shotcoach-skills-v' + safeVersion + '.json';
+  const jsonText = JSON.stringify(bundle, null, 2);
+  const blob = new Blob([jsonText], { type: 'application/json;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+  setStatus('ok', 'Đã xuất file ' + fileName + '.');
 }
 
 function syncGlobalIntoBundle() {
