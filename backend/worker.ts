@@ -63,11 +63,22 @@ interface PhotographerProfile {
   rubricWeights: RubricWeights;
 }
 
+interface StyleFilterParams {
+  brightness: number;
+  contrast: number;
+  saturation: number;
+  warmth: number;
+  fade: number;
+}
+
 interface SkillStyle {
   id: string;
   label: string;
   shortDesc: string;
+  /** Chỉ đạo chỉnh màu & hậu kì — chỉ dùng cho mục recommended_filter, không trộn vào tiêu chí chấm điểm */
   aiPrompt: string;
+  editTips?: string;
+  filterParams?: StyleFilterParams;
 }
 
 interface SkillsBundle {
@@ -276,7 +287,6 @@ Nhiệm vụ DUY NHẤT: Đảm bảo **lời khuyên chụp** và **điểm s�
 
 === QUY CHUẨN SKILL ĐỒNG NHẤT (${profile.name}) ===
 - Xu hướng hiện tại: ${bundle.trendNote}
-- Phong cách ưu tiên (${styleObj?.label || 'Tự nhiên'}): ${styleObj?.aiPrompt || ''}
 - 3 quy tắc vàng hướng dẫn user:
 ${rulesBlock}
 - Điều cần tránh: ${profile.avoid}
@@ -308,7 +318,7 @@ Quy tắc tọa độ [0..1000]:
 5. recommended_aperture: ['off','f1.4','f2.0','f2.8','f4.0','f8.0'].
 6. target_pitch_deg: PHẢI khớp với recommended_angle thực tế (top_down: -75..-90; high_angle: -25..-50; eye_level: -8..+8; low_angle: +10..+20). Không bắt dựng thẳng 0° nếu user đang chụp thú cưng/món ăn từ trên xuống.
 7. has_person: true nếu có người rõ trong khung, false nếu chỉ là đồ vật/cảnh/đồ ăn.
-8. recommended_filter: đề xuất 1 bộ thông số chỉnh màu ảnh tự nhiên hợp ánh sáng ảnh & phong cách (${styleObj?.label || 'Tự nhiên'}): name (tên filter ngắn 2–4 chữ), reason (lý do <= 12 chữ), brightness (-0.25..0.25), contrast (0.8..1.35), saturation (0.6..1.35), warmth (-0.2..0.2, dương là ấm), fade (0..0.18).
+8. recommended_filter (CHỈ DÙNG CHO HẬU KÌ, KHÔNG ảnh hưởng điểm chấm): đề xuất 1 bộ thông số chỉnh màu hợp ánh sáng ảnh & style hậu kì (${styleObj?.label || 'Tự nhiên'}${styleObj?.aiPrompt ? ` — chỉ đạo hậu kì: ${styleObj.aiPrompt}` : ''}): name (tên filter ngắn 2–4 chữ), reason (lý do <= 12 chữ), brightness (-0.25..0.25), contrast (0.8..1.35), saturation (0.6..1.35), warmth (-0.2..0.2, dương là ấm), fade (0..0.18).
 9. Câu chữ tiếng Việt cực ngắn (tối đa 14–18 chữ).
 10. scoring_debug (bắt buộc trả đầy đủ để debug & tinh chỉnh skill):
    - composition_style: gọi đúng tên bố cục đang áp dụng/chấm (vd: "Quy tắc 1/3", "Điểm vàng", "Đường dẫn", "Trung tâm", "Đối xứng", "Khung trong khung", "Khoảng trống âm", "Cận cảnh lấp đầy").

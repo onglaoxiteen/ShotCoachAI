@@ -1507,6 +1507,7 @@ function ShotCoachMainApp() {
       {activeTab === 'album' && (
         <AlbumScreen
           drafts={drafts}
+          skillStyles={skillsBundle.styles}
           analyzingDraftId={analyzingDraftId}
           savingIds={savingIds}
           isSpeaking={isSpeaking}

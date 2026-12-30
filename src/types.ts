@@ -111,11 +111,24 @@ export interface PhotographerProfile {
   rubricWeights: RubricBreakdown;
 }
 
+export interface StyleFilterParams {
+  brightness: number; // -0.35..0.35 (0 = neutral)
+  contrast: number;   // 0.7..1.45 (1 = neutral)
+  saturation: number; // 0..1.6 (1 = neutral)
+  warmth: number;     // -0.25..0.25 (0 = neutral)
+  fade: number;       // 0..0.25 (0 = neutral)
+}
+
 export interface SkillStyleOption {
   id: AestheticStyle;
   label: string;
   shortDesc: string;
+  /** Chỉ đạo chỉnh màu & hậu kì (EV, contrast, warmth, fade, gợi ý crop nhẹ) — chỉ dùng ở hậu kì */
   aiPrompt: string;
+  /** Mẹo chỉnh ảnh ngắn 1–2 câu hiển thị ở màn Album khi chuyển qua lại giữa các style */
+  editTips?: string;
+  /** Preset màu quản lý từ JSON/backend thay vì chỉ hardcode trong app */
+  filterParams?: StyleFilterParams;
 }
 
 export interface SkillsBundle {

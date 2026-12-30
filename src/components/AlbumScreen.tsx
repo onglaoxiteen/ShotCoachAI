@@ -25,8 +25,8 @@ import {
   interpolateFilter,
   NEUTRAL_FILTER,
 } from '../data/photoFilters';
-import { getApertureMeta } from '../data/photoSkills';
-import { DraftPhoto, getScoreTier } from '../types';
+import { DEFAULT_SKILLS_BUNDLE, getApertureMeta } from '../data/photoSkills';
+import { DraftPhoto, getScoreTier, SkillStyleOption } from '../types';
 import { CropEditorOverlay } from './CropEditorOverlay';
 import { exportFilteredSvgToJpeg, FilteredPhotoView } from './FilteredPhotoView';
 import { AIDebugCard } from './AIDebugCard';
@@ -34,6 +34,7 @@ import { RubricBreakdownCard } from './RubricBreakdownCard';
 
 interface AlbumScreenProps {
   drafts: DraftPhoto[];
+  skillStyles?: SkillStyleOption[];
   analyzingDraftId: string | null;
   savingIds: string[];
   isSpeaking: boolean;
@@ -209,6 +210,7 @@ const PhotoSlide: React.FC<PhotoSlideProps> = React.memo(
 
 export const AlbumScreen: React.FC<AlbumScreenProps> = ({
   drafts,
+  skillStyles,
   analyzingDraftId,
   savingIds,
   isSpeaking,
@@ -221,6 +223,31 @@ export const AlbumScreen: React.FC<AlbumScreenProps> = ({
   onGoToCamera,
   onDetailVisibilityChange,
 }) => {
+  const effectiveStyles =
+    skillStyles && skillStyles.length > 0 ? skillStyles : DEFAULT_SKILLS_BUNDLE.styles;
+  const allFilterPresets = useMemo(() => {
+    const originalPreset = BUILTIN_FILTERS.find((f) => f.id === 'original') ?? BUILTIN_FILTERS[0];
+    const stylePresets = effectiveStyles
+      .filter((s) => Boolean(s.filterParams))
+      .map((s) => ({
+        id: `style:${s.id}`,
+        label: s.label,
+        swatchColor: '#5EEAD4',
+        params: s.filterParams as FilterParams,
+        editTips: s.editTips || s.shortDesc,
+        isSkillStyle: true,
+      }));
+    const builtinRest = BUILTIN_FILTERS.filter((f) => f.id !== 'original').map((f) => ({
+      ...f,
+      editTips: undefined as string | undefined,
+      isSkillStyle: false,
+    }));
+    return [
+      { ...originalPreset, editTips: undefined as string | undefined, isSkillStyle: false },
+      ...stylePresets,
+      ...builtinRest,
+    ];
+  }, [effectiveStyles]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectMode, setSelectMode] = useState(false);
   const [checkedIds, setCheckedIds] = useState<string[]>([]);
@@ -624,15 +651,18 @@ export const AlbumScreen: React.FC<AlbumScreenProps> = ({
           .join(' · ');
 
         const aiFilter = result?.recommended_filter;
-        const selectedPreset = BUILTIN_FILTERS.find((f) => f.id === selectedFilterId);
+        const selectedPreset = allFilterPresets.find((f) => f.id === selectedFilterId);
         let rawFilterParams: FilterParams = NEUTRAL_FILTER;
         let activeFilterLabel = 'Gốc';
+        let activeEditTip: string | undefined;
         if (selectedFilterId === 'ai_suggest' && aiFilter) {
           rawFilterParams = aiFilter;
           activeFilterLabel = aiFilter.name;
+          activeEditTip = aiFilter.reason;
         } else if (selectedPreset && selectedPreset.id !== 'original') {
           rawFilterParams = selectedPreset.params;
           activeFilterLabel = selectedPreset.label;
+          activeEditTip = selectedPreset.editTips;
         }
         const isNeutralFilter =
           selectedFilterId === 'original' || (selectedFilterId === 'ai_suggest' && !aiFilter);
@@ -804,11 +834,13 @@ export const AlbumScreen: React.FC<AlbumScreenProps> = ({
                         <Text style={styles.filterTitle} numberOfLines={1}>
                           {selectedFilterId === 'ai_suggest' && aiFilter
                             ? `AI Gợi ý: ${aiFilter.name}`
-                            : `Bộ lọc: ${activeFilterLabel}`}
+                            : selectedPreset?.isSkillStyle
+                              ? `Style: ${activeFilterLabel}`
+                              : `Bộ lọc: ${activeFilterLabel}`}
                         </Text>
-                        <Text style={styles.filterSub} numberOfLines={1}>
-                          {selectedFilterId === 'ai_suggest' && aiFilter
-                            ? aiFilter.reason
+                        <Text style={styles.filterSub} numberOfLines={2}>
+                          {activeEditTip
+                            ? activeEditTip
                             : 'Chọn màu có sẵn hoặc dùng màu AI gợi ý riêng cho ảnh'}
                         </Text>
                       </View>
@@ -890,8 +922,8 @@ export const AlbumScreen: React.FC<AlbumScreenProps> = ({
                         </Text>
                       </Pressable>
 
-                      {/* Built-in Curated Presets with Real Photo Previews */}
-                      {BUILTIN_FILTERS.map((preset) => {
+                      {/* Skill Styles (from JSON/backend) + Built-in Presets with Real Photo Previews */}
+                      {allFilterPresets.map((preset) => {
                         const active = selectedFilterId === preset.id;
                         const thumbUri = filterThumbMap[activeDraft.id];
                         const previewMatrix =

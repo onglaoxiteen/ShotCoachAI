@@ -1,5 +1,5 @@
 {
-  "version": "2026.12.1",
+  "version": "2026.12.2",
   "updatedAt": "2026-12-26T00:00:00Z",
   "updatedBy": "system",
   "trendNote": "Ưu tiên ánh sáng mềm tự nhiên, nền thoáng sạch tối giản, tránh HDR gắt hoặc cắt cụt chủ thể.",
@@ -203,25 +203,57 @@
       "id": "natural",
       "label": "Tự nhiên",
       "shortDesc": "Cân bằng, sáng trong, chân thực",
-      "aiPrompt": "Ưu tiên sáng trong, màu trung thực, cân bằng hài hòa."
+      "aiPrompt": "Chỉnh hậu kì trung thực: EV/brightness gần 0 (+0.02 nếu hơi tối), contrast nhẹ 1.04, saturation 1.00–1.05, warmth cân bằng (-0.02..+0.02), fade 0. Chỉ crop nhẹ nếu rìa ảnh thừa vật rối.",
+      "editTips": "Giữ màu sát thực tế, chỉ nhích sáng nhẹ nếu ảnh tối. Phù hợp khi bạn muốn ảnh chân thực và dễ đăng ngay.",
+      "filterParams": {
+        "brightness": 0.02,
+        "contrast": 1.04,
+        "saturation": 1.02,
+        "warmth": 0.0,
+        "fade": 0.0
+      }
     },
     {
       "id": "minimal_korean",
       "label": "Tối giản Hàn",
       "shortDesc": "Thoáng sạch, ít chi tiết thừa",
-      "aiPrompt": "Ưu tiên khoảng trống thoáng, tối giản, TRỪ ĐIỂM MẠNH nếu hậu cảnh thừa đồ/rối mắt."
+      "aiPrompt": "Chỉnh hậu kì tông sáng lạnh tối giản kiểu Hàn: tăng brightness +0.06..+0.10, hạ nhẹ contrast 0.94–0.98, giảm saturation 0.88–0.94, warmth hơi lạnh -0.05..-0.02, fade 0.03–0.05. Gợi ý crop gọn rìa rối nếu cần để khung thoáng sạch.",
+      "editTips": "Tăng sáng nhẹ, giảm bão hòa và pha hơi lạnh giúp ảnh sạch sẽ kiểu Hàn Quốc. Hợp ảnh cafe, bàn làm việc và đồ tối giản.",
+      "filterParams": {
+        "brightness": 0.08,
+        "contrast": 0.95,
+        "saturation": 0.92,
+        "warmth": -0.04,
+        "fade": 0.04
+      }
     },
     {
       "id": "warm_film",
       "label": "Ấm áp Film",
       "shortDesc": "Giàu cảm xúc, bóng dịu, đời thường",
-      "aiPrompt": "Đánh giá cao khoảnh khắc tự nhiên, bóng mềm có chiều sâu, cảm xúc đời thường."
+      "aiPrompt": "Chỉnh hậu kì màu film ấm áp: brightness 0.00..+0.04, contrast 1.05–1.10, saturation 0.90–1.02, tăng warmth +0.08..+0.14, thêm fade 0.06–0.10 để bóng dịu có chiều sâu. Crop nhẹ giữ bố cục đời thường giàu cảm xúc.",
+      "editTips": "Đẩy ấm và thêm lớp fade mờ nhẹ để vùng tối dịu như ảnh film. Rất hợp ảnh nắng chiều, chân dung và khoảnh khắc quán quen.",
+      "filterParams": {
+        "brightness": 0.02,
+        "contrast": 1.06,
+        "saturation": 0.96,
+        "warmth": 0.11,
+        "fade": 0.08
+      }
     },
     {
       "id": "vivid_travel",
       "label": "Du lịch nổi bật",
       "shortDesc": "Bố cục rộng, nhấn cảnh & điểm check-in",
-      "aiPrompt": "Nhấn mạnh bối cảnh địa điểm đặc trưng, khung rộng rõ cảnh và đường dẫn tốt."
+      "aiPrompt": "Chỉnh hậu kì trong trẻo nổi bật cho du lịch: brightness +0.02..+0.05, tăng contrast 1.10–1.16, tăng saturation 1.15–1.25 để trời và cảnh tươi tắn, warmth +0.02..+0.05, fade 0. Hạn chế crop sâu để giữ chiều rộng cảnh.",
+      "editTips": "Tăng tương phản và độ rực màu giúp bầu trời và bối cảnh nổi bật hơn. Nên giữ khung rộng để không mất điểm check-in.",
+      "filterParams": {
+        "brightness": 0.03,
+        "contrast": 1.12,
+        "saturation": 1.22,
+        "warmth": 0.03,
+        "fade": 0.0
+      }
     }
   ]
 }
