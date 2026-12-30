@@ -107,6 +107,8 @@ export function renderAdminHtml(): string {
       <div class="row" style="justify-content:space-between;margin-bottom:10px;">
         <strong>Cấu hình chung (Global Rubric & Xu hướng)</strong>
         <div class="row">
+          <input id="importJsonInput" type="file" accept=".json,application/json" style="display:none;" onchange="handleImportJsonFile(event)" />
+          <button onclick="triggerImportJson()">Nhập JSON</button>
           <button onclick="exportBundleJson()">Xuất JSON</button>
           <button class="teal" onclick="toggleJsonMode()">JSON nâng cao</button>
           <button class="primary" onclick="publishBundle()">Lưu & Publish Live</button>
@@ -138,6 +140,7 @@ export function renderAdminHtml(): string {
       <textarea id="rawJsonArea" style="min-height:260px;font-family:monospace;font-size:12px;"></textarea>
       <div class="row" style="margin-top:8px;">
         <button class="teal" onclick="applyRawJson()">Áp dụng JSON vào form</button>
+        <button onclick="triggerImportJson()">Chọn file JSON (.json)</button>
         <button onclick="exportBundleJson()">Tải file JSON (.json)</button>
       </div>
     </div>
@@ -398,6 +401,41 @@ function applyRawJson() {
     renderProfiles(); renderEditor();
     setStatus('ok', 'Đã áp dụng JSON. Nhấn "Lưu & Publish Live" để đẩy lên server.');
   } catch (e) { setStatus('err', 'JSON lỗi: ' + e.message); }
+}
+
+function triggerImportJson() {
+  const input = document.getElementById('importJsonInput');
+  if (input) {
+    input.value = '';
+    input.click();
+  }
+}
+
+async function handleImportJsonFile(event) {
+  const input = event.target;
+  const file = input && input.files ? input.files[0] : null;
+  if (!file) return;
+  try {
+    const text = await file.text();
+    const parsed = JSON.parse(text);
+    if (!parsed || typeof parsed !== 'object' || !parsed.version || !Array.isArray(parsed.profiles) || !Array.isArray(parsed.styles)) {
+      setStatus('err', 'File JSON thiếu trường bắt buộc (version, profiles[], styles[]).');
+      return;
+    }
+    bundle = parsed;
+    activeIdx = 0;
+    document.getElementById('rawJsonArea').value = JSON.stringify(bundle, null, 2);
+    document.getElementById('bundleVersion').value = bundle.version || '';
+    document.getElementById('bundleAuthor').value = bundle.updatedBy || 'admin';
+    document.getElementById('bundleTrend').value = bundle.trendNote || '';
+    document.getElementById('bundleGlobalRubric').value = bundle.globalRubricRules || '';
+    renderProfiles(); renderEditor();
+    setStatus('ok', 'Đã nhập file ' + file.name + ' (v' + bundle.version + '). Kiểm tra lại rồi nhấn "Lưu & Publish Live".');
+  } catch (e) {
+    setStatus('err', 'Không đọc được file JSON: ' + e.message);
+  } finally {
+    if (input) input.value = '';
+  }
 }
 
 function exportBundleJson() {
