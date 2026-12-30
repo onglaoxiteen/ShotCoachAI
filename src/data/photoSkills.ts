@@ -42,48 +42,92 @@ export const APERTURE_OPTIONS: ApertureMeta[] = [
     id: 'off',
     label: 'Tắt',
     fStop: null,
-    blurLabel: 'Rõ toàn cảnh',
-    tip: 'Giữ nét tự nhiên từ trước ra sau.',
-  },
-  {
-    id: 'f1.4',
-    label: 'f/1.4',
-    fStop: 1.4,
-    blurLabel: 'Xóa phông mạnh',
-    tip: 'Hợp chân dung / ly nước khi đứng gần (0.5–1.2m).',
-  },
-  {
-    id: 'f2.0',
-    label: 'f/2.0',
-    fStop: 2.0,
-    blurLabel: 'Xóa phông mịn',
-    tip: 'Cân bằng giữa nét mặt và nền mờ dịu mắt.',
-  },
-  {
-    id: 'f2.8',
-    label: 'f/2.8',
-    fStop: 2.8,
-    blurLabel: 'Xóa phông vừa',
-    tip: 'Tự nhiên cho ảnh cafe, bạn bè và đồ ăn.',
-  },
-  {
-    id: 'f4.0',
-    label: 'f/4.0',
-    fStop: 4.0,
-    blurLabel: 'Mờ nền nhẹ',
-    tip: 'Vẫn thấy rõ bối cảnh quán/điểm du lịch phía sau.',
+    blurLabel: 'Giữ nét toàn khung',
+    tip: 'Không làm mờ nền — hợp cảnh, kiến trúc, ảnh nhóm.',
   },
   {
     id: 'f8.0',
-    label: 'f/8.0',
+    label: 'Rất nhẹ',
     fStop: 8.0,
-    blurLabel: 'Nét sâu',
-    tip: 'Tốt nhất cho phong cảnh, kiến trúc và ảnh nhóm đông.',
+    blurLabel: 'Nét sâu tự nhiên',
+    tip: 'Gần như rõ toàn cảnh, chỉ tách rất nhẹ nền xa.',
+  },
+  {
+    id: 'f4.0',
+    label: 'Nhẹ',
+    fStop: 4.0,
+    blurLabel: 'Mờ dịu nền xa',
+    tip: 'Vẫn thấy rõ không gian quán hoặc điểm du lịch phía sau.',
+  },
+  {
+    id: 'f2.8',
+    label: 'Vừa',
+    fStop: 2.8,
+    blurLabel: 'Tách chủ thể tự nhiên',
+    tip: 'Cân bằng nhất cho người, cafe & đồ ăn (đứng 0.8–2.5m).',
+  },
+  {
+    id: 'f2.0',
+    label: 'Khá mạnh',
+    fStop: 2.0,
+    blurLabel: 'Mờ mềm mịn',
+    tip: 'Nền mờ hơn — nhớ giữ đủ sáng để viền tóc sạch.',
+  },
+  {
+    id: 'f1.4',
+    label: 'Mạnh',
+    fStop: 1.4,
+    blurLabel: 'Mờ mịt hậu cảnh rối',
+    tip: 'Tách hẳn chủ thể khỏi nền rối (đẹp nhất khi dùng 2x/3x).',
   },
 ];
 
+/** Ordered horizontal ruler stops from sharpest (left) to strongest bokeh (right). */
+export const BLUR_WHEEL_ORDER: AperturePreset[] = ['off', 'f4.0', 'f2.8', 'f1.4'];
+
 export function getApertureMeta(id: AperturePreset): ApertureMeta {
   return APERTURE_OPTIONS.find((item) => item.id === id) ?? APERTURE_OPTIONS[0];
+}
+
+export function getBlurChipLabel(id: AperturePreset): string {
+  switch (id) {
+    case 'off':
+      return 'Bokeh';
+    case 'f8.0':
+    case 'f4.0':
+      return 'Nhẹ';
+    case 'f2.8':
+    case 'f2.0':
+      return 'Vừa';
+    case 'f1.4':
+      return 'Mạnh';
+    default:
+      return 'Bokeh';
+  }
+}
+
+export function normalizeBlurPresetToWheel(id: AperturePreset): AperturePreset {
+  if (id === 'f8.0') return 'f4.0';
+  if (id === 'f2.0') return 'f2.8';
+  return id;
+}
+
+/** Maps AperturePreset to Core Image CIDepthBlurEffect inputAperture (nil = no blur). */
+export function getCoreImageBlurAperture(id: AperturePreset): number | null {
+  switch (id) {
+    case 'f1.4':
+      return 1.6;
+    case 'f2.0':
+      return 2.2;
+    case 'f2.8':
+      return 3.0;
+    case 'f4.0':
+      return 4.5;
+    case 'f8.0':
+      return 6.3;
+    default:
+      return null;
+  }
 }
 
 export const AESTHETIC_STYLES: { id: AestheticStyle; label: string; shortDesc: string }[] =

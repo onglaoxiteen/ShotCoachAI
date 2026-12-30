@@ -53,6 +53,7 @@ export interface NativeCameraHardwareInfo {
   hasUltraWide: boolean;
   hasTelephoto: boolean;
   hasLiDAR: boolean;
+  hasDepthSupport?: boolean;
   physicalLensCount: number;
   minExposureEv: number;
   maxExposureEv: number;
@@ -89,6 +90,8 @@ export interface ShotCoachVisionViewProps extends ViewProps {
   active?: boolean;
   zoomMultiplier?: number;
   exposureEv?: number;
+  /** Optional Core Image CIDepthBlurEffect inputAperture (0 or omitted = off). */
+  blurAperture?: number;
   visionEnabled?: boolean;
   trackingTarget?: { xmin: number; ymin: number; xmax: number; ymax: number } | null;
   onCameraReady?: (event: { nativeEvent: Record<string, unknown> }) => void;

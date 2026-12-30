@@ -1,5 +1,6 @@
 import UIKit
 import AudioToolbox
+import CoreImage
 import ImageIO
 import UniformTypeIdentifiers
 @preconcurrency import AVFoundation
@@ -11,18 +12,22 @@ private final class SinglePhotoCaptureDelegate: NSObject, AVCapturePhotoCaptureD
     qos: .userInitiated,
     autoreleaseFrequency: .workItem
   )
+  private static let depthCIContext = CIContext(options: [.useSoftwareRenderer: false])
 
   private let quality: Float
   private let silent: Bool
+  private let blurAperture: Float
   private let completion: (SinglePhotoCaptureDelegate, Result<[String: Any], Error>) -> Void
 
   init(
     quality: Double,
     silent: Bool,
+    blurAperture: Double = 0.0,
     completion: @escaping (SinglePhotoCaptureDelegate, Result<[String: Any], Error>) -> Void
   ) {
     self.quality = Float(max(0.2, min(1.0, quality)))
     self.silent = silent
+    self.blurAperture = Float(max(0.0, blurAperture))
     self.completion = completion
     super.init()
   }
@@ -55,19 +60,32 @@ private final class SinglePhotoCaptureDelegate: NSObject, AVCapturePhotoCaptureD
     }
 
     let metadata = photo.metadata
+    let depthData = photo.depthData
+    let targetAperture = blurAperture
     let q = quality
     let done = completion
     let owner = self
 
     Self.encodeQueue.async {
       guard let uiImage = UIImage(data: rawData),
-            let cgImage = uiImage.cgImage else {
+            let baseCGImage = uiImage.cgImage else {
         done(owner, .failure(NSError(
           domain: "ShotCoachVision",
           code: 302,
           userInfo: [NSLocalizedDescriptionKey: "Không giải mã được ảnh chụp."]
         )))
         return
+      }
+
+      var cgImage = baseCGImage
+      if targetAperture > 0.1,
+         let depthData,
+         let blurred = Self.renderDepthBokehIfPossible(
+           baseCGImage: baseCGImage,
+           depthData: depthData,
+           aperture: targetAperture
+         ) {
+        cgImage = blurred
       }
 
       let exifOrientation = Self.exifOrientation(for: uiImage.imageOrientation)
@@ -129,6 +147,40 @@ private final class SinglePhotoCaptureDelegate: NSObject, AVCapturePhotoCaptureD
     case .rightMirrored: return 7
     @unknown default: return 1
     }
+  }
+
+  private static func renderDepthBokehIfPossible(
+    baseCGImage: CGImage,
+    depthData: AVDepthData,
+    aperture: Float
+  ) -> CGImage? {
+    let convertedDepth: AVDepthData
+    if depthData.depthDataType != kCVPixelFormatType_DisparityFloat32 {
+      convertedDepth = depthData.converting(toDepthDataType: kCVPixelFormatType_DisparityFloat32)
+    } else {
+      convertedDepth = depthData
+    }
+    let inputImage = CIImage(cgImage: baseCGImage)
+    let disparityImage = CIImage(
+      cvPixelBuffer: convertedDepth.depthDataMap,
+      options: [.auxiliaryDisparity: true]
+    )
+    let scaleX = inputImage.extent.width / max(1.0, disparityImage.extent.width)
+    let scaleY = inputImage.extent.height / max(1.0, disparityImage.extent.height)
+    let scaledDisparity = disparityImage.transformed(by: CGAffineTransform(scaleX: scaleX, y: scaleY))
+
+    guard let filter = CIFilter(name: "CIDepthBlurEffect") else {
+      return nil
+    }
+    filter.setValue(inputImage, forKey: kCIInputImageKey)
+    filter.setValue(scaledDisparity, forKey: "inputDisparityImage")
+    let clampedAperture = max(1.4, min(8.0, aperture))
+    filter.setValue(NSNumber(value: clampedAperture), forKey: "inputAperture")
+    filter.setValue(NSNumber(value: 0.75), forKey: "inputLumaNoiseScale")
+    guard let output = filter.outputImage else {
+      return nil
+    }
+    return depthCIContext.createCGImage(output, from: inputImage.extent)
   }
 }
 
@@ -210,6 +262,9 @@ public final class ShotCoachVisionView: ExpoView {
       }
     }
   }
+
+  /// Core Image CIDepthBlurEffect aperture value (0 = disabled / sharp photo).
+  var blurApertureValue: Double = 0.0
 
   var visionEnabled: Bool = true {
     didSet {
@@ -409,6 +464,9 @@ public final class ShotCoachVisionView: ExpoView {
     photoOutput.isLivePhotoCaptureEnabled = false
     if session.canAddOutput(photoOutput) {
       session.addOutput(photoOutput)
+      if photoOutput.isDepthDataDeliverySupported {
+        photoOutput.isDepthDataDeliveryEnabled = true
+      }
       if #available(iOS 17.0, *), photoOutput.isResponsiveCaptureSupported {
         photoOutput.isResponsiveCaptureEnabled = true
         if photoOutput.isFastCapturePrioritizationSupported {
@@ -466,6 +524,11 @@ public final class ShotCoachVisionView: ExpoView {
     } catch {
       session.commitConfiguration()
       return
+    }
+    if photoOutput.isDepthDataDeliverySupported {
+      photoOutput.isDepthDataDeliveryEnabled = true
+    } else {
+      photoOutput.isDepthDataDeliveryEnabled = false
     }
     configureVideoDataConnection()
     session.commitConfiguration()
@@ -531,6 +594,7 @@ public final class ShotCoachVisionView: ExpoView {
     }
 
     let hasLiDAR = AVCaptureDevice.default(.builtInLiDARDepthCamera, for: .video, position: .back) != nil
+    let hasDepthSupport = photoOutput.isDepthDataDeliverySupported && !device.activeFormat.supportedDepthDataFormats.isEmpty
 
     hwLock.lock()
     neutralZoomFactor = neutral
@@ -551,6 +615,7 @@ public final class ShotCoachVisionView: ExpoView {
       "hasUltraWide": hasUltraWide,
       "hasTelephoto": hasTele,
       "hasLiDAR": hasLiDAR,
+      "hasDepthSupport": hasDepthSupport,
       "physicalLensCount": max(1, constituents.count),
       "minExposureEv": Double(device.minExposureTargetBias),
       "maxExposureEv": Double(device.maxExposureTargetBias)
@@ -784,8 +849,23 @@ public final class ShotCoachVisionView: ExpoView {
           settings.isHighResolutionPhotoEnabled = true
         }
         settings.photoQualityPrioritization = .balanced
+        let requestedBlur = self.blurApertureValue
+        if requestedBlur > 0.1,
+           self.photoOutput.isDepthDataDeliveryEnabled,
+           self.photoOutput.isDepthDataDeliverySupported,
+           let dev = self.currentInput?.device,
+           !dev.activeFormat.supportedDepthDataFormats.isEmpty {
+          settings.isDepthDataDeliveryEnabled = true
+          settings.embedsDepthDataInPhoto = true
+        } else {
+          settings.isDepthDataDeliveryEnabled = false
+        }
 
-        let delegate = SinglePhotoCaptureDelegate(quality: quality, silent: silent) { [weak self] delegateRef, res in
+        let delegate = SinglePhotoCaptureDelegate(
+          quality: quality,
+          silent: silent,
+          blurAperture: requestedBlur
+        ) { [weak self] delegateRef, res in
           self?.sessionQueue.async {
             self?.inFlightPhotoDelegates.remove(delegateRef)
           }

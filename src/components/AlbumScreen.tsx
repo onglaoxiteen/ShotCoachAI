@@ -1024,7 +1024,7 @@ export const AlbumScreen: React.FC<AlbumScreenProps> = ({
                           <Text style={styles.metaTag}>
                             {result.recommended_lens}
                             {result.recommended_aperture && result.recommended_aperture !== 'off'
-                              ? ` · ${getApertureMeta(result.recommended_aperture).label}`
+                              ? ` · Xóa phông ${getApertureMeta(result.recommended_aperture).label.toLowerCase()}`
                               : ''}
                           </Text>
                         </View>

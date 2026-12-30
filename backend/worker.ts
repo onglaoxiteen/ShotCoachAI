@@ -385,16 +385,17 @@ ${poseList || '- portrait_3_4_angle: Nghiêng vai 45°\n- full_leg_extension: K�
 
 Quy tắc tọa độ [0..1000]:
 1. subject_point: tâm chủ thể chính.
-2. best_crop: Cân nhắc giữa **giữ không gian** và **cắt gọn tập trung chủ thể** theo đúng hồ sơ ${profile.name} và thực tế bức ảnh:
+2. best_crop: Cân nhắc giữa **giữ không gian** và **cắt gọn loại bỏ rìa rối** theo đúng hồ sơ ${profile.name} và thực tế bức ảnh:
    - **Bao trọn chủ thể chính** (không cắt cụt quai cốc, chữ/logo, đầu, bàn chân...) và chừa khoảng thở hợp lý.
+   - **TÔN TRỌNG BỐ CỤC 1/3**: Nếu người chụp đã đặt chủ thể gần đường 1/3 trái/phải có chủ đích (đặc biệt có hướng nhìn / khoảng trống thở tự nhiên), **PHẢI GIỮ chủ thể ở đường 1/3 đó** trong best_crop — KHÔNG ép căn giữa chủ thể! Chỉ căn giữa khi bối cảnh đối xứng rõ ràng.
    - **NÊN GIỮ TOÀN KHUNG** (ymin: 0, xmin: 0, ymax: 1000, xmax: 1000) khi không gian xung quanh thực sự kể câu chuyện/tôn chủ thể (phong cảnh, kiến trúc, du lịch, khoảng trống âm đẹp, nền vốn đã sạch gọn).
-   - **NÊN CẮT GỌN / ZOOM SÁT** khi rìa ảnh có vật thể thừa/bàn ghế/rác/nền rối làm giảm điểm, hoặc khi hồ sơ hiện tại (${profile.name}) ưu tiên cô lập chủ thể (vd: chân dung, đồ ăn, ly nước, đồ vật tĩnh).
-3. recommended_lens & recommended_zoom (0.5 đến 5.0): Tự quyết định **bất kỳ số thập phân chính xác nào** (vd: 0.5, 0.8, 1.0, 1.3, 1.7, 2.2, 2.5, 3.0...) khớp đúng với best_crop: recommended_zoom ≈ 1000 / max(best_crop.xmax - best_crop.xmin, best_crop.ymax - best_crop.ymin).
+   - **NÊN CẮT GỌN / ZOOM SÁT TỐI ĐA (đến 3x/5x nếu máy có & đủ sáng)** khi rìa ảnh có bàn ghế trống, kệ hàng, rác, bảng hiệu hoặc vật thể thừa làm giảm điểm — cắt bỏ hết phần thừa để chủ thể nổi bật rõ ràng!
+3. recommended_lens & recommended_zoom (0.5 đến 5.0): Tự quyết định **bất kỳ số thập phân chính xác nào** (vd: 0.5, 0.8, 1.0, 1.3, 1.7, 2.0, 2.5, 3.0, 5.0...) khớp đúng với best_crop: recommended_zoom ≈ 1000 / max(best_crop.xmax - best_crop.xmin, best_crop.ymax - best_crop.ymin).
    - Chỉ giữ 1.0 khi toàn khung thực sự tốt hơn việc zoom (không mặc định giữ 1.0 cho ảnh nền rối).
    - Chọn 0.5–0.9 (lens "0.5x") khi cần mở rộng không gian (phong cảnh, kiến trúc, phòng hẹp).
-   - Chọn 1.2–3.0+ (lens "1x" nếu < 1.8, "2x" nếu >= 1.8) khi zoom vào giúp loại bỏ rìa rối và làm nổi bật chủ thể rõ ràng hơn.
+   - Chọn 1.2–1.79 → lens "1x"; 1.8–2.59 → lens "2x"; 2.6–3.99 → lens "3x"; >= 4.0 → lens "5x" (ưu tiên khớp các tiêu cự quang học thật của máy trong available_optical_zooms khi đủ sáng!).
 4. clutter_boxes: tối đa 2 vùng rối thực sự nằm NGOÀI chủ thể chính (không khoanh trùm lên chủ thể; để rỗng [] nếu nền sạch).
-5. recommended_aperture: ['off','f1.4','f2.0','f2.8','f4.0','f8.0'].
+5. recommended_aperture: ['off','f1.4','f2.0','f2.8','f4.0','f8.0'] (tương ứng mức xóa phông gợi ý: off=Tắt, f4.0/f8.0=Nhẹ, f2.0/f2.8=Vừa, f1.4=Mạnh).
 6. target_pitch_deg: PHẢI khớp với recommended_angle thực tế (top_down: -75..-90; high_angle: -25..-50; eye_level: -8..+8; low_angle: +10..+20). Không bắt dựng thẳng 0° nếu user đang chụp thú cưng/món ăn từ trên xuống.
 7. has_person: true nếu có người rõ trong khung, false nếu chỉ là đồ vật/cảnh/đồ ăn.
 8. recommended_filter (CHỈ DÙNG CHO HẬU KÌ, KHÔNG ảnh hưởng điểm chấm): đề xuất 1 bộ thông số chỉnh màu hợp ánh sáng ảnh & style hậu kì (${styleObj?.label || 'Tự nhiên'}${styleObj?.aiPrompt ? ` — chỉ đạo hậu kì: ${styleObj.aiPrompt}` : ''}): name (tên filter ngắn 2–4 chữ), reason (lý do <= 12 chữ), brightness (-0.25..0.25), contrast (0.8..1.35), saturation (0.6..1.35), warmth (-0.2..0.2, dương là ấm), fade (0..0.18).
@@ -621,7 +622,7 @@ export default {
         has_person: { type: 'BOOLEAN' },
         lighting_note: { type: 'STRING' },
         one_line_reason: { type: 'STRING' },
-        recommended_lens: { type: 'STRING', enum: ['0.5x', '1x', '2x'] },
+        recommended_lens: { type: 'STRING', enum: ['0.5x', '1x', '2x', '3x', '5x'] },
         recommended_zoom: { type: 'NUMBER', minimum: 0.5, maximum: 5.0 },
         recommended_angle: {
           type: 'STRING',
@@ -762,15 +763,32 @@ export default {
         candidate,
       )}:generateContent`;
 
-      const upstream = await fetch(candidateUrl, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': env.GEMINI_API_KEY.trim(),
-        },
-        body: requestBody,
-        signal: AbortSignal.timeout(12000),
-      });
+      let upstream: Response;
+      try {
+        upstream = await fetch(candidateUrl, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': env.GEMINI_API_KEY.trim(),
+          },
+          body: requestBody,
+          signal: AbortSignal.timeout(18000),
+        });
+      } catch (err) {
+        const isTimeout =
+          err instanceof Error &&
+          (err.name === 'TimeoutError' ||
+            err.name === 'AbortError' ||
+            /timeout|aborted/i.test(err.message));
+        lastStatus = isTimeout ? 504 : 502;
+        lastDetail = isTimeout
+          ? `Model ${candidate} phản hồi quá thời gian (18s).`
+          : err instanceof Error
+            ? err.message
+            : 'Lỗi kết nối tới Gemini API.';
+        // Always try next fallback model on timeout / transient fetch failure
+        continue;
+      }
 
       if (upstream.ok) {
         chosenModel = candidate;

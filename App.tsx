@@ -57,13 +57,14 @@ import {
   VisionTelemetryPayload,
   VisionTrackedSubject,
 } from './modules/shotcoach-vision/src';
+import { BlurWheelPicker } from './src/components/BlurWheelPicker';
 import {
-  APERTURE_OPTIONS,
   ASPECT_RATIO_OPTIONS,
   DEFAULT_SKILLS_BUNDLE,
   findProfileById,
-  getApertureMeta,
   getAspectRatioMeta,
+  getBlurChipLabel,
+  getCoreImageBlurAperture,
 } from './src/data/photoSkills';
 import { getPoseById } from './src/data/poseCatalog';
 import { useCameraSensors } from './src/hooks/useCameraSensors';
@@ -237,7 +238,6 @@ function ShotCoachMainApp() {
     () => findProfileById(skillsBundle, activeProfileId),
     [activeProfileId, skillsBundle],
   );
-  const activeApertureMeta = getApertureMeta(aperture);
 
   const savedCount = useMemo(
     () => drafts.filter((d) => d.savedToLibrary).length,
@@ -1205,6 +1205,7 @@ function ShotCoachMainApp() {
                   active={cameraActive}
                   zoomMultiplier={zoomMultiplier}
                   exposureEv={evValue}
+                  blurAperture={getCoreImageBlurAperture(aperture) ?? 0}
                   visionEnabled={cameraActive}
                   trackingTarget={
                     isComposeMode && aiResult
@@ -1264,6 +1265,7 @@ function ShotCoachMainApp() {
                   width={viewSize.width}
                   height={viewSize.height}
                   isComposeMode={isComposeMode}
+                  blurActive={aperture !== 'off'}
                 />
               )}
 
@@ -1477,7 +1479,7 @@ function ShotCoachMainApp() {
                           (aperture !== 'off' || showApertureBar) && { color: '#F5C451' },
                         ]}
                       >
-                        {activeApertureMeta.label === 'Tắt' ? 'f/' : activeApertureMeta.label}
+                        {getBlurChipLabel(aperture)}
                       </Text>
                     </Pressable>
 
@@ -1543,35 +1545,15 @@ function ShotCoachMainApp() {
               <BlurView intensity={48} tint="dark" style={styles.bottomGlassCard}>
                 {!isComposeMode ? (
                   showApertureBar ? (
-                    <View style={styles.aperturePanel}>
-                      <ScrollView
-                        horizontal
-                        showsHorizontalScrollIndicator={false}
-                        contentContainerStyle={styles.apertureRow}
-                      >
-                        {APERTURE_OPTIONS.map((opt) => {
-                          const active = opt.id === aperture;
-                          return (
-                            <Pressable
-                              key={opt.id}
-                              style={[styles.aperturePill, active && styles.aperturePillActive]}
-                              onPress={() => {
-                                setAperture(opt.id);
-                                persistSettings({ ...settings, defaultAperture: opt.id });
-                                Haptics.selectionAsync().catch(() => {});
-                              }}
-                            >
-                              <Text style={[styles.apertureText, active && styles.apertureTextActive]}>
-                                {opt.label}
-                              </Text>
-                            </Pressable>
-                          );
-                        })}
-                      </ScrollView>
-                      <Text style={styles.apertureHint} numberOfLines={1}>
-                        {activeApertureMeta.blurLabel} · {activeApertureMeta.tip}
-                      </Text>
-                    </View>
+                    <BlurWheelPicker
+                      value={aperture}
+                      onChange={(nextPreset) => {
+                        setAperture(nextPreset);
+                        persistSettings({ ...settings, defaultAperture: nextPreset });
+                      }}
+                      isNativeCamera={IS_NATIVE_VISION_AVAILABLE}
+                      hasNativeDepth={Boolean(nativeHardware?.hasDepthSupport)}
+                    />
                   ) : null
                 ) : composePhase === 'ready' && aiResult ? (
                   <ComposeBottomStrip

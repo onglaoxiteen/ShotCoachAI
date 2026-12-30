@@ -13,6 +13,7 @@ interface LiveVisionOverlayProps {
   width: number;
   height: number;
   isComposeMode: boolean;
+  blurActive?: boolean;
 }
 
 const BONE_PAIRS: [string, string][] = [
@@ -38,6 +39,7 @@ export const LiveVisionOverlay: React.FC<LiveVisionOverlayProps> = ({
   width,
   height,
   isComposeMode,
+  blurActive = false,
 }) => {
   const [showGuides, setShowGuides] = useState(true);
 
@@ -75,6 +77,34 @@ export const LiveVisionOverlay: React.FC<LiveVisionOverlayProps> = ({
     : telemetry.activePhysicalLens
       ? telemetry.activePhysicalLens.split(' (')[0]
       : 'Đủ sáng';
+
+  let distanceHint: { text: string; tone: 'good' | 'warn' } | null = null;
+  if (blurActive && !isComposeMode) {
+    const primaryFace = faces[0];
+    if (primaryFace) {
+      const faceSpan = (primaryFace.xmax - primaryFace.xmin) / 1000;
+      if (faceSpan > 0.42) {
+        distanceHint = {
+          text: 'Lùi nhẹ nửa bước để nét mặt & tách viền sạch',
+          tone: 'warn',
+        };
+      } else if (faceSpan < 0.085) {
+        const zoomSuggestion =
+          telemetry.displayZoom && telemetry.displayZoom < 1.8
+            ? ' (hoặc đổi 2x/3x)'
+            : '';
+        distanceHint = {
+          text: `Lại gần hơn${zoomSuggestion} để xóa phông tách nền đẹp`,
+          tone: 'warn',
+        };
+      } else {
+        distanceHint = {
+          text: 'Khoảng cách đẹp để xóa phông',
+          tone: 'good',
+        };
+      }
+    }
+  }
 
   const primaryWarning = warnings[0] ?? null;
 
@@ -195,8 +225,8 @@ export const LiveVisionOverlay: React.FC<LiveVisionOverlayProps> = ({
         </Pressable>
       </View>
 
-      {/* Instant Real-Time Guardrail Warning (Blink / Cut Ankle / Tight Headroom) */}
-      {primaryWarning && (
+      {/* Instant Real-Time Guardrail Warning (Blink / Cut Ankle / Tight Headroom) or Portrait Blur Distance Hint */}
+      {primaryWarning ? (
         <View pointerEvents="none" style={styles.warningWrap}>
           <View style={styles.warningPill}>
             <Ionicons name="alert-circle" size={14} color="#FB7185" />
@@ -205,7 +235,33 @@ export const LiveVisionOverlay: React.FC<LiveVisionOverlayProps> = ({
             </Text>
           </View>
         </View>
-      )}
+      ) : distanceHint ? (
+        <View pointerEvents="none" style={styles.warningWrap}>
+          <View
+            style={[
+              styles.warningPill,
+              distanceHint.tone === 'good'
+                ? { borderColor: 'rgba(52,211,153,0.55)', backgroundColor: 'rgba(6,78,59,0.78)' }
+                : { borderColor: 'rgba(245,196,81,0.55)', backgroundColor: 'rgba(69,26,3,0.78)' },
+            ]}
+          >
+            <Ionicons
+              name={distanceHint.tone === 'good' ? 'checkmark-circle' : 'move-outline'}
+              size={14}
+              color={distanceHint.tone === 'good' ? '#34D399' : '#F5C451'}
+            />
+            <Text
+              style={[
+                styles.warningText,
+                { color: distanceHint.tone === 'good' ? '#D1FAE5' : '#FEF3C7' },
+              ]}
+              numberOfLines={1}
+            >
+              {distanceHint.text}
+            </Text>
+          </View>
+        </View>
+      ) : null}
     </View>
   );
 };

@@ -18,7 +18,7 @@ export type ContextHint =
 
 export type PoseCategory = 'all' | 'portrait' | 'full_body' | 'seated' | 'couple' | 'group' | 'dynamic';
 
-export type RecommendedLens = '0.5x' | '1x' | '2x';
+export type RecommendedLens = '0.5x' | '1x' | '2x' | '3x' | '5x';
 
 export type CameraAngleType =
   | 'low_angle'

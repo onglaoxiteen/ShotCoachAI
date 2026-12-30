@@ -409,7 +409,11 @@ export async function analyzeCameraFrame(input: AnalyzeFrameInput): Promise<AICo
 
     if (!response.ok) {
       const errorText = await response.text().catch(() => '');
-      throw new Error(`Máy chủ AI trả lỗi (${response.status}): ${errorText || 'Vui lòng thử lại.'}`);
+      const isHtml = /^\s*<!doctype html|<html/i.test(errorText);
+      const cleanMessage = isHtml
+        ? 'Máy chủ AI tạm quá tải hoặc phản hồi chậm. Vui lòng thử bấm lại nhé.'
+        : errorText.slice(0, 220) || 'Vui lòng thử lại.';
+      throw new Error(`Máy chủ AI trả lỗi (${response.status}): ${cleanMessage}`);
     }
 
     const data = (await response.json()) as Record<string, unknown>;
@@ -445,7 +449,9 @@ export async function analyzeCameraFrame(input: AnalyzeFrameInput): Promise<AICo
     const lens =
       data.recommended_lens === '0.5x' ||
       data.recommended_lens === '1x' ||
-      data.recommended_lens === '2x'
+      data.recommended_lens === '2x' ||
+      data.recommended_lens === '3x' ||
+      data.recommended_lens === '5x'
         ? data.recommended_lens
         : profile.recommendedLens;
 
@@ -470,7 +476,7 @@ export async function analyzeCameraFrame(input: AnalyzeFrameInput): Promise<AICo
     const derivedZoom =
       lens === '0.5x' && cropSpan >= 0.92
         ? 0.5
-        : clamp(1 / Math.max(0.42, cropSpan), 1.0, 2.4);
+        : clamp(1 / Math.max(0.22, cropSpan), 1.0, 5.0);
 
     let recommendedZoom =
       typeof data.recommended_zoom === 'number'
@@ -478,7 +484,7 @@ export async function analyzeCameraFrame(input: AnalyzeFrameInput): Promise<AICo
         : Number(derivedZoom.toFixed(2));
 
     // Only lift a timid recommended_zoom toward derivedZoom when best_crop is a realistic subject-safe crop
-    if (cropSpan >= 0.42 && cropSpan < 0.78 && recommendedZoom < derivedZoom - 0.25) {
+    if (cropSpan >= 0.22 && cropSpan < 0.78 && recommendedZoom < derivedZoom - 0.25) {
       recommendedZoom = Number(derivedZoom.toFixed(2));
     }
 

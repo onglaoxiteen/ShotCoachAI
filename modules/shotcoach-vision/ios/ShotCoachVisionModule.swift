@@ -35,6 +35,10 @@ public final class ShotCoachVisionModule: Module {
         view.exposureEv = ev ?? 0.0
       }
 
+      Prop("blurAperture") { (view: ShotCoachVisionView, aperture: Double?) in
+        view.blurApertureValue = aperture ?? 0.0
+      }
+
       Prop("visionEnabled") { (view: ShotCoachVisionView, enabled: Bool?) in
         view.visionEnabled = enabled ?? true
       }

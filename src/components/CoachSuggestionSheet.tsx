@@ -73,7 +73,7 @@ export const CoachSuggestionSheet: React.FC<CoachSuggestionSheetProps> = ({
                 <Text style={styles.lensTag}>
                   {result.recommended_lens}
                   {result.recommended_aperture && result.recommended_aperture !== 'off'
-                    ? ` · ${getApertureMeta(result.recommended_aperture).label}`
+                    ? ` · Xóa phông ${getApertureMeta(result.recommended_aperture).label.toLowerCase()}`
                     : ''}
                 </Text>
               </View>
