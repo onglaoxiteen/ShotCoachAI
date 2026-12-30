@@ -26,10 +26,12 @@ export interface VisionTrackedSubject {
 export interface VisionTelemetryPayload {
   trackingOnly?: boolean;
   faceCount?: number;
+  personCount?: number;
   faces?: VisionFaceBox[];
   eyeLineY?: number;
   eyesClosed?: boolean;
   poseJoints?: VisionPoseJoint[];
+  poseSkeletons?: VisionPoseJoint[][];
   salientBox?: { xmin: number; ymin: number; xmax: number; ymax: number };
   trackedSubject?: VisionTrackedSubject;
   warnings?: string[];

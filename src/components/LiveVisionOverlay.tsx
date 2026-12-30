@@ -50,24 +50,24 @@ export const LiveVisionOverlay: React.FC<LiveVisionOverlayProps> = ({
   const faceCount = telemetry.faceCount ?? 0;
   const faces = telemetry.faces ?? [];
   const joints = telemetry.poseJoints ?? [];
+  const skeletons: VisionPoseJoint[][] =
+    telemetry.poseSkeletons && telemetry.poseSkeletons.length > 0
+      ? telemetry.poseSkeletons
+      : joints.length > 0
+        ? [joints]
+        : [];
+  const personCount = Math.max(telemetry.personCount ?? 0, faceCount, skeletons.length);
   const warnings = telemetry.warnings ?? [];
   const isLowLight = Boolean(telemetry.isLowLight);
   const iso = telemetry.iso ?? 0;
 
-  const jointMap = new Map<string, VisionPoseJoint>();
-  for (const j of joints) {
-    jointMap.set(j.name, j);
-  }
-
   let sceneSummary = 'Quét cảnh';
-  if (faceCount === 1) {
-    sceneSummary = '1 người · Chân dung';
-  } else if (faceCount === 2) {
+  if (personCount === 1) {
+    sceneSummary = faceCount >= 1 ? '1 người · Chân dung' : '1 người · Toàn thân';
+  } else if (personCount === 2) {
     sceneSummary = '2 người · Cặp đôi';
-  } else if (faceCount > 2) {
-    sceneSummary = `${faceCount} người · Nhóm`;
-  } else if (joints.length >= 4) {
-    sceneSummary = '1 người · Dáng toàn thân';
+  } else if (personCount > 2) {
+    sceneSummary = `${personCount} người · Nhóm`;
   } else if (telemetry.salientBox) {
     sceneSummary = 'Vật thể / Bối cảnh';
   }
@@ -164,35 +164,48 @@ export const LiveVisionOverlay: React.FC<LiveVisionOverlayProps> = ({
             />
           )}
 
-          {/* 15-joint Apple Vision body pose skeleton */}
-          {BONE_PAIRS.map(([a, b]) => {
-            const ja = jointMap.get(a);
-            const jb = jointMap.get(b);
-            if (!ja || !jb) return null;
+          {/* Multi-person Apple Vision body pose skeletons */}
+          {skeletons.map((skel, sIdx) => {
+            const skelMap = new Map<string, VisionPoseJoint>();
+            for (const j of skel) {
+              skelMap.set(j.name, j);
+            }
+            const boneColor =
+              sIdx === 0 ? 'rgba(94,234,212,0.78)' : 'rgba(94,234,212,0.42)';
+            const jointColor = sIdx === 0 ? '#34D399' : '#5EEAD4';
+            const jointRadius = sIdx === 0 ? 3.2 : 2.5;
             return (
-              <Line
-                key={`bone-${a}-${b}`}
-                x1={(ja.x / 1000) * width}
-                y1={(ja.y / 1000) * height}
-                x2={(jb.x / 1000) * width}
-                y2={(jb.y / 1000) * height}
-                stroke="rgba(94,234,212,0.72)"
-                strokeWidth={1.8}
-              />
+              <React.Fragment key={`skel-${sIdx}`}>
+                {BONE_PAIRS.map(([a, b]) => {
+                  const ja = skelMap.get(a);
+                  const jb = skelMap.get(b);
+                  if (!ja || !jb) return null;
+                  return (
+                    <Line
+                      key={`bone-${sIdx}-${a}-${b}`}
+                      x1={(ja.x / 1000) * width}
+                      y1={(ja.y / 1000) * height}
+                      x2={(jb.x / 1000) * width}
+                      y2={(jb.y / 1000) * height}
+                      stroke={boneColor}
+                      strokeWidth={sIdx === 0 ? 1.8 : 1.3}
+                    />
+                  );
+                })}
+                {skel.map((j) => (
+                  <Circle
+                    key={`joint-${sIdx}-${j.name}`}
+                    cx={(j.x / 1000) * width}
+                    cy={(j.y / 1000) * height}
+                    r={jointRadius}
+                    fill={jointColor}
+                    stroke="#09090B"
+                    strokeWidth={0.9}
+                  />
+                ))}
+              </React.Fragment>
             );
           })}
-
-          {joints.map((j) => (
-            <Circle
-              key={`joint-${j.name}`}
-              cx={(j.x / 1000) * width}
-              cy={(j.y / 1000) * height}
-              r={3.2}
-              fill="#34D399"
-              stroke="#09090B"
-              strokeWidth={1}
-            />
-          ))}
         </Svg>
       )}
 
@@ -276,7 +289,7 @@ const styles = StyleSheet.create({
   },
   topRow: {
     position: 'absolute',
-    top: 10,
+    top: 40,
     left: 10,
     right: 10,
     flexDirection: 'row',

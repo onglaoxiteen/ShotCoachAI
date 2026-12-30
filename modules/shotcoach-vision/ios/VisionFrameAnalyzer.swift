@@ -309,6 +309,10 @@ final class VisionFrameAnalyzer: NSObject, AVCaptureVideoDataOutputSampleBufferD
 
     let faceReq = VNDetectFaceLandmarksRequest()
     let poseReq = VNDetectHumanBodyPoseRequest()
+    let humanRectReq = VNDetectHumanRectanglesRequest()
+    if #available(iOS 15.0, *) {
+      humanRectReq.upperBodyOnly = false
+    }
     let handler = VNImageRequestHandler(
       cvPixelBuffer: pixelBuffer,
       orientation: cgOrientation,
@@ -316,7 +320,7 @@ final class VisionFrameAnalyzer: NSObject, AVCaptureVideoDataOutputSampleBufferD
     )
 
     do {
-      try handler.perform([faceReq, poseReq])
+      try handler.perform([faceReq, poseReq, humanRectReq])
     } catch {
       return
     }
@@ -353,7 +357,28 @@ final class VisionFrameAnalyzer: NSObject, AVCaptureVideoDataOutputSampleBufferD
       ])
     }
 
-    // Body pose joints (up to primary subject)
+    // Body pose joints for multiple detected people (up to 8 skeletons)
+    let trackedJoints: [(String, VNHumanBodyPoseObservation.JointName)] = [
+      ("nose", .nose),
+      ("neck", .neck),
+      ("leftShoulder", .leftShoulder),
+      ("rightShoulder", .rightShoulder),
+      ("leftElbow", .leftElbow),
+      ("rightElbow", .rightElbow),
+      ("leftWrist", .leftWrist),
+      ("rightWrist", .rightWrist),
+      ("root", .root),
+      ("leftHip", .leftHip),
+      ("rightHip", .rightHip),
+      ("leftKnee", .leftKnee),
+      ("rightKnee", .rightKnee),
+      ("leftAnkle", .leftAnkle),
+      ("rightAnkle", .rightAnkle)
+    ]
+
+    let poseObservations = poseReq.results ?? []
+    let humanRectCount = (humanRectReq.results ?? []).filter { $0.confidence >= 0.45 }.count
+    var poseSkeletons: [[[String: Any]]] = []
     var jointsList: [[String: Any]] = []
     var liveWarnings: [String] = []
 
@@ -367,31 +392,14 @@ final class VisionFrameAnalyzer: NSObject, AVCaptureVideoDataOutputSampleBufferD
       liveWarnings.append("Đỉnh đầu hơi sát mép trên")
     }
 
-    if let bodyObs = poseReq.results?.first,
-       let points = try? bodyObs.recognizedPoints(.all) {
-      let trackedJoints: [(String, VNHumanBodyPoseObservation.JointName)] = [
-        ("nose", .nose),
-        ("neck", .neck),
-        ("leftShoulder", .leftShoulder),
-        ("rightShoulder", .rightShoulder),
-        ("leftElbow", .leftElbow),
-        ("rightElbow", .rightElbow),
-        ("leftWrist", .leftWrist),
-        ("rightWrist", .rightWrist),
-        ("root", .root),
-        ("leftHip", .leftHip),
-        ("rightHip", .rightHip),
-        ("leftKnee", .leftKnee),
-        ("rightKnee", .rightKnee),
-        ("leftAnkle", .leftAnkle),
-        ("rightAnkle", .rightAnkle)
-      ]
-
+    for (idx, bodyObs) in poseObservations.prefix(8).enumerated() {
+      guard let points = try? bodyObs.recognizedPoints(.all) else { continue }
+      var personJoints: [[String: Any]] = []
       var lowestKneeY: Double? = nil
       var lowestAnkleY: Double? = nil
 
       for (name, key) in trackedJoints {
-        guard let pt = points[key], pt.confidence >= 0.26 else { continue }
+        guard let pt = points[key], pt.confidence >= 0.24 else { continue }
         let viewPt = Self.visionPointToViewPoint(
           visionPoint: pt.location,
           uprightSize: uprightSize,
@@ -401,14 +409,16 @@ final class VisionFrameAnalyzer: NSObject, AVCaptureVideoDataOutputSampleBufferD
         let rx = Double(round(max(0, min(1000, viewPt.x))))
         let ry = Double(round(max(0, min(1000, viewPt.y))))
 
-        if name == "leftKnee" || name == "rightKnee" {
-          lowestKneeY = max(lowestKneeY ?? 0, ry)
-        }
-        if name == "leftAnkle" || name == "rightAnkle" {
-          lowestAnkleY = max(lowestAnkleY ?? 0, ry)
+        if idx == 0 {
+          if name == "leftKnee" || name == "rightKnee" {
+            lowestKneeY = max(lowestKneeY ?? 0, ry)
+          }
+          if name == "leftAnkle" || name == "rightAnkle" {
+            lowestAnkleY = max(lowestAnkleY ?? 0, ry)
+          }
         }
 
-        jointsList.append([
+        personJoints.append([
           "name": name,
           "x": rx,
           "y": ry,
@@ -416,16 +426,24 @@ final class VisionFrameAnalyzer: NSObject, AVCaptureVideoDataOutputSampleBufferD
         ])
       }
 
-      if let ankleY = lowestAnkleY, ankleY > 968 {
-        liveWarnings.append("Coi chừng cắt sát cổ chân ở mép dưới")
-      } else if lowestAnkleY == nil, let kneeY = lowestKneeY, kneeY > 925 {
-        liveWarnings.append("Đang cắt ngang ống chân/đầu gối")
+      if personJoints.count >= 3 {
+        poseSkeletons.append(personJoints)
+        if jointsList.isEmpty {
+          jointsList = personJoints
+          if let ankleY = lowestAnkleY, ankleY > 968 {
+            liveWarnings.append("Coi chừng cắt sát cổ chân ở mép dưới")
+          } else if lowestAnkleY == nil, let kneeY = lowestKneeY, kneeY > 925 {
+            liveWarnings.append("Đang cắt ngang ống chân/đầu gối")
+          }
+        }
       }
     }
 
+    let totalPersonCount = max(sortedFaces.count, poseSkeletons.count, humanRectCount)
+
     // If no person/face detected, run lightweight attention saliency to locate coffee/food/pet/landmark
     var salientBoxDict: [String: Double]? = nil
-    if sortedFaces.isEmpty && jointsList.isEmpty {
+    if totalPersonCount == 0 {
       let saliencyReq = VNGenerateAttentionBasedSaliencyImageRequest()
       if (try? handler.perform([saliencyReq])) != nil,
          let salObs = saliencyReq.results?.first,
@@ -447,9 +465,11 @@ final class VisionFrameAnalyzer: NSObject, AVCaptureVideoDataOutputSampleBufferD
     var payload: [String: Any] = [
       "trackingOnly": false,
       "faceCount": sortedFaces.count,
+      "personCount": totalPersonCount,
       "faces": facesList,
       "eyesClosed": anyEyesClosed,
       "poseJoints": jointsList,
+      "poseSkeletons": poseSkeletons,
       "warnings": liveWarnings
     ]
     if let primaryEyeLineY {
