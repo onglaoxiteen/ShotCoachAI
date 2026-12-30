@@ -1,9 +1,39 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
-import Svg, { Line, Path, Rect } from 'react-native-svg';
+import Svg, { Circle, Line, Path, Rect } from 'react-native-svg';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { NormalizedBox } from '../types';
+
+/** Compact viewfinder icon: 4 corner brackets + diagonal drag dots representing subject selection. */
+export const SubjectSelectIcon: React.FC<{
+  size?: number;
+  color?: string;
+  active?: boolean;
+}> = ({ size = 18, color = '#FFFFFF', active = false }) => (
+  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+    <Path
+      d="M4 9V5.5C4 4.67 4.67 4 5.5 4H9M15 4H18.5C19.33 4 20 4.67 20 5.5V9M20 15V18.5C20 19.33 19.33 20 18.5 20H15M9 20H5.5C4.67 20 4 19.33 4 18.5V15"
+      stroke={color}
+      strokeWidth={active ? 2.2 : 1.9}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+    <Line
+      x1={8}
+      y1={8}
+      x2={16}
+      y2={16}
+      stroke={color}
+      strokeWidth={1.6}
+      strokeDasharray="2.5,2.5"
+      strokeLinecap="round"
+      opacity={active ? 0.95 : 0.78}
+    />
+    <Circle cx={8} cy={8} r={2} fill={color} />
+    <Circle cx={16} cy={16} r={2} fill={color} />
+  </Svg>
+);
 
 interface SubjectDrawOverlayProps {
   width: number;

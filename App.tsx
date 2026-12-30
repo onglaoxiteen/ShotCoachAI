@@ -38,7 +38,7 @@ import { PoseOverlay } from './src/components/PoseOverlay';
 import { DotScanOverlay } from './src/components/DotScanOverlay';
 import { ARComposeOverlay } from './src/components/ARComposeOverlay';
 import { LiveVisionOverlay } from './src/components/LiveVisionOverlay';
-import { SubjectDrawOverlay } from './src/components/SubjectDrawOverlay';
+import { SubjectDrawOverlay, SubjectSelectIcon } from './src/components/SubjectDrawOverlay';
 import { FocusReticle } from './src/components/FocusReticle';
 import { ComposeBottomStrip } from './src/components/ComposeBottomStrip';
 import { ZoomDialControl, resolveHardwareLensAndZoom } from './src/components/ZoomDialControl';
@@ -1326,33 +1326,6 @@ function ShotCoachMainApp() {
                 onCancelDraw={() => setIsDrawSubjectMode(false)}
               />
 
-              {!isComposeMode && !isDrawSubjectMode && (
-                <Pressable
-                  style={[
-                    styles.drawSubjectFab,
-                    manualSubjectBox && styles.drawSubjectFabActive,
-                  ]}
-                  onPress={() => {
-                    Haptics.selectionAsync().catch(() => {});
-                    setIsDrawSubjectMode(true);
-                  }}
-                >
-                  <Ionicons
-                    name="scan-outline"
-                    size={15}
-                    color={manualSubjectBox ? '#09090B' : '#FFFFFF'}
-                  />
-                  <Text
-                    style={[
-                      styles.drawSubjectFabText,
-                      manualSubjectBox && styles.drawSubjectFabTextActive,
-                    ]}
-                  >
-                    {manualSubjectBox ? 'Khoanh lại' : 'Khoanh'}
-                  </Text>
-                </Pressable>
-              )}
-
               {focusTap && (
                 <FocusReticle
                   x={focusTap.x}
@@ -1589,6 +1562,28 @@ function ShotCoachMainApp() {
                         >
                           {timerSec === 0 ? '0s' : `${timerSec}s`}
                         </Text>
+                      </Pressable>
+
+                      <Pressable
+                        style={[
+                          styles.topChip,
+                          styles.slotIcon,
+                          (isDrawSubjectMode || manualSubjectBox) && styles.topChipActive,
+                        ]}
+                        onPress={() => {
+                          Haptics.selectionAsync().catch(() => {});
+                          setIsDrawSubjectMode((prev) => !prev);
+                        }}
+                      >
+                        <SubjectSelectIcon
+                          size={17}
+                          color={
+                            isDrawSubjectMode || manualSubjectBox
+                              ? '#F5C451'
+                              : '#FFFFFF'
+                          }
+                          active={Boolean(isDrawSubjectMode || manualSubjectBox)}
+                        />
                       </Pressable>
 
                       <Pressable
@@ -2005,7 +2000,7 @@ const styles = StyleSheet.create({
   },
   transparentControlsBar: {
     width: '100%',
-    maxWidth: 320,
+    maxWidth: 356,
     alignSelf: 'center',
     flexDirection: 'row',
     alignItems: 'center',
@@ -2474,33 +2469,5 @@ const styles = StyleSheet.create({
     color: 'rgba(255,255,255,0.8)',
     fontSize: 13.5,
     fontWeight: '500',
-  },
-  drawSubjectFab: {
-    position: 'absolute',
-    right: 12,
-    bottom: 12,
-    zIndex: 9,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 999,
-    backgroundColor: 'rgba(12,12,16,0.68)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.28)',
-  },
-  drawSubjectFabActive: {
-    backgroundColor: '#F5C451',
-    borderColor: '#FDE68A',
-  },
-  drawSubjectFabText: {
-    color: '#FFFFFF',
-    fontSize: 11.5,
-    fontWeight: '600',
-  },
-  drawSubjectFabTextActive: {
-    color: '#09090B',
-    fontWeight: '700',
   },
 });
