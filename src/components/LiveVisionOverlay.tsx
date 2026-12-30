@@ -14,6 +14,7 @@ interface LiveVisionOverlayProps {
   height: number;
   isComposeMode: boolean;
   blurActive?: boolean;
+  skeletonOpacity?: number;
 }
 
 const BONE_PAIRS: [string, string][] = [
@@ -40,6 +41,7 @@ export const LiveVisionOverlay: React.FC<LiveVisionOverlayProps> = ({
   height,
   isComposeMode,
   blurActive = false,
+  skeletonOpacity = 0.75,
 }) => {
   const [showGuides, setShowGuides] = useState(true);
 
@@ -111,11 +113,12 @@ export const LiveVisionOverlay: React.FC<LiveVisionOverlayProps> = ({
   return (
     <View pointerEvents="box-none" style={styles.root}>
       {/* Live Neural Engine Face Boxes, Saliency & 15-Joint Body Skeleton */}
-      {showGuides && !isComposeMode && (
+      {showGuides && !isComposeMode && skeletonOpacity > 0.02 && (
         <Svg
           pointerEvents="none"
           width={width}
           height={height}
+          opacity={skeletonOpacity}
           style={StyleSheet.absoluteFill}
         >
           {/* Face detection boxes */}

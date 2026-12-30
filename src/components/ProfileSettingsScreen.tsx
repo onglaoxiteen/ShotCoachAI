@@ -14,6 +14,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import appConfig from '../../app.json';
 import { IS_NATIVE_VISION_AVAILABLE } from '../../modules/shotcoach-vision/src';
+import { OpacitySliderRow } from './OpacitySliderRow';
 import {
   AESTHETIC_STYLES,
   APERTURE_OPTIONS,
@@ -311,6 +312,15 @@ export const ProfileSettingsScreen: React.FC<ProfileSettingsScreenProps> = ({
               thumbColor="#FFFFFF"
             />
           </View>
+
+          <View style={styles.sep} />
+
+          <OpacitySliderRow
+            title="Độ đậm khung xương (ANE)"
+            subtitle="Kéo về 0% để ẩn khung xương trên camera (giữ lại pill ANE)"
+            value={settings.skeletonOpacity ?? 0.75}
+            onChange={(next) => onUpdateSettings({ ...settings, skeletonOpacity: next })}
+          />
         </View>
 
         {/* Section: Cloud AI */}

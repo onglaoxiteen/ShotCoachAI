@@ -233,6 +233,7 @@ export interface AppSettings {
   autoPersonalize: boolean;
   showTopicTips: boolean;
   poseOpacity: number;
+  skeletonOpacity: number;
   showHorizon: boolean;
 }
 

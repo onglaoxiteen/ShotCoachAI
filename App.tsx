@@ -1287,6 +1287,7 @@ function ShotCoachMainApp() {
                   height={viewSize.height}
                   isComposeMode={isComposeMode}
                   blurActive={aperture !== 'off'}
+                  skeletonOpacity={settings.skeletonOpacity ?? 0.75}
                 />
               )}
 
