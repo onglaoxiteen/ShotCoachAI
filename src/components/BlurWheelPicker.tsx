@@ -1,308 +1,316 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  LayoutChangeEvent,
-  NativeScrollEvent,
-  NativeSyntheticEvent,
-  Pressable,
-  ScrollView,
+  Animated,
+  PanResponder,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { AperturePreset } from '../types';
-import {
-  BLUR_WHEEL_ORDER,
-  getApertureMeta,
-  normalizeBlurPresetToWheel,
-} from '../data/photoSkills';
+import { BLUR_WHEEL_ORDER, getApertureMeta } from '../data/photoSkills';
 
 interface BlurWheelPickerProps {
   value: AperturePreset;
   onChange: (next: AperturePreset) => void;
-  /** True when native iPhone Depth Map (LiDAR / Dual-Pixel) is available for real bokeh. */
+  /** Called ~500ms after the user releases their finger so Tier 1 icons return smoothly. */
+  onAutoHide?: () => void;
+  /** Optional subtle depth availability indicator. */
   hasNativeDepth?: boolean;
-  /** True when running inside native IPA build vs Expo Go. */
   isNativeCamera?: boolean;
 }
 
-const STEP_WIDTH = 72;
-const SUB_TICKS_PER_STEP = 4;
+const STEP_PX = 44; // Snappy distance per stop (~44px so a tiny flick swaps stops)
+const SUB_TICKS = 4; // Minor tick marks between each major stop
+const LAST_INDEX = BLUR_WHEEL_ORDER.length - 1;
+
+function clamp(n: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, n));
+}
+
+function presetToIndex(preset: AperturePreset): number {
+  if (preset === 'f8.0') return 1; // Nhẹ
+  if (preset === 'f2.0') return 2; // Vừa
+  const idx = BLUR_WHEEL_ORDER.indexOf(preset);
+  return idx >= 0 ? idx : 0;
+}
 
 export const BlurWheelPicker: React.FC<BlurWheelPickerProps> = ({
   value,
   onChange,
+  onAutoHide,
   hasNativeDepth = false,
   isNativeCamera = false,
 }) => {
-  const scrollRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
-  const [containerWidth, setContainerWidth] = useState(288);
-  const lastIndexRef = useRef<number>(0);
-  const isUserScrollingRef = useRef(false);
+  const initialIndex = presetToIndex(value);
+  const [activeIndex, setActiveIndex] = useState(initialIndex);
 
-  const normalizedValue = useMemo(() => normalizeBlurPresetToWheel(value), [value]);
-  const activeIndex = Math.max(0, BLUR_WHEEL_ORDER.indexOf(normalizedValue));
-  const activeMeta = getApertureMeta(normalizedValue);
+  // Smooth translation of the tick ruler relative to the fixed center gold needle
+  const translateX = useRef(new Animated.Value(-initialIndex * STEP_PX)).current;
+  const activeIndexRef = useRef(initialIndex);
+  const dragStartIndexRef = useRef(initialIndex);
+  const isDraggingRef = useRef(false);
+  const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const sidePadding = Math.max(0, (containerWidth - STEP_WIDTH) / 2);
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+  const onAutoHideRef = useRef(onAutoHide);
+  onAutoHideRef.current = onAutoHide;
 
+  const clearHideTimer = () => {
+    if (hideTimerRef.current) {
+      clearTimeout(hideTimerRef.current);
+      hideTimerRef.current = null;
+    }
+  };
+
+  const scheduleAutoHide = (delayMs = 550) => {
+    clearHideTimer();
+    if (!onAutoHideRef.current) return;
+    hideTimerRef.current = setTimeout(() => {
+      onAutoHideRef.current?.();
+    }, delayMs);
+  };
+
+  // Start an idle auto-hide timer when first opened so it never stays stuck open
   useEffect(() => {
-    lastIndexRef.current = activeIndex;
-    if (!isUserScrollingRef.current && containerWidth > 0) {
-      scrollRef.current?.scrollTo({
-        x: activeIndex * STEP_WIDTH,
-        animated: true,
-      });
-    }
-  }, [activeIndex, containerWidth]);
-
-  const handleLayout = useCallback((e: LayoutChangeEvent) => {
-    const w = e.nativeEvent.layout.width;
-    if (w > 40) {
-      setContainerWidth(w);
-    }
+    scheduleAutoHide(2400);
+    return clearHideTimer;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const commitIndex = useCallback(
-    (idx: number) => {
-      const clamped = Math.max(0, Math.min(BLUR_WHEEL_ORDER.length - 1, idx));
-      if (clamped !== lastIndexRef.current) {
-        lastIndexRef.current = clamped;
-        const nextPreset = BLUR_WHEEL_ORDER[clamped];
-        onChange(nextPreset);
-        Haptics.selectionAsync().catch(() => {});
-      }
-    },
-    [onChange],
-  );
+  // Keep synced if parent changes preset externally
+  useEffect(() => {
+    const nextIdx = presetToIndex(value);
+    if (!isDraggingRef.current && nextIdx !== activeIndexRef.current) {
+      activeIndexRef.current = nextIdx;
+      setActiveIndex(nextIdx);
+      Animated.spring(translateX, {
+        toValue: -nextIdx * STEP_PX,
+        tension: 240,
+        friction: 26,
+        useNativeDriver: true,
+      }).start();
+    }
+  }, [translateX, value]);
 
-  const handleScroll = useCallback(
-    (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-      const x = e.nativeEvent.contentOffset.x;
-      const idx = Math.round(x / STEP_WIDTH);
-      commitIndex(idx);
-    },
-    [commitIndex],
-  );
+  const panResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onStartShouldSetPanResponder: () => true,
+        onMoveShouldSetPanResponder: () => true,
+        onPanResponderGrant: () => {
+          isDraggingRef.current = true;
+          clearHideTimer();
+          dragStartIndexRef.current = activeIndexRef.current;
+        },
+        onPanResponderMove: (_evt, gs) => {
+          // Swiping left increases index (Tắt -> Nhẹ -> Vừa -> Mạnh), like Camera ruler
+          const rawFloat = dragStartIndexRef.current - gs.dx / STEP_PX;
+          const clampedFloat = clamp(rawFloat, 0, LAST_INDEX);
+          translateX.setValue(-clampedFloat * STEP_PX);
 
-  const handleMomentumEnd = useCallback(
-    (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-      isUserScrollingRef.current = false;
-      const x = e.nativeEvent.contentOffset.x;
-      commitIndex(Math.round(x / STEP_WIDTH));
-    },
-    [commitIndex],
+          const snapped = Math.round(clampedFloat);
+          if (snapped !== activeIndexRef.current) {
+            activeIndexRef.current = snapped;
+            setActiveIndex(snapped);
+            onChangeRef.current(BLUR_WHEEL_ORDER[snapped]);
+            Haptics.selectionAsync().catch(() => {});
+          }
+        },
+        onPanResponderRelease: (_evt, gs) => {
+          isDraggingRef.current = false;
+          const isTap = Math.abs(gs.dx) < 6 && Math.abs(gs.dy) < 6;
+          if (isTap) {
+            // Quick tap while open nudges forward one step cleanly (cycles off->nhẹ->vừa->mạnh->off)
+            const nextIdx = (activeIndexRef.current + 1) % BLUR_WHEEL_ORDER.length;
+            activeIndexRef.current = nextIdx;
+            setActiveIndex(nextIdx);
+            onChangeRef.current(BLUR_WHEEL_ORDER[nextIdx]);
+            Haptics.selectionAsync().catch(() => {});
+          }
+          Animated.spring(translateX, {
+            toValue: -activeIndexRef.current * STEP_PX,
+            tension: 260,
+            friction: 24,
+            useNativeDriver: true,
+          }).start();
+          scheduleAutoHide(550);
+        },
+        onPanResponderTerminate: () => {
+          isDraggingRef.current = false;
+          Animated.spring(translateX, {
+            toValue: -activeIndexRef.current * STEP_PX,
+            tension: 260,
+            friction: 24,
+            useNativeDriver: true,
+          }).start();
+          scheduleAutoHide(450);
+        },
+      }),
+    [translateX],
   );
-
-  const statusTag = useMemo(() => {
-    if (normalizedValue === 'off') return '';
-    if (isNativeCamera && hasNativeDepth) return ' · Depth thật';
-    if (isNativeCamera && !hasNativeDepth) return ' · Ống này chưa có Depth (dùng gợi ý AI)';
-    return ' · Gợi ý AI (cần IPA để bokeh thật)';
-  }, [hasNativeDepth, isNativeCamera, normalizedValue]);
 
   const ticks = useMemo(() => {
-    const items: Array<{ key: string; isMajor: boolean; preset?: AperturePreset; label?: string }> =
-      [];
-    BLUR_WHEEL_ORDER.forEach((preset, idx) => {
-      const meta = getApertureMeta(preset);
-      items.push({
-        key: `major-${preset}`,
-        isMajor: true,
-        preset,
-        label: meta.label,
+    const arr: Array<{ key: string; offset: number; isMajor: boolean; idx?: number; label?: string }> = [];
+    const totalSubSteps = LAST_INDEX * SUB_TICKS;
+    const subGap = STEP_PX / SUB_TICKS;
+    for (let i = 0; i <= totalSubSteps; i += 1) {
+      const isMajor = i % SUB_TICKS === 0;
+      const majorIdx = Math.floor(i / SUB_TICKS);
+      arr.push({
+        key: `t-${i}`,
+        offset: i * subGap,
+        isMajor,
+        idx: isMajor ? majorIdx : undefined,
+        label: isMajor ? getApertureMeta(BLUR_WHEEL_ORDER[majorIdx]).label : undefined,
       });
-      if (idx < BLUR_WHEEL_ORDER.length - 1) {
-        for (let s = 1; s < SUB_TICKS_PER_STEP; s += 1) {
-          items.push({
-            key: `minor-${preset}-${s}`,
-            isMajor: false,
-          });
-        }
-      }
-    });
-    return items;
+    }
+    return arr;
   }, []);
 
-  const tickGap = STEP_WIDTH / SUB_TICKS_PER_STEP;
+  const dotColor =
+    activeIndex === 0
+      ? 'rgba(255,255,255,0.35)'
+      : isNativeCamera && hasNativeDepth
+        ? '#34D399'
+        : '#F5C451';
 
   return (
-    <View style={styles.container}>
-      <View style={styles.headerRow}>
-        <Text style={styles.titleText}>Xóa phông</Text>
-        <Text style={styles.valueBadge}>
-          {activeMeta.label}
-          <Text style={styles.valueSub}> · {activeMeta.blurLabel}</Text>
-        </Text>
+    <View style={styles.root} {...panResponder.panHandlers}>
+      {/* Compact inline depth dot hint (green = real Depth Map, gold = AI hint) */}
+      <View pointerEvents="none" style={[styles.modeDot, { backgroundColor: dotColor }]} />
+
+      {/* Center gold indicator needle */}
+      <View pointerEvents="none" style={styles.centerNeedleWrap}>
+        <View style={styles.centerNeedle} />
       </View>
 
-      <View style={styles.rulerWrap} onLayout={handleLayout}>
-        {/* Fixed center gold needle like UIKit Camera Wheel Picker */}
-        <View pointerEvents="none" style={styles.centerNeedleWrap}>
-          <View style={styles.centerNeedle} />
-        </View>
-
-        <ScrollView
-          ref={scrollRef}
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          snapToInterval={STEP_WIDTH}
-          decelerationRate="fast"
-          scrollEventThrottle={16}
-          onScrollBeginDrag={() => {
-            isUserScrollingRef.current = true;
-          }}
-          onScroll={handleScroll}
-          onScrollEndDrag={(e) => {
-            // If user lifts finger cleanly without momentum, release scrolling flag
-            const vx = e.nativeEvent.velocity?.x ?? 0;
-            if (Math.abs(vx) < 0.05) {
-              isUserScrollingRef.current = false;
-            }
-          }}
-          onMomentumScrollEnd={handleMomentumEnd}
-          contentContainerStyle={{
-            paddingHorizontal: sidePadding,
-            alignItems: 'flex-end',
-          }}
+      {/* Moving ruler track centered on x = 0 */}
+      <View pointerEvents="none" style={styles.trackClip}>
+        <Animated.View
+          style={[
+            styles.trackInner,
+            {
+              width: LAST_INDEX * STEP_PX + 80,
+              transform: [{ translateX }],
+            },
+          ]}
         >
-          {ticks.map((tick) => {
-            if (tick.isMajor && tick.preset) {
-              const isSelected = tick.preset === normalizedValue;
-              const targetIdx = BLUR_WHEEL_ORDER.indexOf(tick.preset);
-              return (
-                <Pressable
-                  key={tick.key}
-                  style={[styles.majorSlot, { width: STEP_WIDTH }]}
-                  onPress={() => {
-                    isUserScrollingRef.current = false;
-                    scrollRef.current?.scrollTo({
-                      x: targetIdx * STEP_WIDTH,
-                      animated: true,
-                    });
-                    commitIndex(targetIdx);
-                  }}
-                >
-                  <Text
-                    numberOfLines={1}
-                    style={[styles.majorLabel, isSelected && styles.majorLabelActive]}
-                  >
-                    {tick.label}
-                  </Text>
-                  <View style={[styles.majorTick, isSelected && styles.majorTickActive]} />
-                </Pressable>
-              );
-            }
+          {ticks.map((t) => {
+            const isSelected = t.isMajor && t.idx === activeIndex;
             return (
               <View
-                key={tick.key}
-                style={[styles.minorSlot, { width: tickGap, marginLeft: -tickGap * 0.5 }]}
-                pointerEvents="none"
+                key={t.key}
+                style={[
+                  styles.tickAnchor,
+                  { left: 40 + t.offset },
+                ]}
               >
-                <View style={styles.minorTick} />
+                {t.isMajor && (
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      styles.majorLabel,
+                      isSelected && styles.majorLabelActive,
+                    ]}
+                  >
+                    {t.label}
+                  </Text>
+                )}
+                <View
+                  style={[
+                    t.isMajor ? styles.majorTick : styles.minorTick,
+                    isSelected && styles.majorTickHidden,
+                  ]}
+                />
               </View>
             );
           })}
-        </ScrollView>
+        </Animated.View>
       </View>
-
-      <Text style={styles.hintText} numberOfLines={2}>
-        {activeMeta.tip}
-        {statusTag}
-      </Text>
     </View>
   );
 };
 
 const styles = StyleSheet.create({
-  container: {
-    paddingTop: 4,
-    paddingBottom: 8,
-    paddingHorizontal: 10,
-  },
-  headerRow: {
-    flexDirection: 'row',
+  root: {
+    height: 36,
+    width: '100%',
+    justifyContent: 'center',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 4,
-  },
-  titleText: {
-    color: 'rgba(255,255,255,0.68)',
-    fontSize: 11,
-    fontWeight: '600',
-    letterSpacing: 0.4,
-    textTransform: 'uppercase',
-  },
-  valueBadge: {
-    color: '#F5C451',
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  valueSub: {
-    color: 'rgba(255,255,255,0.78)',
-    fontWeight: '500',
-  },
-  rulerWrap: {
-    height: 46,
-    justifyContent: 'flex-end',
+    overflow: 'hidden',
     position: 'relative',
+  },
+  modeDot: {
+    position: 'absolute',
+    left: 10,
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    zIndex: 6,
   },
   centerNeedleWrap: {
     position: 'absolute',
-    top: 14,
-    bottom: 0,
+    bottom: 2,
     left: 0,
     right: 0,
     alignItems: 'center',
-    justifyContent: 'flex-end',
-    zIndex: 10,
+    zIndex: 5,
   },
   centerNeedle: {
     width: 2.5,
-    height: 24,
+    height: 15,
     borderRadius: 2,
     backgroundColor: '#F5C451',
   },
-  majorSlot: {
+  trackClip: {
+    height: 36,
+    width: 0,
+    alignItems: 'flex-start',
+    justifyContent: 'flex-end',
+    overflow: 'visible',
+  },
+  trackInner: {
+    height: 36,
+    marginLeft: -40,
+    position: 'relative',
+  },
+  tickAnchor: {
+    position: 'absolute',
+    bottom: 3,
+    width: 44,
+    marginLeft: -22,
     alignItems: 'center',
     justifyContent: 'flex-end',
-    height: 44,
   },
   majorLabel: {
-    color: 'rgba(255,255,255,0.62)',
-    fontSize: 12,
+    color: 'rgba(255,255,255,0.58)',
+    fontSize: 10.5,
     fontWeight: '600',
-    marginBottom: 6,
+    marginBottom: 4,
+    textShadowColor: 'rgba(0,0,0,0.75)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 3,
   },
   majorLabelActive: {
-    color: '#FFFFFF',
+    color: '#FDE68A',
     fontWeight: '800',
+    fontSize: 11,
   },
   majorTick: {
-    width: 1.8,
-    height: 16,
+    width: 1.5,
+    height: 11,
     borderRadius: 1,
     backgroundColor: 'rgba(255,255,255,0.55)',
   },
-  majorTickActive: {
+  majorTickHidden: {
     backgroundColor: 'transparent',
-  },
-  minorSlot: {
-    alignItems: 'center',
-    justifyContent: 'flex-end',
-    height: 18,
   },
   minorTick: {
     width: 1,
-    height: 8,
+    height: 6,
     borderRadius: 1,
     backgroundColor: 'rgba(255,255,255,0.28)',
-  },
-  hintText: {
-    marginTop: 6,
-    color: 'rgba(255,255,255,0.68)',
-    fontSize: 11,
-    textAlign: 'center',
-    lineHeight: 15,
   },
 });

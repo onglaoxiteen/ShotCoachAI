@@ -1492,137 +1492,140 @@ function ShotCoachMainApp() {
                   />
                 )}
 
-                {/* Tầng 1 (lower tier): Transparent Camera Controls + Flip Camera (fixed slot widths prevent shifting) */}
+                {/* Tầng 1 (lower tier): Transparent Camera Controls OR inline BlurWheelPicker (auto-hides on release) */}
                 {!isComposeMode && (
-                  <View style={styles.transparentControlsBar}>
-                    <Pressable style={[styles.topChip, styles.slotIcon]} onPress={cycleFlash}>
-                      <Ionicons
-                        name={
-                          flash === 'on'
-                            ? 'flash'
-                            : flash === 'auto'
-                              ? 'flash-outline'
-                              : 'flash-off'
+                  showApertureBar ? (
+                    <View style={[styles.transparentControlsBar, { paddingHorizontal: 6 }]}>
+                      <BlurWheelPicker
+                        value={aperture}
+                        onChange={(nextPreset) => {
+                          setAperture(nextPreset);
+                          persistSettings({ ...settings, defaultAperture: nextPreset });
+                        }}
+                        onAutoHide={() => setShowApertureBar(false)}
+                        isNativeCamera={IS_NATIVE_VISION_AVAILABLE}
+                        hasNativeDepth={Boolean(nativeHardware?.hasDepthSupport)}
+                      />
+                    </View>
+                  ) : (
+                    <View style={styles.transparentControlsBar}>
+                      <Pressable style={[styles.topChip, styles.slotIcon]} onPress={cycleFlash}>
+                        <Ionicons
+                          name={
+                            flash === 'on'
+                              ? 'flash'
+                              : flash === 'auto'
+                                ? 'flash-outline'
+                                : 'flash-off'
+                          }
+                          size={17}
+                          color={flash === 'off' ? 'rgba(255,255,255,0.85)' : '#F5C451'}
+                          style={styles.controlIconShadow}
+                        />
+                      </Pressable>
+
+                      <Pressable style={[styles.topChip, styles.slotRatio]} onPress={cycleAspectRatio}>
+                        <Text
+                          numberOfLines={1}
+                          style={[
+                            styles.topChipText,
+                            aspectRatio !== '3:4' && { color: '#5EEAD4' },
+                          ]}
+                        >
+                          {aspectRatio}
+                        </Text>
+                      </Pressable>
+
+                      <Pressable
+                        style={[
+                          styles.topChip,
+                          styles.slotAperture,
+                          aperture !== 'off' && styles.topChipActive,
+                        ]}
+                        onPress={() => {
+                          setShowApertureBar(true);
+                          Haptics.selectionAsync().catch(() => {});
+                        }}
+                      >
+                        <Ionicons
+                          name="aperture-outline"
+                          size={15}
+                          color={aperture !== 'off' ? '#F5C451' : '#FFFFFF'}
+                          style={styles.controlIconShadow}
+                        />
+                        <Text
+                          numberOfLines={1}
+                          style={[
+                            styles.topChipText,
+                            aperture !== 'off' && { color: '#F5C451' },
+                          ]}
+                        >
+                          {getBlurChipLabel(aperture)}
+                        </Text>
+                      </Pressable>
+
+                      <Pressable style={[styles.topChip, styles.slotGrid]} onPress={cycleGrid}>
+                        <Ionicons
+                          name="grid-outline"
+                          size={15}
+                          color="#FFFFFF"
+                          style={styles.controlIconShadow}
+                        />
+                        <Text numberOfLines={1} style={styles.topChipText}>
+                          {GRID_LABELS[gridMode]}
+                        </Text>
+                      </Pressable>
+
+                      <Pressable style={[styles.topChip, styles.slotTimer]} onPress={cycleTimer}>
+                        <Ionicons
+                          name="timer-outline"
+                          size={15}
+                          color={timerSec > 0 ? '#F5C451' : '#FFFFFF'}
+                          style={styles.controlIconShadow}
+                        />
+                        <Text
+                          numberOfLines={1}
+                          style={[styles.topChipText, timerSec > 0 && { color: '#F5C451' }]}
+                        >
+                          {timerSec === 0 ? '0s' : `${timerSec}s`}
+                        </Text>
+                      </Pressable>
+
+                      <Pressable
+                        style={[styles.topChip, styles.slotIcon]}
+                        onPress={() =>
+                          persistSettings({ ...settings, showHorizon: !settings.showHorizon })
                         }
-                        size={17}
-                        color={flash === 'off' ? 'rgba(255,255,255,0.85)' : '#F5C451'}
-                        style={styles.controlIconShadow}
-                      />
-                    </Pressable>
-
-                    <Pressable style={[styles.topChip, styles.slotRatio]} onPress={cycleAspectRatio}>
-                      <Text
-                        numberOfLines={1}
-                        style={[
-                          styles.topChipText,
-                          aspectRatio !== '3:4' && { color: '#5EEAD4' },
-                        ]}
                       >
-                        {aspectRatio}
-                      </Text>
-                    </Pressable>
+                        <Ionicons
+                          name="analytics-outline"
+                          size={16}
+                          color={settings.showHorizon ? '#34D399' : 'rgba(255,255,255,0.72)'}
+                          style={styles.controlIconShadow}
+                        />
+                      </Pressable>
 
-                    <Pressable
-                      style={[
-                        styles.topChip,
-                        styles.slotAperture,
-                        showApertureBar && styles.topChipActive,
-                      ]}
-                      onPress={() => {
-                        setShowApertureBar((v) => !v);
-                        Haptics.selectionAsync().catch(() => {});
-                      }}
-                    >
-                      <Ionicons
-                        name="aperture-outline"
-                        size={15}
-                        color={aperture !== 'off' || showApertureBar ? '#F5C451' : '#FFFFFF'}
-                        style={styles.controlIconShadow}
-                      />
-                      <Text
-                        numberOfLines={1}
-                        style={[
-                          styles.topChipText,
-                          (aperture !== 'off' || showApertureBar) && { color: '#F5C451' },
-                        ]}
+                      <Pressable
+                        style={[styles.topChip, styles.slotIcon]}
+                        onPress={() => {
+                          setFacing((prev) => (prev === 'back' ? 'front' : 'back'));
+                          setZoomMultiplier(1.0);
+                          Haptics.selectionAsync().catch(() => {});
+                        }}
                       >
-                        {getBlurChipLabel(aperture)}
-                      </Text>
-                    </Pressable>
-
-                    <Pressable style={[styles.topChip, styles.slotGrid]} onPress={cycleGrid}>
-                      <Ionicons
-                        name="grid-outline"
-                        size={15}
-                        color="#FFFFFF"
-                        style={styles.controlIconShadow}
-                      />
-                      <Text numberOfLines={1} style={styles.topChipText}>
-                        {GRID_LABELS[gridMode]}
-                      </Text>
-                    </Pressable>
-
-                    <Pressable style={[styles.topChip, styles.slotTimer]} onPress={cycleTimer}>
-                      <Ionicons
-                        name="timer-outline"
-                        size={15}
-                        color={timerSec > 0 ? '#F5C451' : '#FFFFFF'}
-                        style={styles.controlIconShadow}
-                      />
-                      <Text
-                        numberOfLines={1}
-                        style={[styles.topChipText, timerSec > 0 && { color: '#F5C451' }]}
-                      >
-                        {timerSec === 0 ? '0s' : `${timerSec}s`}
-                      </Text>
-                    </Pressable>
-
-                    <Pressable
-                      style={[styles.topChip, styles.slotIcon]}
-                      onPress={() =>
-                        persistSettings({ ...settings, showHorizon: !settings.showHorizon })
-                      }
-                    >
-                      <Ionicons
-                        name="analytics-outline"
-                        size={16}
-                        color={settings.showHorizon ? '#34D399' : 'rgba(255,255,255,0.72)'}
-                        style={styles.controlIconShadow}
-                      />
-                    </Pressable>
-
-                    <Pressable
-                      style={[styles.topChip, styles.slotIcon]}
-                      onPress={() => {
-                        setFacing((prev) => (prev === 'back' ? 'front' : 'back'));
-                        setZoomMultiplier(1.0);
-                        Haptics.selectionAsync().catch(() => {});
-                      }}
-                    >
-                      <Ionicons
-                        name="camera-reverse-outline"
-                        size={18}
-                        color="#FFFFFF"
-                        style={styles.controlIconShadow}
-                      />
-                    </Pressable>
-                  </View>
+                        <Ionicons
+                          name="camera-reverse-outline"
+                          size={18}
+                          color="#FFFFFF"
+                          style={styles.controlIconShadow}
+                        />
+                      </Pressable>
+                    </View>
+                  )
                 )}
               </View>
               <BlurView intensity={48} tint="dark" style={styles.bottomGlassCard}>
-                {!isComposeMode ? (
-                  showApertureBar ? (
-                    <BlurWheelPicker
-                      value={aperture}
-                      onChange={(nextPreset) => {
-                        setAperture(nextPreset);
-                        persistSettings({ ...settings, defaultAperture: nextPreset });
-                      }}
-                      isNativeCamera={IS_NATIVE_VISION_AVAILABLE}
-                      hasNativeDepth={Boolean(nativeHardware?.hasDepthSupport)}
-                    />
-                  ) : null
-                ) : composePhase === 'ready' && aiResult ? (
+                {!isComposeMode ? null : composePhase === 'ready' && aiResult ? (
                   <ComposeBottomStrip
                     result={aiResult}
                     isSpeaking={isSpeaking}
