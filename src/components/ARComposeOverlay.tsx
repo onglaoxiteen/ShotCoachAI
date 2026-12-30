@@ -4,6 +4,7 @@ import { Gyroscope } from 'expo-sensors';
 import * as Haptics from 'expo-haptics';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { Ionicons } from '@expo/vector-icons';
+import { VisionTrackedSubject } from '../../modules/shotcoach-vision/src';
 import { AICoachResult, AIComposePhase } from '../types';
 
 interface ARComposeOverlayProps {
@@ -12,11 +13,12 @@ interface ARComposeOverlayProps {
   width: number;
   height: number;
   livePitchDeg: number;
+  trackedSubject?: VisionTrackedSubject | null;
   onAimLocked: () => void;
   onZoomFrameDone: () => void;
 }
 
-const LOCK_RADIUS_PX = 24;
+const LOCK_RADIUS_PX = 26;
 
 export const ARComposeOverlay: React.FC<ARComposeOverlayProps> = ({
   phase,
@@ -24,17 +26,58 @@ export const ARComposeOverlay: React.FC<ARComposeOverlayProps> = ({
   width,
   height,
   livePitchDeg,
+  trackedSubject,
   onAimLocked,
   onZoomFrameDone,
 }) => {
-  // Dynamic wrist-tracking offset from initial crop center (in pixels)
+  // Dynamic subject/wrist-tracking offset from target center (in pixels)
   const [ringOffset, setRingOffset] = useState({ x: 0, y: 0 });
   const offsetRef = useRef({ x: 0, y: 0 });
   const lockedFiredRef = useRef(false);
+  const visionActiveRef = useRef(false);
+  const visionHoldSinceRef = useRef<number | null>(null);
   const frameAnim = useRef(new Animated.Value(0)).current;
   const clutterFade = useRef(new Animated.Value(0.85)).current;
 
-  // Initialize target ring offset whenever entering aim_ring
+  // Live 25fps Apple Vision VNTrackObjectRequest subject lock during aim_ring
+  useEffect(() => {
+    if (
+      phase !== 'aim_ring' ||
+      lockedFiredRef.current ||
+      width <= 0 ||
+      height <= 0 ||
+      !trackedSubject ||
+      trackedSubject.confidence < 0.28
+    ) {
+      visionActiveRef.current = false;
+      return;
+    }
+
+    visionActiveRef.current = true;
+    const tx = (trackedSubject.center.x / 1000 - 0.5) * width;
+    const ty = (trackedSubject.center.y / 1000 - 0.5) * height;
+    const clampedX = Math.max(-width * 0.44, Math.min(width * 0.44, tx));
+    const clampedY = Math.max(-height * 0.38, Math.min(height * 0.38, ty));
+
+    offsetRef.current = { x: clampedX, y: clampedY };
+    setRingOffset({ x: clampedX, y: clampedY });
+
+    const d = Math.hypot(clampedX, clampedY);
+    const now = Date.now();
+    if (d <= LOCK_RADIUS_PX) {
+      if (visionHoldSinceRef.current === null) {
+        visionHoldSinceRef.current = now;
+      } else if (now - visionHoldSinceRef.current >= 220 && !lockedFiredRef.current) {
+        lockedFiredRef.current = true;
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+        onAimLocked();
+      }
+    } else {
+      visionHoldSinceRef.current = null;
+    }
+  }, [height, onAimLocked, phase, trackedSubject, width]);
+
+  // Initialize target ring offset whenever entering aim_ring (with Gyroscope fallback if Vision isn't locked)
   useEffect(() => {
     if (phase !== 'aim_ring' || !result || width <= 0 || height <= 0) return;
 
@@ -45,6 +88,7 @@ export const ARComposeOverlay: React.FC<ARComposeOverlayProps> = ({
     offsetRef.current = { x: initX, y: initY };
     setRingOffset({ x: initX, y: initY });
     lockedFiredRef.current = false;
+    visionHoldSinceRef.current = null;
 
     const dist = Math.hypot(initX, initY);
     if (dist <= LOCK_RADIUS_PX) {
@@ -64,13 +108,12 @@ export const ARComposeOverlay: React.FC<ARComposeOverlayProps> = ({
         if (!mounted || !available) return;
         Gyroscope.setUpdateInterval(33);
         sub = Gyroscope.addListener(({ x, y }) => {
-          if (!mounted || lockedFiredRef.current) return;
+          // Yield to real Apple Vision pixel tracking whenever active!
+          if (!mounted || lockedFiredRef.current || visionActiveRef.current) return;
           const now = Date.now();
           const dt = Math.min(0.1, (now - lastTs) / 1000);
           lastTs = now;
 
-          // When user rotates phone right (negative y rad/s) target ring drifts left toward center crosshair.
-          // Calibrated sensitivity feels responsive for a single wrist flick (~350 px/rad).
           const sensitivity = Math.max(width, height) * 0.42;
           const nextX = Math.max(
             -width * 0.42,
@@ -256,7 +299,7 @@ export const ARComposeOverlay: React.FC<ARComposeOverlayProps> = ({
         </View>
       )}
 
-      {/* STEP 4: Ready Glow Border around Viewfinder */}
+      {/* STEP 4: Ready Glow Border + Live 25fps ANE Subject Tracking Reticle */}
       {phase === 'ready' && (
         <View pointerEvents="none" style={styles.fill}>
           <Svg width={width} height={height} style={styles.fill}>
@@ -279,6 +322,26 @@ export const ARComposeOverlay: React.FC<ARComposeOverlayProps> = ({
               fill="none"
             />
           </Svg>
+
+          {trackedSubject && trackedSubject.confidence >= 0.3 && (
+            <View
+              style={[
+                styles.trackedReticle,
+                {
+                  left: Math.max(
+                    10,
+                    Math.min(width - 66, (trackedSubject.center.x / 1000) * width - 28),
+                  ),
+                  top: Math.max(
+                    10,
+                    Math.min(height - 66, (trackedSubject.center.y / 1000) * height - 28),
+                  ),
+                },
+              ]}
+            >
+              <View style={styles.trackedDot} />
+            </View>
+          )}
         </View>
       )}
 
@@ -521,5 +584,22 @@ const styles = StyleSheet.create({
     width: 6,
     height: 6,
     borderRadius: 3,
+  },
+  trackedReticle: {
+    position: 'absolute',
+    width: 56,
+    height: 56,
+    borderRadius: 14,
+    borderWidth: 1.4,
+    borderColor: 'rgba(52,211,153,0.75)',
+    backgroundColor: 'rgba(52,211,153,0.06)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  trackedDot: {
+    width: 5,
+    height: 5,
+    borderRadius: 2.5,
+    backgroundColor: '#34D399',
   },
 });

@@ -1,8 +1,8 @@
 {
-  "version": "2026.12.2",
-  "updatedAt": "2026-12-30T04:17:00Z",
-  "updatedBy": "system",
-  "trendNote": "Ưu tiên ánh sáng mềm tự nhiên, nền thoáng sạch tối giản, tránh HDR gắt hoặc cắt cụt chủ thể.",
+  "version": "2026.12.4",
+  "updatedAt": "2026-12-30T09:25:00Z",
+  "updatedBy": "hybrid-ondevice-v1.1",
+  "trendNote": "Ưu tiên ánh sáng mềm tự nhiên, khoảnh khắc chân thực có cảm xúc, nền thoáng sạch tối giản, giữ chất liệu thật và tránh HDR gắt hoặc cắt cụt chủ thể.",
   "globalRubricRules": "Mỗi trục chấm thang 0–25. KHÔNG cho điểm cảm tính quanh 75. Phân hóa dứt khoát theo lỗi thực tế: 40–57 Cần chỉnh | 58–72 Khá ổn | 73–84 Khá đẹp | 85–96 Xuất sắc.",
   "profiles": [
     {
@@ -13,7 +13,7 @@
       "contextHint": "auto",
       "sceneLabel": "Tự động nhận diện mọi cảnh",
       "cameraLabel": "1x · f/2.8 · 3:4",
-      "styleLabel": "Cân bằng, sáng trong, dễ chụp đẹp",
+      "styleLabel": "Cân bằng, sáng trong, tự nhiên",
       "badgeColor": "#5EEAD4",
       "iconName": "sparkles",
       "recommendedRatio": "3:4",
@@ -21,15 +21,15 @@
       "recommendedLens": "1x",
       "recommendedGrid": "thirds",
       "targetPitchDeg": 0,
-      "shortTip": "Dọn rìa rối trước khi bấm — đặt chủ thể ở 1/3",
+      "shortTip": "Lau ống kính, dọn rìa rối — đặt chủ thể ở 1/3",
       "rules": [
-        "Đứng cách chủ thể vừa đủ, xoay máy thẳng theo thước cân bằng ngang.",
-        "Quét nhanh 4 góc khung để loại đồ thừa, dây điện hoặc rác ở rìa.",
-        "Ưu tiên ánh sáng mềm từ cửa sổ/bóng râm chiếu xéo 45° lên chủ thể."
+        "Giữ máy thẳng theo thước cân bằng ngang; ưu tiên camera chính 1x và bước lại gần/lùi ra thay vì zoom số.",
+        "Quét nhanh 4 góc khung để loại rác, dây điện hoặc vật thể thừa lọt vào rìa ảnh.",
+        "Tận dụng ánh sáng mềm tự nhiên (cửa sổ, bóng râm mở, giờ vàng) chiếu xéo 45° lên chủ thể."
       ],
-      "avoid": "Tránh chụp ngược nắng gắt không bù sáng hoặc cắt sát đỉnh đầu.",
-      "aiCriteria": "Tự xác định đúng thể loại cảnh (chân dung, toàn thân, nhóm, phong cảnh hay đồ ăn/đồ vật), ưu tiên bố cục gọn sạch và chủ thể nổi bật ở điểm nhấn 1/3.",
-      "hardPenalties": "Hậu cảnh bừa bộn nhiều đồ rối -> background_clean <= 13. Ngược sáng tối chủ thể -> lighting <= 15. Cắt ngang đầu/khớp -> composition <= 14.",
+      "avoid": "Tránh chụp ngược nắng gắt không bù sáng, ánh sáng đỉnh đầu giữa trưa, hoặc cắt sát đỉnh đầu/khớp tay chân.",
+      "aiCriteria": "Tự xác định đúng thể loại cảnh (chân dung, toàn thân, nhóm, phong cảnh hay đồ ăn/đồ vật), ưu tiên bố cục gọn sạch, chủ thể nổi bật ở điểm nhấn 1/3, ánh sáng tự nhiên giữ chi tiết vùng sáng–tối và không bị méo góc.",
+      "hardPenalties": "Hậu cảnh bừa bộn nhiều đồ rối -> background_clean <= 13. Ngược sáng tối chủ thể hoặc cháy sáng gắt -> lighting <= 15. Cắt ngang đầu/khớp -> composition <= 14.",
       "rubricWeights": {
         "composition": 25,
         "background_clean": 25,
@@ -43,9 +43,9 @@
       "role": "Nhiếp ảnh gia Chân dung",
       "isGeneral": false,
       "contextHint": "portrait",
-      "sceneLabel": "Chân dung solo, bán thân, bạn gái",
+      "sceneLabel": "Chân dung solo, bán thân, headshot",
       "cameraLabel": "2x · f/2.0 · 3:4",
-      "styleLabel": "Da sáng trong, xóa phông dịu mắt",
+      "styleLabel": "Da sáng tự nhiên, xóa phông dịu mắt",
       "badgeColor": "#F472B6",
       "iconName": "person-circle-outline",
       "recommendedRatio": "3:4",
@@ -53,15 +53,15 @@
       "recommendedLens": "2x",
       "recommendedGrid": "golden",
       "targetPitchDeg": 0,
-      "shortTip": "Dùng 2x ngang mắt, hướng mặt về nguồn sáng mềm",
+      "shortTip": "Dùng 2x cách 1.5–2m ngang mắt, bắt sáng cửa sổ",
       "rules": [
-        "Bật lens 2x (hoặc bước lùi lại zoom nhẹ) để khuôn mặt thon gọn tự nhiên.",
-        "Giữ mắt ở đường 1/3 trên, chừa khoảng thở nhẹ trên đỉnh đầu.",
-        "Nghiêng vai 30–45° và kéo cằm nhẹ về trước thay vì nhìn trực diện cứng."
+        "Dùng lens 2x (hoặc 3x) đứng cách 1.5–2m để tỉ lệ khuôn mặt thon gọn tự nhiên, không méo mũi/trán.",
+        "Đặt máy ngang mắt hoặc nhỉnh hơn mắt một chút; giữ mắt ở đường 1/3 trên và chừa khoảng thở đầu 8–15%.",
+        "Đứng cách nền tối thiểu 1m trước tường/cây thoáng; nghiêng vai 30–45°, đẩy cằm nhẹ về trước và hơi hạ để biểu cảm tự nhiên."
       ],
-      "avoid": "Tránh để cột, cạnh bàn hoặc móc treo \"mọc\" ngay sau đầu.",
-      "aiCriteria": "Đánh giá nghiêm tiêu chuẩn chân dung: mắt đặt gần đường 1/3 trên, có khoảng thở đầu (headroom 8–15%), mặt bắt sáng mềm đều, hậu cảnh tách biệt và không mọc vật sau đầu, dáng vai/tay thư giãn.",
-      "hardPenalties": "Có cột/dây/vật cắt ngang hoặc mọc sau đầu -> background_clean <= 12. Tối mặt/bóng gắt dưới mắt -> lighting <= 14. Cắt sát trán/cằm -> composition <= 13.",
+      "avoid": "Tránh ánh sáng chiếu thẳng từ đỉnh đầu gây bóng mắt, ngược nắng không hắt sáng, hoặc để cột/dây/cạnh bàn mọc ngay sau đầu.",
+      "aiCriteria": "Đánh giá nghiêm chuẩn chân dung smartphone hiện đại: tiêu cự tele 2x không méo mặt, mắt nằm gần đường 1/3 trên, headroom 8–15%, da bắt sáng mềm từ cửa sổ hoặc bóng râm mở (không cháy trán/tối hốc mắt), nền tách lớp sạch không mọc vật sau đầu, thần thái chân thực thư giãn thay vì tạo dáng cứng.",
+      "hardPenalties": "Có cột/dây/vật cắt ngang hoặc mọc sau đầu -> background_clean <= 12. Tối mặt/bóng gắt dưới mắt (ánh sáng đỉnh đầu) -> lighting <= 14. Cắt sát trán/cằm hoặc méo mặt do đứng quá gần -> composition <= 13.",
       "rubricWeights": {
         "composition": 25,
         "background_clean": 25,
@@ -75,25 +75,25 @@
       "role": "Nhiếp ảnh gia Toàn thân",
       "isGeneral": false,
       "contextHint": "full_body",
-      "sceneLabel": "OOTD, dáng đứng, check-in kéo chân",
+      "sceneLabel": "OOTD, dáng đứng, check-in tôn dáng",
       "cameraLabel": "1x · f/4.0 · 9:16",
-      "styleLabel": "Góc thấp tôn dáng, kéo dài chân",
+      "styleLabel": "Góc thấp vừa phải, kéo dài chân tự nhiên",
       "badgeColor": "#F5C451",
       "iconName": "accessibility-outline",
       "recommendedRatio": "9:16",
       "recommendedAperture": "f4.0",
       "recommendedLens": "1x",
       "recommendedGrid": "thirds",
-      "targetPitchDeg": 12,
-      "shortTip": "Hạ máy ngang hông, chừa trống 1/3 phía trên đầu",
+      "targetPitchDeg": 10,
+      "shortTip": "Hạ máy ngang hông cách 2–3m, giữ thẳng đường ngang",
       "rules": [
-        "Hạ điện thoại ngang hông/ngực và hơi ngửa nhẹ 8–12° để kéo dài chân.",
-        "Đặt bàn chân gần sát mép dưới (cách khoảng 5–10% khung), không cắt cổ chân.",
-        "Nhắc mẫu bước 1 chân lên trước chéo 45° để dáng thanh thoát."
+        "Dùng camera chính 1x đứng cách 2–3m, hạ máy ngang hông/eo và hơi ngửa nhẹ 8–12° để kéo chân nhưng đầu vẫn cân đối.",
+        "Giữ đường chân trời thẳng tuyệt đối; chừa khoảng chân cách mép dưới 5–10% và khoảng trống trên đầu nhỉnh hơn dưới chân.",
+        "Xoay người 45°, dồn trọng tâm về chân sau, hơi chùng nhẹ đầu gối trước hoặc bước nhẹ để dáng có chiều sâu và tôn trang phục."
       ],
-      "avoid": "Tránh chụp từ trên cao chúi xuống vì sẽ làm người bị lùn đi.",
-      "aiCriteria": "Đánh giá tỉ lệ cơ thể và góc máy toàn thân: máy thấp ngang hông ngửa nhẹ giúp chân dài, bàn chân cách mép dưới 5–10% (không bị cụt giày/mắt cá), chừa khoảng trời/nền phía trên đầu cân đối.",
-      "hardPenalties": "Cắt ngang cổ chân, đầu gối hoặc sát đỉnh đầu -> angle_pose <= 13 và composition <= 14. Góc chụp từ trên chúi xuống -> angle_pose <= 14.",
+      "avoid": "Tránh chụp từ trên cao chúi xuống làm người bị lùn, tránh dùng lens 0.5x ở cự ly gần gây kéo giãn méo tay chân.",
+      "aiCriteria": "Đánh giá tỉ lệ cơ thể, góc máy và dáng toàn thân: máy ngang eo–hông ngửa nhẹ giúp chân dài mà không làm đầu quá nhỏ, bàn chân đủ không cắt cổ chân/giày (cách mép dưới 5–10%), khoảng thở trên đầu cân đối hơn dưới chân, dáng chuyển trọng tâm tự nhiên (không đứng phẳng đối diện cứng), nền gọn để nổi bật trang phục.",
+      "hardPenalties": "Cắt ngang cổ chân, đầu gối hoặc sát đỉnh đầu -> angle_pose <= 13 và composition <= 14. Góc chụp từ trên chúi xuống hoặc méo giãn chân tay do 0.5x quá gần -> angle_pose <= 14.",
       "rubricWeights": {
         "composition": 25,
         "background_clean": 15,
@@ -109,7 +109,7 @@
       "contextHint": "landscape",
       "sceneLabel": "Phong cảnh, đường phố, kiến trúc, du lịch",
       "cameraLabel": "0.5x · f/8.0 · 3:4",
-      "styleLabel": "Rộng thoáng điện ảnh, đường dẫn sâu",
+      "styleLabel": "Đường thẳng chuẩn, chiều sâu điện ảnh",
       "badgeColor": "#60A5FA",
       "iconName": "map-outline",
       "recommendedRatio": "3:4",
@@ -117,15 +117,15 @@
       "recommendedLens": "0.5x",
       "recommendedGrid": "thirds",
       "targetPitchDeg": 0,
-      "shortTip": "Giữ chân trời thẳng ở 1/3 trên hoặc 1/3 dưới",
+      "shortTip": "Giữ máy đứng thẳng, đường dọc song song mép khung",
       "rules": [
-        "Đưa đường chân trời lệch hẳn lên 1/3 trên (nhấn đất/phố) hoặc 1/3 dưới (nhấn trời).",
-        "Thêm 1 yếu tố tiền cảnh (nhánh cây, lan can, bóng người nhỏ) để tạo chiều sâu.",
-        "Tận dụng đường dẫn như con đường, bờ tường, hành lang dẫn mắt vào chủ thể."
+        "Giữ máy thăng bằng tuyệt đối: chân trời nằm ở 1/3 trên (nhấn đất/phố) hoặc 1/3 dưới (nhấn trời); các cạnh tường/cột phải song song mép dọc.",
+        "Ưu tiên camera 1x nếu có đủ chỗ lùi để hạn chế cong mép kiến trúc; dùng 0.5x khi cần bắt trọn tiền cảnh rộng nhưng tránh đặt cột/cửa sát góc khung.",
+        "Chụp xéo nhẹ thấy 2 mặt công trình kết hợp tiền cảnh (nhánh cây, lan can) và đường dẫn vào chủ thể; canh sáng xéo giờ vàng/giờ xanh."
       ],
-      "avoid": "Tránh nghiêng máy làm nhà cửa đổ và bầu trời bị cháy trắng.",
-      "aiCriteria": "Đánh giá chiều sâu không gian & kiến trúc: đường chân trời thẳng tuyệt đối (lệch 1/3), có lớp tiền cảnh–trung cảnh–hậu cảnh, đường dẫn rõ ràng, bầu trời không cháy trắng, nét sâu toàn cảnh.",
-      "hardPenalties": "Đường chân trời nghiêng rõ hoặc tòa nhà đổ méo -> angle_pose <= 14. Bầu trời cháy trắng bệt mất chi tiết -> lighting <= 14. Không có điểm nhấn rõ -> composition <= 15.",
+      "avoid": "Tránh ngửa máy quá sát chân tòa nhà gây đổ hình thang (keystoning), tránh chụp chính diện phẳng lì và tránh cháy trắng bầu trời.",
+      "aiCriteria": "Đánh giá độ chuẩn hình học, chiều sâu và ánh sáng không gian: đường chân trời thẳng tuyệt đối ở 1/3, các trục dọc kiến trúc không bị đổ/cong mép, bố cục 3 lớp (tiền–trung–hậu cảnh) với đường dẫn rõ ràng, bầu trời giữ chi tiết không cháy bệt, nét sâu toàn khung.",
+      "hardPenalties": "Đường chân trời nghiêng rõ hoặc nhà cửa đổ méo hình thang nghiêm trọng -> angle_pose <= 14. Bầu trời cháy trắng bệt mất chi tiết -> lighting <= 14. Không có điểm nhấn/đường dẫn rõ -> composition <= 15.",
       "rubricWeights": {
         "composition": 35,
         "background_clean": 15,
@@ -141,23 +141,23 @@
       "contextHint": "object_food",
       "sceneLabel": "Quán cafe, đồ ăn, thức uống, sản phẩm",
       "cameraLabel": "1x · f/2.8 · 3:4",
-      "styleLabel": "Tối giản sạch nền, màu dịu tinh tế",
+      "styleLabel": "Nền sạch tối giản, nổi chất liệu tự nhiên",
       "badgeColor": "#FB923C",
       "iconName": "cafe-outline",
       "recommendedRatio": "3:4",
       "recommendedAperture": "f2.8",
       "recommendedLens": "1x",
       "recommendedGrid": "thirds",
-      "targetPitchDeg": -30,
-      "shortTip": "Chếch 35–45° hoặc 90° flat-lay, nền sạch tối giản",
+      "targetPitchDeg": -35,
+      "shortTip": "Chọn góc theo món (90°/45°/ngang), ≤ 3 đạo cụ cạnh cửa sổ",
       "rules": [
-        "Dọn sạch vật lộn xộn phía sau (quần áo, giấy ăn, dây sạc) trước khi bấm máy.",
-        "Góc chếch 35–45° cho ly/bình/món có chiều cao; góc 90° thẳng từ trên cho bàn nhiều món.",
-        "Kéo nhẹ mặt trời EV (-0.3 đến -0.5) nếu vùng trắng bị chói đèn."
+        "Chọn góc theo hình khối món: 90° flat-lay cho bàn nhiều món/đĩa phẳng, 35–45° cho ly/dĩa phổ thông, ngang tầm mắt cho bánh tầng/ly cao.",
+        "Đặt cạnh cửa sổ đón sáng xéo tự nhiên, tắt đèn vàng trần nếu lệch màu và đứng lệch để bóng người không đè lên món khi chụp flat-lay.",
+        "Lau viền ly/đĩa, dọn rác và vật thừa, giữ tối đa 3 đạo cụ có chủ ý trên mặt bàn gọn (gỗ, đá, linen phẳng); khóa nét và giảm EV -0.3 đến -0.5 nếu chói."
       ],
-      "avoid": "Tránh flash trực diện và tránh hậu cảnh bừa bộn nhiều màu rối mắt.",
-      "aiCriteria": "RẤT KHẮT KHE về độ sạch nền và sự tinh gọn của chủ thể: đồ uống/sản phẩm đặt cân đối, có khoảng thở, góc nghiêng tôn hình khối (35–45° hoặc 90°), ánh sáng xéo làm nổi chất liệu.",
-      "hardPenalties": "Lộ quần áo rối, rác, giấy ăn nhàu, dây sạc hoặc bàn ghế/nền gạch lộn xộn phía sau -> background_clean <= 12! Chủ thể quá nhỏ lọt thỏm giữa nền/sàn trống thừa -> composition <= 14. Flash gắt chói phản quang -> lighting <= 14.",
+      "avoid": "Tránh bật flash trực diện gây bóng gắt/chói phản quang, tránh lộ giấy ăn nhàu, dây sạc, quần áo rối hoặc nền bàn lộn xộn.",
+      "aiCriteria": "RẤT KHẮT KHE về độ sạch nền và sự tinh gọn: chủ thể chính đặt cân đối với khoảng thở hợp lý, góc máy khớp hình khối món (90° song song mặt bàn, không lệch trục), ánh sáng cửa sổ dịu làm nổi chất liệu món ăn/thức uống, đạo cụ ít và ăn nhập bề mặt bàn.",
+      "hardPenalties": "Lộ quần áo rối, rác, giấy ăn nhàu, dây sạc hoặc nền bàn/gạch lộn xộn -> background_clean <= 12! Chủ thể quá nhỏ lọt thỏm giữa bàn/sàn trống thừa -> composition <= 14. Flash gắt, cháy phản quang hoặc bóng người đè lên món -> lighting <= 14.",
       "rubricWeights": {
         "composition": 25,
         "background_clean": 35,
@@ -181,15 +181,15 @@
       "recommendedLens": "1x",
       "recommendedGrid": "thirds",
       "targetPitchDeg": 0,
-      "shortTip": "Xếp so le tam giác, giữ nét sâu f/4–f/8",
+      "shortTip": "Xếp tam giác ngang mặt hàng trước, giữ nét sâu f/5.6–f/8",
       "rules": [
-        "Xếp người theo tầng cao–thấp (ngồi trước, đứng sau) tránh thành 1 hàng ngang cứng.",
-        "Để ánh sáng đều lên tất cả khuôn mặt, không đứng nửa sáng nửa tối.",
-        "Chụp liền 2–3 tấm để tránh trường hợp một người chớp mắt."
+        "Xếp người theo tầng tam giác so le (hàng trước ngồi/khụy, hàng sau đứng xen kẽ) và giữ các khuôn mặt gần cùng mặt phẳng nét để tránh mờ người sau.",
+        "Đặt máy ngang tầm đầu hàng trước, lùi đủ xa để người ở rìa khung không bị kéo méo; giữ ánh sáng đều dịu lên toàn bộ khuôn mặt.",
+        "Bấm liên tiếp 2–3 tấm để tránh chớp mắt hoặc biểu cảm lệch pha, và kiểm tra nhanh tay/vật thừa phía sau đầu từng người."
       ],
-      "avoid": "Tránh dùng khẩu độ mở quá lớn (f/1.4) làm mờ người đứng sau.",
-      "aiCriteria": "Đánh giá sự kết nối & cân đối nhiều người: mọi khuôn mặt rõ và đủ sáng, không ai bị che khuất hoặc đứng sát mép khung bị méo, bố cục tam giác so le tự nhiên.",
-      "hardPenalties": "Có người bị cắt nửa mặt ở mép khung -> composition <= 12. Khuôn mặt người phía sau mờ hoặc quá tối -> lighting <= 14.",
+      "avoid": "Tránh mở khẩu quá lớn (f/1.4–f/2.0) làm mờ hàng sau, tránh xếp 1 hàng ngang cứng nhắc hoặc đứng sát rìa khung siêu rộng.",
+      "aiCriteria": "Đánh giá sự kết nối, độ nét đồng đều và cân đối nhiều người: mọi khuôn mặt đều rõ nét và đủ sáng (không ai bị tối/mờ), bố cục tầng tam giác tự nhiên không che khuất nhau, không cắt người hoặc kéo méo ở mép khung, biểu cảm gắn kết chân thực.",
+      "hardPenalties": "Có người bị cắt nửa mặt/đầu ở mép khung -> composition <= 12. Khuôn mặt người phía sau mờ nét hoặc quá tối/bóng đổ chéo -> lighting <= 14. Người bị che khuất nửa mặt bởi người trước -> angle_pose <= 14.",
       "rubricWeights": {
         "composition": 30,
         "background_clean": 15,
@@ -203,22 +203,22 @@
       "id": "natural",
       "label": "Tự nhiên",
       "shortDesc": "Cân bằng, sáng trong, chân thực",
-      "aiPrompt": "Chỉnh hậu kì màu trung thực: EV/brightness gần 0 (+0.02 nếu hơi tối), contrast nhẹ 1.04, saturation 1.00–1.05, warmth cân bằng (-0.02..+0.02), fade 0.",
-      "editTips": "Giữ màu sát thực tế, chỉ nhích sáng nhẹ nếu ảnh tối. Phù hợp khi bạn muốn ảnh chân thực và dễ đăng ngay.",
+      "aiPrompt": "Chỉnh hậu kì trung thực, giữ kết cấu tự nhiên: EV/brightness gần 0 (+0.02 nếu hơi tối), contrast nhẹ 1.04, saturation 1.00–1.05, warmth cân bằng (-0.02..+0.02), fade 0. Không áp màu nặng để giữ đúng ánh sáng thật.",
+      "editTips": "Giữ màu sát thực tế và kết cấu tự nhiên, chỉ nhích sáng nhẹ nếu ảnh tối. Hợp khi muốn ảnh trong trẻo, dễ đăng ngay.",
       "filterParams": {
         "brightness": 0.02,
         "contrast": 1.04,
         "saturation": 1.02,
-        "warmth": 0.0,
-        "fade": 0.0
+        "warmth": 0,
+        "fade": 0
       }
     },
     {
       "id": "minimal_korean",
       "label": "Tối giản Hàn",
-      "shortDesc": "Thoáng sạch, ít chi tiết thừa",
-      "aiPrompt": "Chỉnh hậu kì tông sáng lạnh tối giản kiểu Hàn: tăng brightness +0.06..+0.10, hạ nhẹ contrast 0.94–0.98, giảm saturation 0.88–0.94, warmth lạnh -0.08..-0.05, fade 0.03–0.05.",
-      "editTips": "Tăng sáng nhẹ, giảm bão hòa và pha tông lạnh rõ nét giúp ảnh sạch sẽ kiểu Hàn Quốc. Hợp ảnh cafe, bàn làm việc và đồ tối giản.",
+      "shortDesc": "Thoáng sạch, sáng lạnh nhẹ",
+      "aiPrompt": "Chỉnh hậu kì tông sáng lạnh tối giản kiểu Hàn: tăng brightness +0.06..+0.10, hạ nhẹ contrast 0.94–0.98, giảm saturation 0.88–0.94, warmth hơi lạnh -0.07..-0.04, fade 0.03–0.05 để ảnh dịu thoáng và sạch màu.",
+      "editTips": "Tăng sáng nhẹ, giảm bão hòa và pha chút sắc lạnh giúp ảnh sạch sẽ kiểu Hàn Quốc. Hợp ảnh cafe, bàn làm việc và đồ tối giản.",
       "filterParams": {
         "brightness": 0.08,
         "contrast": 0.95,
@@ -231,7 +231,7 @@
       "id": "warm_film",
       "label": "Ấm áp Film",
       "shortDesc": "Giàu cảm xúc, bóng dịu, đời thường",
-      "aiPrompt": "Chỉnh hậu kì màu film ấm áp: brightness 0.00..+0.04, contrast 1.05–1.10, saturation 0.90–1.02, tăng warmth +0.08..+0.14, thêm fade 0.06–0.10 để bóng dịu có chiều sâu.",
+      "aiPrompt": "Chỉnh hậu kì màu film ấm áp có chiều sâu: brightness 0.00..+0.04, contrast 1.05–1.10, saturation 0.90–1.02, tăng warmth +0.08..+0.14, thêm fade 0.06–0.10 để vùng tối mềm dịu như chất ảnh film.",
       "editTips": "Đẩy ấm và thêm lớp fade mờ nhẹ để vùng tối dịu như ảnh film. Rất hợp ảnh nắng chiều, chân dung và khoảnh khắc quán quen.",
       "filterParams": {
         "brightness": 0.02,
@@ -244,15 +244,15 @@
     {
       "id": "vivid_travel",
       "label": "Du lịch nổi bật",
-      "shortDesc": "Bố cục rộng, nhấn cảnh & điểm check-in",
-      "aiPrompt": "Chỉnh hậu kì trong trẻo nổi bật cho du lịch: brightness +0.02..+0.05, tăng contrast 1.10–1.16, tăng saturation 1.15–1.25 để trời và cảnh tươi tắn, warmth +0.02..+0.05, fade 0.",
-      "editTips": "Tăng tương phản và độ rực màu giúp bầu trời và bối cảnh nổi bật hơn. Nên giữ khung rộng để không mất điểm check-in.",
+      "shortDesc": "Trong trẻo, tương phản & màu tươi",
+      "aiPrompt": "Chỉnh hậu kì trong trẻo nổi bật cho ảnh du lịch: brightness +0.02..+0.05, tăng contrast 1.10–1.16, tăng saturation 1.15–1.25 để bầu trời và bối cảnh tươi tắn nhưng vẫn không bệt màu, warmth +0.02..+0.05, fade 0.",
+      "editTips": "Tăng tương phản và độ rực màu giúp bầu trời và bối cảnh check-in nổi bật hơn. Nên giữ vừa tay để màu da và lá cây vẫn tự nhiên.",
       "filterParams": {
         "brightness": 0.03,
         "contrast": 1.12,
         "saturation": 1.22,
         "warmth": 0.03,
-        "fade": 0.0
+        "fade": 0
       }
     }
   ]

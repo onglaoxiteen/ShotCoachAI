@@ -25,6 +25,10 @@ import {
   interpolateFilter,
   NEUTRAL_FILTER,
 } from '../data/photoFilters';
+import {
+  auditPhotoOnDeviceAsync,
+  OnDevicePhotoAuditResult,
+} from '../../modules/shotcoach-vision/src';
 import { DEFAULT_SKILLS_BUNDLE, getApertureMeta } from '../data/photoSkills';
 import { DraftPhoto, getScoreTier, SkillStyleOption } from '../types';
 import { CropEditorOverlay } from './CropEditorOverlay';
@@ -261,6 +265,9 @@ export const AlbumScreen: React.FC<AlbumScreenProps> = ({
   const [stageSize, setStageSize] = useState({ width: SCREEN_W, height: 420 });
   const [imageDimsMap, setImageDimsMap] = useState<Record<string, ImageDims>>({});
   const [filterThumbMap, setFilterThumbMap] = useState<Record<string, string>>({});
+  const [onDeviceAuditMap, setOnDeviceAuditMap] = useState<
+    Record<string, OnDevicePhotoAuditResult>
+  >({});
   const svgRef = useRef<Svg | null>(null);
 
   const isClosingRef = useRef(false);
@@ -301,6 +308,20 @@ export const AlbumScreen: React.FC<AlbumScreenProps> = ({
     setSelectedFilterId('original');
     setFilterIntensity(1.0);
   }, [dragX, selectedId]);
+
+  // Run instant ~40ms offline Apple Neural Engine technical audit ("Bạn gái Audit")
+  useEffect(() => {
+    if (!activeDraft || onDeviceAuditMap[activeDraft.id]) return;
+    let cancelled = false;
+    auditPhotoOnDeviceAsync(activeDraft.uri).then((audit) => {
+      if (!cancelled && audit) {
+        setOnDeviceAuditMap((prev) => ({ ...prev, [activeDraft.id]: audit }));
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeDraft, onDeviceAuditMap]);
 
   // Build tiny 160px thumbnail for instant filter card previews
   useEffect(() => {
@@ -1024,6 +1045,29 @@ export const AlbumScreen: React.FC<AlbumScreenProps> = ({
                         contentContainerStyle={styles.resultBody}
                         showsVerticalScrollIndicator={false}
                       >
+                        {onDeviceAuditMap[activeDraft.id] && (
+                          <View
+                            style={[
+                              styles.aneAuditPill,
+                              onDeviceAuditMap[activeDraft.id].hasIssue && styles.aneAuditPillWarn,
+                            ]}
+                          >
+                            <Ionicons
+                              name={
+                                onDeviceAuditMap[activeDraft.id].hasIssue
+                                  ? 'alert-circle-outline'
+                                  : 'hardware-chip-outline'
+                              }
+                              size={14}
+                              color={
+                                onDeviceAuditMap[activeDraft.id].hasIssue ? '#FB7185' : '#34D399'
+                              }
+                            />
+                            <Text style={styles.aneAuditText} numberOfLines={2}>
+                              Chip iPhone: {onDeviceAuditMap[activeDraft.id].summary}
+                            </Text>
+                          </View>
+                        )}
                         {result.rubric && (
                           <RubricBreakdownCard
                             rubric={result.rubric}
@@ -1085,9 +1129,34 @@ export const AlbumScreen: React.FC<AlbumScreenProps> = ({
                     )}
                   </>
                 ) : (
-                  <Text style={styles.unscoredHint}>
-                    Ảnh chưa được chấm điểm. Chạm "Chấm điểm AI" bên dưới để phân tích đúng bức ảnh này (kèm AI Debug & gợi ý lọc màu).
-                  </Text>
+                  <View style={{ gap: 6 }}>
+                    {onDeviceAuditMap[activeDraft.id] && (
+                      <View
+                        style={[
+                          styles.aneAuditPill,
+                          onDeviceAuditMap[activeDraft.id].hasIssue && styles.aneAuditPillWarn,
+                        ]}
+                      >
+                        <Ionicons
+                          name={
+                            onDeviceAuditMap[activeDraft.id].hasIssue
+                              ? 'alert-circle-outline'
+                              : 'hardware-chip-outline'
+                          }
+                          size={14}
+                          color={
+                            onDeviceAuditMap[activeDraft.id].hasIssue ? '#FB7185' : '#34D399'
+                          }
+                        />
+                        <Text style={styles.aneAuditText} numberOfLines={2}>
+                          Audit nhanh trên chip: {onDeviceAuditMap[activeDraft.id].summary}
+                        </Text>
+                      </View>
+                    )}
+                    <Text style={styles.unscoredHint}>
+                      Ảnh chưa được chấm điểm. Chạm "Chấm điểm AI" bên dưới để phân tích sâu bố cục & gợi ý lọc màu.
+                    </Text>
+                  </View>
                 )}
               </Animated.View>
 
@@ -1756,5 +1825,26 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 14,
     fontWeight: '700',
+  },
+  aneAuditPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 10,
+    backgroundColor: 'rgba(52,211,153,0.1)',
+    borderWidth: 1,
+    borderColor: 'rgba(52,211,153,0.32)',
+  },
+  aneAuditPillWarn: {
+    backgroundColor: 'rgba(251,113,133,0.12)',
+    borderColor: 'rgba(251,113,133,0.42)',
+  },
+  aneAuditText: {
+    flex: 1,
+    color: '#F4F4F5',
+    fontSize: 11.5,
+    fontWeight: '600',
   },
 });

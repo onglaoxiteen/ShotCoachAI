@@ -2,14 +2,14 @@
   "expo": {
     "name": "ShotCoach AI",
     "slug": "shotcoach-ai",
-    "version": "1.0.0",
+    "version": "1.3.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "com.shotcoach.ai",
-      "buildNumber": "1",
+      "buildNumber": "2",
       "infoPlist": {
         "NSCameraUsageDescription": "ShotCoach AI cần quyền truy cập camera để hiển thị lưới bố cục, khung tạo dáng và phân tích khung hình bằng AI khi bạn yêu cầu.",
         "NSPhotoLibraryUsageDescription": "ShotCoach AI cần quyền chọn ảnh từ thư viện để phân tích bố cục và gợi ý góc máy cho ảnh có sẵn.",

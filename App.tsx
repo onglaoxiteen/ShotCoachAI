@@ -37,6 +37,7 @@ import { HorizonLevel } from './src/components/HorizonLevel';
 import { PoseOverlay } from './src/components/PoseOverlay';
 import { DotScanOverlay } from './src/components/DotScanOverlay';
 import { ARComposeOverlay } from './src/components/ARComposeOverlay';
+import { LiveVisionOverlay } from './src/components/LiveVisionOverlay';
 import { FocusReticle } from './src/components/FocusReticle';
 import { ComposeBottomStrip } from './src/components/ComposeBottomStrip';
 import { ZoomDialControl, resolveHardwareLensAndZoom } from './src/components/ZoomDialControl';
@@ -49,6 +50,14 @@ import { PosePickerModal } from './src/components/PosePickerModal';
 import { TopicTipModal } from './src/components/TopicTipModal';
 import { PhotographerPickerModal } from './src/components/PhotographerPickerModal';
 import {
+  IS_NATIVE_VISION_AVAILABLE,
+  NativeCameraHardwareInfo,
+  ShotCoachVisionView,
+  ShotCoachVisionViewRef,
+  VisionTelemetryPayload,
+  VisionTrackedSubject,
+} from './modules/shotcoach-vision/src';
+import {
   APERTURE_OPTIONS,
   ASPECT_RATIO_OPTIONS,
   DEFAULT_SKILLS_BUNDLE,
@@ -58,7 +67,7 @@ import {
 } from './src/data/photoSkills';
 import { getPoseById } from './src/data/poseCatalog';
 import { useCameraSensors } from './src/hooks/useCameraSensors';
-import { analyzeCameraFrame } from './src/services/aiCoach';
+import { analyzeCameraFrame, OnDeviceVisionSnapshot } from './src/services/aiCoach';
 import {
   deleteDraftsFromStore,
   loadDrafts,
@@ -143,6 +152,7 @@ function lensPresetToMultiplier(preset: RecommendedLens): number {
 function ShotCoachMainApp() {
   const insets = useSafeAreaInsets();
   const cameraRef = useRef<CameraView | null>(null);
+  const visionCameraRef = useRef<ShotCoachVisionViewRef | null>(null);
   const [permission, requestPermission] = useCameraPermissions();
 
   // Main Doka-style 3-tab shell: Camera | Album | Me
@@ -173,6 +183,12 @@ function ShotCoachMainApp() {
   const [flash, setFlash] = useState<FlashMode>('off');
   const [availableLenses, setAvailableLenses] = useState<LensInfo[]>([]);
   const [backLensesCache, setBackLensesCache] = useState<LensInfo[]>([]);
+  const [nativeHardware, setNativeHardware] = useState<NativeCameraHardwareInfo | null>(null);
+  const [backNativeHardwareCache, setBackNativeHardwareCache] =
+    useState<NativeCameraHardwareInfo | null>(null);
+  const [visionTelemetry, setVisionTelemetry] = useState<VisionTelemetryPayload | null>(null);
+  const [trackedSubject, setTrackedSubject] = useState<VisionTrackedSubject | null>(null);
+  const latestTelemetryRef = useRef<VisionTelemetryPayload | null>(null);
   const [zoomMultiplier, setZoomMultiplier] = useState<number>(1.0);
   const preComposeZoomRef = useRef<number>(1.0);
   const [autofocusMode, setAutofocusMode] = useState<FocusMode>('off');
@@ -409,12 +425,64 @@ function ShotCoachMainApp() {
     return () => clearTimeout(id);
   }, [facing, syncAvailableLenses]);
 
+  const handleNativeHardwareInfo = useCallback(
+    (event: { nativeEvent: NativeCameraHardwareInfo }) => {
+      const info = event.nativeEvent;
+      if (!info) return;
+      setNativeHardware(info);
+      if (info.facing === 'back') {
+        setBackNativeHardwareCache(info);
+      }
+    },
+    [],
+  );
+
+  const handleVisionTelemetry = useCallback(
+    (event: { nativeEvent: VisionTelemetryPayload }) => {
+      const payload = event.nativeEvent;
+      if (!payload) return;
+      if (payload.trackingOnly) {
+        setTrackedSubject(payload.trackedSubject ?? null);
+        if (latestTelemetryRef.current) {
+          latestTelemetryRef.current = {
+            ...latestTelemetryRef.current,
+            trackedSubject: payload.trackedSubject,
+            iso: payload.iso ?? latestTelemetryRef.current.iso,
+            exposureMs: payload.exposureMs ?? latestTelemetryRef.current.exposureMs,
+            isLowLight: payload.isLowLight ?? latestTelemetryRef.current.isLowLight,
+            activePhysicalLens:
+              payload.activePhysicalLens ?? latestTelemetryRef.current.activePhysicalLens,
+          };
+        }
+        return;
+      }
+      latestTelemetryRef.current = payload;
+      setVisionTelemetry(payload);
+      setTrackedSubject(payload.trackedSubject ?? null);
+    },
+    [],
+  );
+
   const hardwareZoom = useMemo(
-    () => resolveHardwareLensAndZoom(zoomMultiplier, facing, availableLenses),
-    [availableLenses, facing, zoomMultiplier],
+    () =>
+      resolveHardwareLensAndZoom(
+        zoomMultiplier,
+        facing,
+        availableLenses,
+        undefined,
+        nativeHardware,
+      ),
+    [availableLenses, facing, nativeHardware, zoomMultiplier],
   );
 
   const detectedCamerasSummary = useMemo(() => {
+    if (IS_NATIVE_VISION_AVAILABLE && backNativeHardwareCache) {
+      const presetsLabel = (backNativeHardwareCache.opticalPresets || [1])
+        .map((z) => `${z}x`)
+        .join(' · ');
+      const lidarTag = backNativeHardwareCache.hasLiDAR ? ' · LiDAR' : '';
+      return `Hybrid ANE · ${backNativeHardwareCache.physicalLensCount} ống kính (${presetsLabel}${lidarTag})`;
+    }
     const sourceLenses = backLensesCache.length > 0 ? backLensesCache : availableLenses;
     if (Platform.OS !== 'ios' || sourceLenses.length === 0) {
       return undefined;
@@ -435,7 +503,7 @@ function ShotCoachMainApp() {
     }
     if (parts.length === 0) return undefined;
     return `${backResolution.detectedBackPhysicalCount} ống kính sau (${parts.join(' · ')})`;
-  }, [availableLenses, backLensesCache]);
+  }, [availableLenses, backLensesCache, backNativeHardwareCache]);
 
   const applyLens = useCallback(
     (nextLens: RecommendedLens) => {
@@ -453,6 +521,9 @@ function ShotCoachMainApp() {
       setFocusVisible(false);
       setFocusNormalized(null);
       setEvValue(0);
+      if (IS_NATIVE_VISION_AVAILABLE) {
+        visionCameraRef.current?.resetFocus().catch(() => {});
+      }
     }, 3600);
   }, []);
 
@@ -538,8 +609,11 @@ function ShotCoachMainApp() {
           setFocusLocked(true);
           setEvValue(0);
 
-          if (Platform.OS === 'ios') {
-            // Keep autofocus = 'on' to lock focus once on iOS AVFoundation
+          if (IS_NATIVE_VISION_AVAILABLE) {
+            visionCameraRef.current
+              ?.focusAtPoint(locationX / vs.width, locationY / vs.height, true)
+              .catch(() => {});
+          } else if (Platform.OS === 'ios') {
             setAutofocusMode('on');
           }
           Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
@@ -612,7 +686,11 @@ function ShotCoachMainApp() {
           setEvValue(0);
           Haptics.selectionAsync().catch(() => {});
 
-          if (Platform.OS === 'ios') {
+          if (IS_NATIVE_VISION_AVAILABLE) {
+            visionCameraRef.current
+              ?.focusAtPoint(grantX / vs.width, grantY / vs.height, false)
+              .catch(() => {});
+          } else if (Platform.OS === 'ios') {
             if (afUnlockTimerRef.current) clearTimeout(afUnlockTimerRef.current);
             setAutofocusMode('on');
             afUnlockTimerRef.current = setTimeout(() => {
@@ -645,6 +723,7 @@ function ShotCoachMainApp() {
     }
     setComposePhase('idle');
     setAiResult(null);
+    setTrackedSubject(null);
     setActivePoseId(null);
     setZoomMultiplier(preComposeZoomRef.current);
     Speech.stop().catch(() => {});
@@ -665,7 +744,7 @@ function ShotCoachMainApp() {
         return;
       }
       let step = 0;
-      const totalSteps = 16;
+      const totalSteps = 18;
       zoomAnimTimerRef.current = setInterval(() => {
         step += 1;
         const t = step / totalSteps;
@@ -675,7 +754,7 @@ function ShotCoachMainApp() {
           clearInterval(zoomAnimTimerRef.current);
           zoomAnimTimerRef.current = null;
         }
-      }, 42);
+      }, 28);
     },
     [hardwareZoom.maxZoom, hardwareZoom.minZoom, zoomMultiplier],
   );
@@ -729,19 +808,65 @@ function ShotCoachMainApp() {
     setComposePhase('scanning');
     setFocusVisible(false);
     try {
-      if (!cameraRef.current) {
-        setComposePhase('idle');
-        Alert.alert('Chưa sẵn sàng', 'Hãy mở camera để AI quét khung cảnh.');
-        return;
+      let frameUri: string | undefined;
+      if (IS_NATIVE_VISION_AVAILABLE) {
+        if (!visionCameraRef.current) {
+          setComposePhase('idle');
+          Alert.alert('Chưa sẵn sàng', 'Hãy mở camera để AI quét khung cảnh.');
+          return;
+        }
+        try {
+          const fast = await visionCameraRef.current.captureFastFrame();
+          frameUri = fast?.uri;
+        } catch {
+          const fallbackShot = await visionCameraRef.current.capturePhoto(0.65, true);
+          frameUri = fallbackShot?.uri;
+        }
+      } else {
+        if (!cameraRef.current) {
+          setComposePhase('idle');
+          Alert.alert('Chưa sẵn sàng', 'Hãy mở camera để AI quét khung cảnh.');
+          return;
+        }
+        const frame = await cameraRef.current.takePictureAsync({
+          quality: 0.5,
+          skipProcessing: true,
+        });
+        frameUri = frame?.uri;
       }
-      const frame = await cameraRef.current.takePictureAsync({
-        quality: 0.5,
-        skipProcessing: true,
-      });
-      if (!frame?.uri) throw new Error('Không lấy được khung hình từ camera.');
+
+      if (!frameUri) throw new Error('Không lấy được khung hình từ camera.');
+
+      const tele = latestTelemetryRef.current;
+      const onDeviceVision: OnDeviceVisionSnapshot | null = tele
+        ? {
+            face_count: tele.faceCount ?? 0,
+            faces: (tele.faces ?? []).map((f) => ({
+              xmin: f.xmin,
+              ymin: f.ymin,
+              xmax: f.xmax,
+              ymax: f.ymax,
+              eyes_closed: f.eyesClosed,
+            })),
+            eye_line_y: tele.eyeLineY,
+            eyes_closed: tele.eyesClosed,
+            pose_joints: (tele.poseJoints ?? []).map((j) => ({
+              name: j.name,
+              x: j.x,
+              y: j.y,
+            })),
+            salient_box: tele.salientBox ?? null,
+            warnings: tele.warnings,
+            iso: tele.iso,
+            exposure_ms: tele.exposureMs,
+            is_low_light: tele.isLowLight,
+            active_physical_lens: tele.activePhysicalLens,
+            available_optical_zooms: nativeHardware?.opticalPresets,
+          }
+        : null;
 
       const result = await analyzeCameraFrame({
-        imageUri: frame.uri,
+        imageUri: frameUri,
         contextHint,
         photographerProfileId: activeProfile.id,
         skillsBundle,
@@ -753,6 +878,7 @@ function ShotCoachMainApp() {
         proxyUrl: settings.proxyUrl,
         focusPoint: focusNormalized,
         activePoseId,
+        onDeviceVision,
       });
 
       setAiResult(result);
@@ -771,11 +897,13 @@ function ShotCoachMainApp() {
     aspectRatio,
     contextHint,
     focusNormalized,
+    nativeHardware?.opticalPresets,
     sensors.pitchDeg,
     sensors.rollDeg,
     settings.proxyUrl,
     skillsBundle,
     tasteProfile,
+    zoomMultiplier,
   ]);
 
   const runDraftAnalysis = useCallback(
@@ -844,7 +972,7 @@ function ShotCoachMainApp() {
 
   // Shutter silently saves into the in-app Draft Library so user can keep shooting smoothly
   const takePhotoNow = useCallback(async () => {
-    if (!cameraRef.current) return;
+    if (IS_NATIVE_VISION_AVAILABLE ? !visionCameraRef.current : !cameraRef.current) return;
     try {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
       shutterBlink.setValue(0);
@@ -853,9 +981,11 @@ function ShotCoachMainApp() {
         Animated.timing(shutterBlink, { toValue: 0, duration: 110, useNativeDriver: true }),
       ]).start();
 
-      const photo = await cameraRef.current.takePictureAsync({
-        quality: 0.92,
-      });
+      const photo = IS_NATIVE_VISION_AVAILABLE
+        ? await visionCameraRef.current!.capturePhoto(0.93, false)
+        : await cameraRef.current!.takePictureAsync({
+            quality: 0.92,
+          });
       if (photo?.uri) {
         const croppedUri = await cropPhotoToAspectRatio(
           photo.uri,
@@ -1066,21 +1196,46 @@ function ShotCoachMainApp() {
                 ]}
                 onLayout={handleLayout}
               >
-              <CameraView
-                ref={cameraRef}
-                style={StyleSheet.absoluteFill}
-                facing={facing}
-                flash={flash}
-                zoom={hardwareZoom.cameraZoom}
-                autofocus={autofocusMode}
-                selectedLens={hardwareZoom.selectedLens}
-                animateShutter={false}
-                active={cameraActive}
-                onCameraReady={handleCameraReady}
-                onAvailableLensesChanged={handleAvailableLensesChanged}
-              />
+              {IS_NATIVE_VISION_AVAILABLE && ShotCoachVisionView ? (
+                <ShotCoachVisionView
+                  ref={visionCameraRef}
+                  style={StyleSheet.absoluteFill}
+                  facing={facing}
+                  flash={flash === 'screen' ? 'off' : flash}
+                  active={cameraActive}
+                  zoomMultiplier={zoomMultiplier}
+                  exposureEv={evValue}
+                  visionEnabled={cameraActive}
+                  trackingTarget={
+                    isComposeMode && aiResult
+                      ? {
+                          xmin: aiResult.best_crop.xmin,
+                          ymin: aiResult.best_crop.ymin,
+                          xmax: aiResult.best_crop.xmax,
+                          ymax: aiResult.best_crop.ymax,
+                        }
+                      : null
+                  }
+                  onHardwareInfo={handleNativeHardwareInfo}
+                  onVisionTelemetry={handleVisionTelemetry}
+                />
+              ) : (
+                <CameraView
+                  ref={cameraRef}
+                  style={StyleSheet.absoluteFill}
+                  facing={facing}
+                  flash={flash}
+                  zoom={hardwareZoom.cameraZoom}
+                  autofocus={autofocusMode}
+                  selectedLens={hardwareZoom.selectedLens}
+                  animateShutter={false}
+                  active={cameraActive}
+                  onCameraReady={handleCameraReady}
+                  onAvailableLensesChanged={handleAvailableLensesChanged}
+                />
+              )}
 
-              {focusVisible && Math.abs(evValue) > 0.04 && (
+              {!IS_NATIVE_VISION_AVAILABLE && focusVisible && Math.abs(evValue) > 0.04 && (
                 <View
                   pointerEvents="none"
                   style={[
@@ -1103,6 +1258,15 @@ function ShotCoachMainApp() {
                 mirrored={poseMirrored}
               />
 
+              {IS_NATIVE_VISION_AVAILABLE && (
+                <LiveVisionOverlay
+                  telemetry={visionTelemetry}
+                  width={viewSize.width}
+                  height={viewSize.height}
+                  isComposeMode={isComposeMode}
+                />
+              )}
+
               <DotScanOverlay
                 visible={composePhase === 'scanning'}
                 width={viewSize.width}
@@ -1115,6 +1279,7 @@ function ShotCoachMainApp() {
                 width={viewSize.width}
                 height={viewSize.height}
                 livePitchDeg={sensors.pitchDeg}
+                trackedSubject={trackedSubject}
                 onAimLocked={handleAimLocked}
                 onZoomFrameDone={handleZoomFrameDone}
               />
@@ -1246,6 +1411,7 @@ function ShotCoachMainApp() {
                   <ZoomDialControl
                     facing={facing}
                     availableLenses={availableLenses}
+                    nativeHardware={nativeHardware}
                     zoomMultiplier={zoomMultiplier}
                     showFlipButton={isComposeMode}
                     onChangeZoom={setZoomMultiplier}

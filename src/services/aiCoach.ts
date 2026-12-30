@@ -23,6 +23,27 @@ import {
   TasteProfile,
 } from '../types';
 
+export interface OnDeviceVisionSnapshot {
+  face_count: number;
+  faces?: Array<{
+    xmin: number;
+    ymin: number;
+    xmax: number;
+    ymax: number;
+    eyes_closed?: boolean;
+  }>;
+  eye_line_y?: number;
+  eyes_closed?: boolean;
+  pose_joints?: Array<{ name: string; x: number; y: number }>;
+  salient_box?: { xmin: number; ymin: number; xmax: number; ymax: number } | null;
+  warnings?: string[];
+  iso?: number;
+  exposure_ms?: number;
+  is_low_light?: boolean;
+  active_physical_lens?: string;
+  available_optical_zooms?: number[];
+}
+
 export interface AnalyzeFrameInput {
   imageUri: string;
   contextHint: ContextHint;
@@ -36,6 +57,7 @@ export interface AnalyzeFrameInput {
   proxyUrl: string;
   focusPoint?: NormalizedPoint | null;
   activePoseId?: string | null;
+  onDeviceVision?: OnDeviceVisionSnapshot | null;
 }
 
 const ANGLE_LABELS: Record<AICoachResult['recommended_angle'], string> = {
@@ -374,6 +396,7 @@ export async function analyzeCameraFrame(input: AnalyzeFrameInput): Promise<AICo
         },
         focus_point: input.focusPoint ?? null,
         active_pose_id: input.activePoseId ?? null,
+        on_device_vision: input.onDeviceVision ?? null,
         available_poses: POSE_CATALOG.map((p) => ({
           id: p.id,
           name: p.name,

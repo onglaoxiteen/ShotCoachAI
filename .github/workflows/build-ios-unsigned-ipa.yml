@@ -8,6 +8,8 @@ on:
         required: false
         default: 'true'
   push:
+    branches:
+      - 'feat/hybrid-ondevice-ipa'
     tags:
       - 'v*'
 
@@ -27,8 +29,16 @@ jobs:
           node-version: '22'
           cache: 'npm'
 
+      - name: Show Xcode & Swift toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+
       - name: Install JavaScript dependencies
         run: npm ci
+
+      - name: Verify Expo Native Modules Autolinking (ShotCoachVision)
+        run: npx expo-modules-autolinking resolve -p ios
 
       - name: Generate native iOS project (Expo Prebuild)
         run: npx expo prebuild --platform ios --clean --no-install
@@ -55,6 +65,7 @@ jobs:
             -scheme "${{ steps.xcode-info.outputs.scheme }}" \
             -configuration Release \
             -sdk iphoneos \
+            -destination "generic/platform=iOS" \
             -derivedDataPath build \
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \

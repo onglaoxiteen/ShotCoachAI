@@ -1,0 +1,10 @@
+{
+  "name": "shotcoach-vision",
+  "version": "1.0.0",
+  "description": "ShotCoach Hybrid On-Device Apple Vision ANE and Pro Multi-Camera Engine",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "license": "MIT",
+  "author": "ShotCoach AI",
+  "homepage": "https://github.com/onglaoxiteen/ShotCoachAI"
+}

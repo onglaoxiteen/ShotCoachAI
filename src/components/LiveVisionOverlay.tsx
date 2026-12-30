@@ -1,0 +1,279 @@
+import React, { useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import Svg, { Circle, Line, Rect } from 'react-native-svg';
+import { Ionicons } from '@expo/vector-icons';
+import * as Haptics from 'expo-haptics';
+import {
+  VisionPoseJoint,
+  VisionTelemetryPayload,
+} from '../../modules/shotcoach-vision/src';
+
+interface LiveVisionOverlayProps {
+  telemetry: VisionTelemetryPayload | null;
+  width: number;
+  height: number;
+  isComposeMode: boolean;
+}
+
+const BONE_PAIRS: [string, string][] = [
+  ['nose', 'neck'],
+  ['neck', 'leftShoulder'],
+  ['neck', 'rightShoulder'],
+  ['leftShoulder', 'rightShoulder'],
+  ['leftShoulder', 'leftElbow'],
+  ['leftElbow', 'leftWrist'],
+  ['rightShoulder', 'rightElbow'],
+  ['rightElbow', 'rightWrist'],
+  ['leftShoulder', 'leftHip'],
+  ['rightShoulder', 'rightHip'],
+  ['leftHip', 'rightHip'],
+  ['leftHip', 'leftKnee'],
+  ['leftKnee', 'leftAnkle'],
+  ['rightHip', 'rightKnee'],
+  ['rightKnee', 'rightAnkle'],
+];
+
+export const LiveVisionOverlay: React.FC<LiveVisionOverlayProps> = ({
+  telemetry,
+  width,
+  height,
+  isComposeMode,
+}) => {
+  const [showGuides, setShowGuides] = useState(true);
+
+  if (!telemetry || width <= 0 || height <= 0) {
+    return null;
+  }
+
+  const faceCount = telemetry.faceCount ?? 0;
+  const faces = telemetry.faces ?? [];
+  const joints = telemetry.poseJoints ?? [];
+  const warnings = telemetry.warnings ?? [];
+  const isLowLight = Boolean(telemetry.isLowLight);
+  const iso = telemetry.iso ?? 0;
+
+  const jointMap = new Map<string, VisionPoseJoint>();
+  for (const j of joints) {
+    jointMap.set(j.name, j);
+  }
+
+  let sceneSummary = 'Quét cảnh';
+  if (faceCount === 1) {
+    sceneSummary = '1 người · Chân dung';
+  } else if (faceCount === 2) {
+    sceneSummary = '2 người · Cặp đôi';
+  } else if (faceCount > 2) {
+    sceneSummary = `${faceCount} người · Nhóm`;
+  } else if (joints.length >= 4) {
+    sceneSummary = '1 người · Dáng toàn thân';
+  } else if (telemetry.salientBox) {
+    sceneSummary = 'Vật thể / Bối cảnh';
+  }
+
+  const lightTag = isLowLight
+    ? `ISO ${iso || 'cao'} · Ưu tiên 1x`
+    : telemetry.activePhysicalLens
+      ? telemetry.activePhysicalLens.split(' (')[0]
+      : 'Đủ sáng';
+
+  const primaryWarning = warnings[0] ?? null;
+
+  return (
+    <View pointerEvents="box-none" style={styles.root}>
+      {/* Live Neural Engine Face Boxes, Saliency & 15-Joint Body Skeleton */}
+      {showGuides && !isComposeMode && (
+        <Svg
+          pointerEvents="none"
+          width={width}
+          height={height}
+          style={StyleSheet.absoluteFill}
+        >
+          {/* Face detection boxes */}
+          {faces.map((f, idx) => {
+            const x = (f.xmin / 1000) * width;
+            const y = (f.ymin / 1000) * height;
+            const w = Math.max(18, ((f.xmax - f.xmin) / 1000) * width);
+            const h = Math.max(18, ((f.ymax - f.ymin) / 1000) * height);
+            const stroke = f.eyesClosed ? '#FB7185' : '#F5C451';
+            return (
+              <Rect
+                key={`face-${idx}`}
+                x={x}
+                y={y}
+                width={w}
+                height={h}
+                rx={8}
+                ry={8}
+                stroke={stroke}
+                strokeWidth={1.6}
+                strokeDasharray={f.eyesClosed ? '4,3' : undefined}
+                fill={f.eyesClosed ? 'rgba(251,113,133,0.12)' : 'rgba(245,196,81,0.04)'}
+              />
+            );
+          })}
+
+          {/* Salient object box when shooting coffee/food/objects */}
+          {faces.length === 0 && joints.length === 0 && telemetry.salientBox && (
+            <Rect
+              x={(telemetry.salientBox.xmin / 1000) * width}
+              y={(telemetry.salientBox.ymin / 1000) * height}
+              width={Math.max(
+                24,
+                ((telemetry.salientBox.xmax - telemetry.salientBox.xmin) / 1000) * width,
+              )}
+              height={Math.max(
+                24,
+                ((telemetry.salientBox.ymax - telemetry.salientBox.ymin) / 1000) * height,
+              )}
+              rx={10}
+              ry={10}
+              stroke="rgba(94,234,212,0.55)"
+              strokeWidth={1.3}
+              strokeDasharray="6,4"
+              fill="none"
+            />
+          )}
+
+          {/* 15-joint Apple Vision body pose skeleton */}
+          {BONE_PAIRS.map(([a, b]) => {
+            const ja = jointMap.get(a);
+            const jb = jointMap.get(b);
+            if (!ja || !jb) return null;
+            return (
+              <Line
+                key={`bone-${a}-${b}`}
+                x1={(ja.x / 1000) * width}
+                y1={(ja.y / 1000) * height}
+                x2={(jb.x / 1000) * width}
+                y2={(jb.y / 1000) * height}
+                stroke="rgba(94,234,212,0.72)"
+                strokeWidth={1.8}
+              />
+            );
+          })}
+
+          {joints.map((j) => (
+            <Circle
+              key={`joint-${j.name}`}
+              cx={(j.x / 1000) * width}
+              cy={(j.y / 1000) * height}
+              r={3.2}
+              fill="#34D399"
+              stroke="#09090B"
+              strokeWidth={1}
+            />
+          ))}
+        </Svg>
+      )}
+
+      {/* Compact Top-Left Neural Engine Live Pill (tap to toggle skeleton overlay) */}
+      <View pointerEvents="box-none" style={styles.topRow}>
+        <Pressable
+          style={[
+            styles.anePill,
+            isLowLight && styles.anePillLowLight,
+          ]}
+          onPress={() => {
+            setShowGuides((v) => !v);
+            Haptics.selectionAsync().catch(() => {});
+          }}
+        >
+          <View
+            style={[
+              styles.liveDot,
+              { backgroundColor: isLowLight ? '#F5C451' : '#34D399' },
+            ]}
+          />
+          <Text style={styles.aneText} numberOfLines={1}>
+            ANE · {sceneSummary} · {lightTag}
+          </Text>
+          <Ionicons
+            name={showGuides ? 'eye-outline' : 'eye-off-outline'}
+            size={12}
+            color="rgba(255,255,255,0.72)"
+          />
+        </Pressable>
+      </View>
+
+      {/* Instant Real-Time Guardrail Warning (Blink / Cut Ankle / Tight Headroom) */}
+      {primaryWarning && (
+        <View pointerEvents="none" style={styles.warningWrap}>
+          <View style={styles.warningPill}>
+            <Ionicons name="alert-circle" size={14} color="#FB7185" />
+            <Text style={styles.warningText} numberOfLines={1}>
+              {primaryWarning}
+            </Text>
+          </View>
+        </View>
+      )}
+    </View>
+  );
+};
+
+const styles = StyleSheet.create({
+  root: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+  },
+  topRow: {
+    position: 'absolute',
+    top: 10,
+    left: 10,
+    right: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  anePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 9,
+    paddingVertical: 4.5,
+    borderRadius: 999,
+    backgroundColor: 'rgba(12,12,16,0.62)',
+    borderWidth: 1,
+    borderColor: 'rgba(52,211,153,0.34)',
+    maxWidth: '92%',
+  },
+  anePillLowLight: {
+    borderColor: 'rgba(245,196,81,0.45)',
+  },
+  liveDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  aneText: {
+    color: '#F4F4F5',
+    fontSize: 10.5,
+    fontWeight: '600',
+    letterSpacing: 0.15,
+    flexShrink: 1,
+  },
+  warningWrap: {
+    position: 'absolute',
+    top: 40,
+    left: 10,
+    right: 10,
+    alignItems: 'flex-start',
+  },
+  warningPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    backgroundColor: 'rgba(24,10,14,0.82)',
+    borderWidth: 1,
+    borderColor: 'rgba(251,113,133,0.55)',
+  },
+  warningText: {
+    color: '#FECDD3',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+});

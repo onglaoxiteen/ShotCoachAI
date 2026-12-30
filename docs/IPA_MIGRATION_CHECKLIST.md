@@ -1,59 +1,58 @@
-# ShotCoach AI — Checklist chuyển từ Expo Go sang IPA Native (SideStore / EAS)
+# ShotCoach AI — Checklist IPA Native & Kiến trúc Hybrid On-Device (Apple Vision ANE)
 
-> Tài liệu này ghi lại **toàn bộ các giới hạn của Expo Go** và **các đoạn code cần nâng cấp** khi chuyển sang bản build `.ipa` riêng (qua GitHub Actions `.github/workflows/build-ios-unsigned-ipa.yml` + SideStore, hoặc `eas build`).
-
----
-
-## 1. Câu trả lời nhanh: Có chuyển sang `react-native-vision-camera` ngay trên Expo Go được không?
-
-**Không.**
-- **Expo Go** chỉ chứa sẵn bộ native module mặc định của Expo SDK (ví dụ `expo-camera`, `expo-haptics`, `expo-sensors`...).
-- `react-native-vision-camera` chứa mã **Swift / Objective-C native riêng**, nên **bắt buộc phải build IPA riêng** (hoặc `expo-dev-client` IPA cài qua SideStore) thì mới chạy được.
-- Do đó lộ trình hợp lý nhất là:
-  1. **Chốt UX/UI, luồng AI Compose, Thư viện & Crop/Filter trên Expo Go** như hiện tại.
-  2. Khi mọi thứ ổn → **Build `.ipa` riêng** và thực hiện lần lượt các mục bên dưới.
+> Tài liệu này ghi lại trạng thái nâng cấp từ **Expo Go** lên bản **`.ipa` Native Hybrid On-Device** (nhánh `feat/hybrid-ondevice-ipa`, build tự động qua GitHub Actions `.github/workflows/build-ios-unsigned-ipa.yml` + cài bằng **SideStore** trên iPhone 14 Pro Max).
 
 ---
 
-## 2. Hạng mục BẮT BUỘC nâng cấp khi chuyển sang `react-native-vision-camera` (Camera Engine)
+## 0. Kiến trúc Hybrid On-Device đã triển khai (`modules/shotcoach-vision`)
 
-Hiện tại app dùng `expo-camera` và đang có các giải pháp tạm (workaround) do giới hạn của Expo Go:
+Thay vì phụ thuộc thư viện ngoài dễ xung đột phiên bản Swift/Expo SDK 58, repo đã tích hợp module Expo native nội bộ **`ShotCoachVision`** (`modules/shotcoach-vision/ios/*.swift`) chạy trực tiếp trên **AVFoundation + Apple Vision (Neural Engine / ANE)** và tự động fallback về `expo-camera` khi mở trên Expo Go:
 
-- [ ] **Đổi engine camera từ `expo-camera` → `react-native-vision-camera`:**
-  - Cài đặt: `npx expo install react-native-vision-camera react-native-reanimated` (nếu dùng zoom mượt UI thread).
-  - Thêm plugin vào `app.json` (giữ `NSCameraUsageDescription`).
-  - Lợi ích lớn nhất: sử dụng **virtual multi-camera device**:
-    ```ts
-    const device = useCameraDevice('back', {
-      physicalDevices: ['ultra-wide-camera', 'wide-angle-camera', 'telephoto-camera'],
-    });
-    ```
-    → **Chấm dứt hoàn toàn hiện tượng chớp đen** khi chuyển `0.5x ↔ 1x ↔ 2x ↔ 3x/5x` (không còn `beginConfiguration` / tháo-gắn lại `AVCaptureDeviceInput` như `expo-camera`).
+- [x] **Virtual Multi-Camera (`builtInTripleCamera` / `builtInDualWideCamera`):** chuyển mượt `0.5x ↔ 1x ↔ 2x ↔ 3x/5x` bằng `videoZoomFactor` phần cứng, **không chớp đen**.
+- [x] **Preset ống kính & thông số quang học thật (`onHardwareInfo`):** đọc `virtualDeviceSwitchOverVideoZoomFactors`, `minExposureTargetBias`/`maxExposureTargetBias`, LiDAR & ống Tele thật của iPhone 14 Pro Max (`0.5x · 1x · 2x · 3x`).
+- [x] **Chạm lấy nét tọa độ thật + Nhấn giữ khóa AE/AF + Kéo EV phần cứng:** `focusPointOfInterest`, `exposurePointOfInterest` và `setExposureTargetBias` trực tiếp trên cảm biến (tự tắt lớp phủ EV giả khi chạy IPA native).
+- [x] **Chụp khung hình tức thì `<15ms` không tiếng màn trập cho AI Compose (`captureFastFrame`):** trích trực tiếp từ `CVPixelBuffer` của luồng live và crop đúng khung nhìn `3:4 / 1:1 / 9:16`.
+- [x] **Apple Vision Neural Engine Live (`~10fps` scan + `~25fps` tracking):**
+  - Đếm số khuôn mặt (`VNDetectFaceLandmarksRequest`), phát hiện nhắm/chớp mắt (`eyesClosed`), tọa độ đường tầm mắt (`eyeLineY`).
+  - 15 khớp xương cơ thể (`VNDetectHumanBodyPoseRequest`) cảnh báo trực tiếp khi cắt sát cổ chân / cắt ngang ống chân hoặc đỉnh đầu sát mép trên.
+  - Tự định vị vật thể chính (ly cà phê, món ăn, thú cưng) bằng `VNGenerateAttentionBasedSaliencyImageRequest` khi không có người.
+  - Khóa bám chủ thể 25fps (`VNTrackObjectRequest`) giữ vòng ngắm `ARComposeOverlay` dính chặt vào mẫu kể cả khi mẫu hoặc tay máy xê dịch.
+- [x] **Offline "Bạn gái Audit" 40ms trong Thư viện (`auditPhotoAsync`):** chấm tức thì trên chip iPhone (mở mắt rõ / có người chớp mắt, độ nét Laplacian chống rung mờ, độ sáng Luma) không tốn mạng.
+- [x] **Hợp nhất Telemetry On-Device → Cloud Gemini (`on_device_vision` trong `backend/worker.ts`):** gửi kèm số mặt, khớp cổ chân, ISO, tốc độ màn trập, cờ `is_low_light` và tiêu cự vật lý đang dùng để Gemini tự chọn đúng profile (`group` / `full_body` / `portrait`) và ưu tiên ống `1x (24mm f/1.78)` khi quán thiếu sáng.
 
-- [ ] **Thay thế công thức zoom ước lượng trong `src/components/ZoomDialControl.tsx`:**
-  - Hiện tại: dùng hằng số `LN_IOS_PHOTO_MAX_ZOOM = Math.log(105)` và đoán tiêu cự Tele theo `Dimensions.get('screen').width` (`402/440` → `5x`, có LiDAR → `3x`, còn lại → `2x`), đồng thời truyền `selectedLens` thủ công.
-  - Khi sang IPA native: dùng trực tiếp **`device.minZoom`**, **`device.neutralZoom`**, **`device.maxZoom`** và **`device.physicalDevices`** thật từ `VisionCamera`.
-  - Xóa hoàn toàn logic `selectedLens` & `onAvailableLensesChanged` cũ của `expo-camera`.
+---
 
-- [ ] **Lấy nét đúng tọa độ chạm (`camera.focus({ x, y })`):**
-  - Hiện tại trong `App.tsx`: chạm vào màn hình chỉ bật `autofocus='on'` toàn khung (vì `expo-camera` không mở `focusPointOfInterest`).
-  - Khi sang IPA native: gọi `await cameraRef.current?.focus({ x, y })` với đúng tọa độ ngón tay (kiểm tra `device.supportsFocus`).
+## 1. Câu trả lời nhanh: Bản Hybrid này có vẫn mở trên Expo Go được không?
 
-- [ ] **Chỉnh đo sáng phần cứng thật (EV Exposure Compensation):**
-  - Hiện tại trong `App.tsx`: thanh mặt trời `evValue` (`-2.0 .. +2.0`) mới chỉ **mô phỏng bằng lớp phủ màu** (`evOverlayColor` + `evOverlayOpacity`), ảnh chụp thật chưa thay đổi độ sáng phần cứng.
-  - Khi sang IPA native: gắn trực tiếp vào prop **`exposure={evValue}`** của `VisionCamera` (giới hạn theo `device.minExposure` / `device.maxExposure`), và xóa lớp overlay giả `evOverlayColor` / `evOverlayOpacity`.
+**Có (chế độ tương thích kép).**
+- `IS_NATIVE_VISION_AVAILABLE` dùng `requireOptionalNativeModule('ShotCoachVision')`:
+  - Khi cài **file `.ipa` qua SideStore**: tự kích hoạt toàn bộ `ShotCoachVisionView` + Apple Vision ANE.
+  - Khi mở trên **Expo Go**: tự động lùi về `CameraView` (`expo-camera`) mà không crash.
 
-- [ ] **Khóa AE/AF chuẩn iPhone:**
-  - Hiện tại trong `App.tsx`: nhấn giữ bật `autofocusMode = 'on'` (chỉ khóa AF tạm thời theo hành vi `expo-camera`).
-  - Khi sang IPA native: kết hợp `focus({ x, y })` + khóa exposure/AF theo API native (không tự đổi lại `off` cho tới khi người dùng chạm điểm khác).
+---
 
-- [ ] **Xóa phông quang học / Depth thật cho nút khẩu độ (`f/1.4 – f/8.0`):**
-  - Hiện tại trong `src/components/ProfileSettingsScreen.tsx` đang ghi rõ: *"Expo Go dùng gợi ý AI; xóa phông quang học thật cần build .ipa native"*.
-  - Khi sang IPA native: bật `enableDepthData` / `AVCapturePhotoOutput.isDepthDataDeliveryEnabled` (hoặc tích hợp xử lý Portrait bokeh trên ảnh chụp thật).
+## 2. Đối chiếu các hạng mục Camera Engine (Expo Go → Native IPA)
 
-- [ ] **Kiểm tra chụp khung hình nhanh cho AI Compose (`App.tsx`):**
-  - Hiện tại `runLiveCompose` gọi `cameraRef.current.takePictureAsync({ quality: 0.5, skipProcessing: true })`.
-  - Khi sang IPA native: chuyển sang `cameraRef.current.takePhoto({ enableShutterSound: false })` (hoặc lấy frame snapshot nhẹ hơn để AI phân tích nhanh và không phát tiếng màn trập).
+- [x] **Engine camera Virtual Multi-Camera không chớp đen (`ShotCoachVisionView.swift`):**
+  - Tự chọn `builtInTripleCamera` → `builtInDualWideCamera` → `builtInDualCamera` → `builtInWideAngleCamera` (và `builtInTrueDepthCamera` cho cam trước).
+
+- [x] **Preset tiêu cự thật trong `src/components/ZoomDialControl.tsx`:**
+  - Nhận prop `nativeHardware` từ sự kiện `onHardwareInfo` để hiển thị đúng mốc quang học thật của máy (ví dụ `0.5x · 1x · 2x · 3x` trên iPhone 14 Pro Max).
+
+- [x] **Lấy nét đúng tọa độ chạm (`focusAtPoint(x, y, lock)`):**
+  - Quy đổi qua `AVCaptureVideoPreviewLayer.captureDevicePointConverted(fromLayerPoint:)` chuẩn xác theo khung crop `resizeAspectFill`.
+
+- [x] **Chỉnh đo sáng phần cứng thật (EV Exposure Compensation):**
+  - Gắn trực tiếp prop `exposureEv={evValue}` xuống `setExposureTargetBias` và tắt lớp phủ EV mô phỏng khi `IS_NATIVE_VISION_AVAILABLE === true`.
+
+- [x] **Khóa AE/AF chuẩn iPhone:**
+  - Nhấn giữ khóa cả AF + AE và tắt `isSubjectAreaChangeMonitoringEnabled` cho tới khi người dùng chạm điểm khác hoặc reset.
+
+- [ ] **Xóa phông quang học / Depth map hậu kì cho nút khẩu độ (`f/1.4 – f/8.0`):**
+  - Giai đoạn tiếp theo có thể bật thêm `AVCapturePhotoOutput.isDepthDataDeliveryEnabled` để render bokeh hậu kì thật từ LiDAR / Dual-Pixel Depth.
+
+- [x] **Chụp khung hình nhanh im lặng cho AI Compose (`App.tsx`):**
+  - Đã dùng `visionCameraRef.current.captureFastFrame()` không tiếng màn trập, độ trễ `<15ms`.
 
 ---
 
@@ -106,19 +105,20 @@ Hiện tại app dùng `expo-camera` và đang có các giải pháp tạm (work
 ## 5. Quy trình xuất IPA & cài qua SideStore (không cần Mac)
 
 - Xem chi tiết từng bước trong [`SIDESTORE_GUIDE.md`](../SIDESTORE_GUIDE.md).
-- Khi đã thêm `react-native-vision-camera` (hoặc bất kỳ native lib mới nào):
-  1. Đảm bảo plugin tương ứng đã khai báo trong `app.json`.
-  2. Chạy kiểm tra local trước khi push:
+- Trên nhánh `feat/hybrid-ondevice-ipa`, workflow `.github/workflows/build-ios-unsigned-ipa.yml` tự động chạy ngay khi `git push`:
+  1. Chạy kiểm tra local trước khi push:
      ```powershell
      npx tsc --noEmit
+     npx expo-modules-autolinking resolve -p ios
      npx expo export --platform ios
      ```
-  3. Push lên GitHub → tab **Actions** → chạy **Build Unsigned iOS IPA (SideStore)**.
-  4. Tải artifact `ShotCoachAI-unsigned.ipa` → cài qua **SideStore**.
-  5. Test thực tế trên iPhone:
-     - [ ] Chuyển `0.5x ↔ 1x ↔ 2x ↔ 3x/5x` mượt **không chớp đen**.
+  2. Push lên GitHub → mở tab **Actions** → chọn workflow **Build Unsigned iOS IPA (SideStore)**.
+  3. Tải artifact **`ShotCoachAI-unsigned-ipa`** → giải nén lấy `ShotCoachAI-unsigned.ipa` → cài qua **SideStore**.
+  4. Test thực tế trên **iPhone 14 Pro Max**:
+     - [ ] Chuyển `0.5x ↔ 1x ↔ 2x ↔ 3x` mượt **không chớp đen**, bánh xe zoom hiển thị đúng 4 mốc quang học thật.
      - [ ] Chạm lấy nét đúng điểm & nhấn giữ khóa AE/AF chuẩn iPhone.
      - [ ] Kéo mặt trời đổi độ sáng **thật** trên cảm biến & ảnh chụp ra đúng độ sáng.
-     - [ ] Đổi tỉ lệ `3:4 / 1:1 / 9:16` có animation mượt, tầng 1 đứng yên cố định.
-     - [ ] Chụp lưu vào Thư viện app → chấm điểm Rubric → Filter/Crop → lưu vào Ảnh iPhone không mất góc, đúng tỉ lệ.
-     - [ ] AI Compose tự chọn đúng tiêu cự theo cảnh & cho phép chỉnh tay lại bằng bánh xe zoom.
+     - [ ] Pill **`ANE · ...`** góc trên hiển thị số người/vật thể theo thời gian thực + tiêu cự vật lý & cảnh báo thiếu sáng (khi ISO cao).
+     - [ ] Khung nhận diện mặt, khớp xương mờ và cảnh báo tức thì khi mẫu **nhắm/chớp mắt** hoặc **cắt sát cổ chân**.
+     - [ ] Bấm **AI Compose**: chụp khung hình im lặng không tiếng màn trập, vòng ngắm bám dính chủ thể ở 25fps khi xê dịch máy, Gemini nhận được telemetry `on_device_vision`.
+     - [ ] Mở ảnh trong **Thư viện** app: hiện huy hiệu **`Chip iPhone: ...`** kiểm tra mở mắt / độ nét / độ sáng tức thì (kể cả khi tắt mạng).

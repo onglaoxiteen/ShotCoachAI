@@ -104,6 +104,27 @@ interface TastePayload {
   auto_personalize?: boolean;
 }
 
+interface OnDeviceVisionPayload {
+  face_count?: number;
+  faces?: Array<{
+    xmin: number;
+    ymin: number;
+    xmax: number;
+    ymax: number;
+    eyes_closed?: boolean;
+  }>;
+  eye_line_y?: number;
+  eyes_closed?: boolean;
+  pose_joints?: Array<{ name: string; x: number; y: number }>;
+  salient_box?: { xmin: number; ymin: number; xmax: number; ymax: number } | null;
+  warnings?: string[];
+  iso?: number;
+  exposure_ms?: number;
+  is_low_light?: boolean;
+  active_physical_lens?: string;
+  available_optical_zooms?: number[];
+}
+
 interface CoachRequestBody {
   image_base64: string;
   mime_type?: string;
@@ -122,6 +143,7 @@ interface CoachRequestBody {
   } | null;
   active_pose_id?: string | null;
   available_poses?: IncomingPose[];
+  on_device_vision?: OnDeviceVisionPayload | null;
 }
 
 const KV_ACTIVE_KEY = 'skills:active';
@@ -210,14 +232,33 @@ function selectProfile(
   bundle: SkillsBundle,
   profileId?: string | null,
   contextHint?: string,
+  vision?: OnDeviceVisionPayload | null,
 ): PhotographerProfile {
-  if (profileId) {
+  if (profileId && profileId !== 'general') {
     const byId = bundle.profiles.find((p) => p.id === profileId);
     if (byId) return byId;
   }
   if (contextHint && contextHint !== 'auto') {
     const byCtx = bundle.profiles.find((p) => p.contextHint === contextHint);
     if (byCtx) return byCtx;
+  }
+  // Hybrid On-Device Vision smart routing when user leaves profile on General / Auto:
+  if (vision && typeof vision.face_count === 'number') {
+    if (vision.face_count >= 2) {
+      const groupProf = bundle.profiles.find((p) => p.contextHint === 'group');
+      if (groupProf) return groupProf;
+    } else if (vision.face_count === 1) {
+      const hasAnkles = (vision.pose_joints ?? []).some(
+        (j) => j.name === 'leftAnkle' || j.name === 'rightAnkle',
+      );
+      const targetCtx = hasAnkles ? 'full_body' : 'portrait';
+      const personProf = bundle.profiles.find((p) => p.contextHint === targetCtx);
+      if (personProf) return personProf;
+    }
+  }
+  if (profileId) {
+    const byId = bundle.profiles.find((p) => p.id === profileId);
+    if (byId) return byId;
   }
   return bundle.profiles.find((p) => p.isGeneral) ?? bundle.profiles[0];
 }
@@ -273,6 +314,44 @@ function buildSystemPrompt(
     ? `Người dùng VỪA CHẠM màn hình tại tọa độ (x=${Math.round(body.focus_point.x)}, y=${Math.round(body.focus_point.y)}) trên thang [0..1000]. HÃY coi đối tượng tại đó là CHỦ THỂ CHÍNH.`
     : 'Người dùng chưa chạm chọn chủ thể cụ thể — tự xác định chủ thể nổi bật nhất.';
 
+  const v = body.on_device_vision;
+  let onDeviceVisionBlock = '';
+  if (v) {
+    const faceDesc =
+      typeof v.face_count === 'number' && v.face_count > 0
+        ? `${v.face_count} khuôn mặt (${(v.faces ?? [])
+            .slice(0, 3)
+            .map((f) => `[${f.xmin},${f.ymin}..${f.xmax},${f.ymax}]`)
+            .join(', ')})${v.eye_line_y !== undefined ? `, tầm mắt y≈${v.eye_line_y}` : ''}${v.eyes_closed ? ' — CẢNH BÁO: CÓ NGƯỜI ĐANG CHỚP/NHẮM MẮT!' : ''}`
+        : '0 khuôn mặt trực diện';
+    const jointsDesc =
+      Array.isArray(v.pose_joints) && v.pose_joints.length > 0
+        ? v.pose_joints.map((j) => `${j.name}(${j.x},${j.y})`).join(', ')
+        : 'không có khớp người';
+    const salientDesc = v.salient_box
+      ? `vùng vật thể nổi bật [${v.salient_box.xmin},${v.salient_box.ymin}..${v.salient_box.xmax},${v.salient_box.ymax}]`
+      : '';
+    const lightDesc = `ISO ${v.iso ?? 'auto'}${v.exposure_ms ? ` · phơi sáng ${v.exposure_ms}ms` : ''} · ${
+      v.is_low_light
+        ? 'THIẾU SÁNG / INDOOR TỐI (TUYỆT ĐỐI KHÔNG ép dùng tele 2x/3x dễ nhiễu hạt, ưu tiên 1x + tiến gần 1.2–1.5m; nếu quán kín không cửa sổ, nhắc tránh đứng ngay dưới đèn trần rọi đỉnh đầu gây tối hốc mắt!)'
+        : 'Đủ sáng (dùng tốt cả 1x và tele quang học)'
+    }`;
+    const lensDesc =
+      Array.isArray(v.available_optical_zooms) && v.available_optical_zooms.length > 0
+        ? `Tiêu cự quang học trên máy: ${v.available_optical_zooms.map((z) => `${z}x`).join(', ')} (đang dùng: ${v.active_physical_lens || '1x'})`
+        : '';
+    const warnDesc =
+      Array.isArray(v.warnings) && v.warnings.length > 0
+        ? `\n- Cảnh báo tức thời từ chip iPhone: ${v.warnings.join(' | ')}`
+        : '';
+
+    onDeviceVisionBlock = `\n=== DỮ LIỆU THẬT TỪ CHIP IPHONE NEURAL ENGINE (GROUND TRUTH [0..1000]) ===
+- Nhận diện mặt: ${faceDesc}
+- Khớp cơ thể (Apple Vision): ${jointsDesc}${salientDesc ? `\n- Saliency: ${salientDesc}` : ''}
+- Cảm biến ánh sáng: ${lightDesc}${lensDesc ? `\n- ${lensDesc}` : ''}${warnDesc}
+-> HÃY BÁM SÁT TỌA ĐỘ THẬT TRÊN khi tính subject_point & best_crop để KHÔNG BAO GIỜ cắt qua đầu, bàn tay hay cổ chân mẫu!\n`;
+  }
+
   const rulesBlock = (profile.rules ?? []).map((r, i) => `  ${i + 1}. ${r}`).join('\n');
 
   return `Bạn đang đóng vai **${profile.name}** — ${profile.role} (Skill Pack v${bundle.version}).
@@ -283,7 +362,7 @@ Nhiệm vụ DUY NHẤT: Đảm bảo **lời khuyên chụp** và **điểm s�
 - Khung hình user chọn: ${aspectRatio} (khung chuẩn của ${profile.name}: ${profile.recommendedRatio})
 - Khẩu độ xóa phông mong muốn: ${desiredAperture} (gợi ý chuẩn: ${profile.recommendedAperture})
 - Roll (nghiêng ngang): ${roll.toFixed(1)}° | Pitch (góc dọc thực tế): ${pitch}° (tham chiếu mặc định của profile: ${profile.targetPitchDeg}°, NHƯNG nếu cảnh thực tế là thú cưng/đồ ăn/flat-lay chụp từ trên xuống thì PHẢI giữ góc âm -25°..-90°, KHÔNG ép dựng thẳng máy về 0°!)
-- ${focusNote}
+- ${focusNote}${onDeviceVisionBlock}
 
 === QUY CHUẨN SKILL ĐỒNG NHẤT (${profile.name}) ===
 - Xu hướng hiện tại: ${bundle.trendNote}
@@ -492,6 +571,7 @@ export default {
       activeBundle,
       body.photographer_profile_id,
       body.context_hint,
+      body.on_device_vision,
     );
 
     const boxSchema = {

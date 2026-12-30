@@ -4,7 +4,7 @@ import { AppSettings } from '../types';
 const STORAGE_KEY = '@shotcoachai/settings_v1';
 
 export const DEFAULT_SETTINGS: AppSettings = {
-  proxyUrl: '',
+  proxyUrl: 'https://shotcoach-ai-proxy.onglaoxiteen-cam.workers.dev',
   aiConsentAccepted: null,
   voiceEnabled: true,
   defaultGrid: 'thirds',

@@ -15,6 +15,7 @@ import Svg, { G, Line, Path, Polygon, Text as SvgText } from 'react-native-svg';
 import { CameraType, LensInfo } from 'expo-camera';
 import * as Haptics from 'expo-haptics';
 import { Ionicons } from '@expo/vector-icons';
+import { NativeCameraHardwareInfo } from '../../modules/shotcoach-vision/src';
 
 export interface LensPresetOption {
   value: number;
@@ -58,7 +59,46 @@ export function resolveHardwareLensAndZoom(
   facing: CameraType,
   availableLenses: LensInfo[],
   screenWidth = Dimensions.get('screen').width,
+  nativeHardware?: NativeCameraHardwareInfo | null,
 ): HardwareZoomResolution {
+  if (nativeHardware && nativeHardware.facing === facing) {
+    const minZoom = nativeHardware.minZoom;
+    const maxZoom = nativeHardware.maxZoom;
+    const z = clamp(zoomMultiplier, minZoom, maxZoom);
+    const teleBase = nativeHardware.teleOpticalZoom ?? null;
+    const presets: LensPresetOption[] = (nativeHardware.opticalPresets || [1]).map((val) => ({
+      value: val,
+      label: Number.isInteger(val) ? String(val) : val.toFixed(1),
+      mmLabel: `${Math.round(val * 24)}MM`,
+      isOptical: val === 0.5 || val === 1 || (teleBase !== null && Math.abs(val - teleBase) < 0.1),
+    }));
+
+    let physicalKey: HardwareZoomResolution['physicalKey'] = 'wide';
+    let activePhysicalLabel = 'Cam chính';
+    if (facing === 'front') {
+      physicalKey = 'front';
+      activePhysicalLabel = 'Cam trước';
+    } else if (nativeHardware.hasUltraWide && z < 0.995) {
+      physicalKey = 'ultrawide';
+      activePhysicalLabel = 'Cam siêu rộng';
+    } else if (teleBase && nativeHardware.hasTelephoto && z >= teleBase - 0.02) {
+      physicalKey = 'tele';
+      activePhysicalLabel = `Cam Tele ${teleBase}x`;
+    }
+
+    return {
+      selectedLens: undefined,
+      cameraZoom: 0,
+      activePhysicalLabel,
+      physicalKey,
+      presets,
+      minZoom,
+      maxZoom,
+      teleOpticalBase: teleBase,
+      detectedBackPhysicalCount: nativeHardware.physicalLensCount,
+    };
+  }
+
   if (facing === 'front') {
     const minZoom = 1.0;
     const maxZoom = 3.0;
@@ -213,6 +253,7 @@ const DEG_PER_OCTAVE = 32; // Each doubling of zoom (0.5 -> 1 -> 2 -> 4) spans 3
 interface ZoomDialControlProps {
   facing: CameraType;
   availableLenses: LensInfo[];
+  nativeHardware?: NativeCameraHardwareInfo | null;
   zoomMultiplier: number;
   onChangeZoom: (nextMultiplier: number) => void;
   onFlipCamera: () => void;
@@ -222,6 +263,7 @@ interface ZoomDialControlProps {
 export const ZoomDialControl: React.FC<ZoomDialControlProps> = ({
   facing,
   availableLenses,
+  nativeHardware,
   zoomMultiplier,
   onChangeZoom,
   onFlipCamera,
@@ -232,8 +274,15 @@ export const ZoomDialControl: React.FC<ZoomDialControlProps> = ({
   const dialAnim = useRef(new Animated.Value(0)).current;
 
   const hardware = useMemo(
-    () => resolveHardwareLensAndZoom(zoomMultiplier, facing, availableLenses),
-    [availableLenses, facing, zoomMultiplier],
+    () =>
+      resolveHardwareLensAndZoom(
+        zoomMultiplier,
+        facing,
+        availableLenses,
+        undefined,
+        nativeHardware,
+      ),
+    [availableLenses, facing, nativeHardware, zoomMultiplier],
   );
 
   const holdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -242,6 +291,7 @@ export const ZoomDialControl: React.FC<ZoomDialControlProps> = ({
   const stateRef = useRef({
     facing,
     availableLenses,
+    nativeHardware,
     zoomMultiplier,
     hardware,
     onChangeZoom,
@@ -249,6 +299,7 @@ export const ZoomDialControl: React.FC<ZoomDialControlProps> = ({
   stateRef.current = {
     facing,
     availableLenses,
+    nativeHardware,
     zoomMultiplier,
     hardware,
     onChangeZoom,
@@ -300,6 +351,7 @@ export const ZoomDialControl: React.FC<ZoomDialControlProps> = ({
       onChangeZoom: emit,
       facing: curFacing,
       availableLenses: curLenses,
+      nativeHardware: curNativeHw,
     } = stateRef.current;
     let next = clamp(rawNext, hw.minZoom, hw.maxZoom);
 
@@ -314,7 +366,13 @@ export const ZoomDialControl: React.FC<ZoomDialControlProps> = ({
       }
     }
 
-    const nextRes = resolveHardwareLensAndZoom(next, curFacing, curLenses);
+    const nextRes = resolveHardwareLensAndZoom(
+      next,
+      curFacing,
+      curLenses,
+      undefined,
+      curNativeHw,
+    );
     if (nextRes.physicalKey !== gestureRef.current.lastPhysicalKey) {
       gestureRef.current.lastPhysicalKey = nextRes.physicalKey;
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
