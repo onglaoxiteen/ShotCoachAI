@@ -1,5 +1,6 @@
-import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useRef } from 'react';
+import { Animated, StyleSheet, Text, View } from 'react-native';
+import { PhysicalOrientation } from '../hooks/useCameraSensors';
 
 interface HorizonLevelProps {
   rollDeg: number;
@@ -7,6 +8,7 @@ interface HorizonLevelProps {
   isLevel: boolean;
   angleLabel: string;
   visible: boolean;
+  deviceOrientation?: PhysicalOrientation;
 }
 
 export const HorizonLevel: React.FC<HorizonLevelProps> = ({
@@ -15,14 +17,41 @@ export const HorizonLevel: React.FC<HorizonLevelProps> = ({
   isLevel,
   angleLabel,
   visible,
+  deviceOrientation = 'portrait',
 }) => {
+  const rotateAnim = useRef(new Animated.Value(0)).current;
+  const targetDeg =
+    deviceOrientation === 'landscapeLeft'
+      ? 90
+      : deviceOrientation === 'landscapeRight'
+        ? -90
+        : 0;
+
+  useEffect(() => {
+    Animated.timing(rotateAnim, {
+      toValue: targetDeg,
+      duration: 210,
+      useNativeDriver: true,
+    }).start();
+  }, [rotateAnim, targetDeg]);
+
   if (!visible) return null;
 
   const accent = isLevel ? '#34D399' : '#F5C451';
   const clampedDisplayRoll = Math.max(-25, Math.min(25, rollDeg));
+  const rotateStr = rotateAnim.interpolate({
+    inputRange: [-90, 0, 90],
+    outputRange: ['-90deg', '0deg', '90deg'],
+  });
 
   return (
-    <View pointerEvents="none" style={styles.wrapper}>
+    <Animated.View
+      pointerEvents="none"
+      style={[
+        styles.wrapper,
+        { transform: [{ rotate: rotateStr }] },
+      ]}
+    >
       <View style={styles.gaugeRow}>
         <View style={[styles.wing, { borderColor: isLevel ? '#34D399' : 'rgba(255,255,255,0.4)' }]} />
         <View style={styles.centerBarWrap}>
@@ -54,7 +83,7 @@ export const HorizonLevel: React.FC<HorizonLevelProps> = ({
           {pitchDeg}°)
         </Text>
       </View>
-    </View>
+    </Animated.View>
   );
 };
 

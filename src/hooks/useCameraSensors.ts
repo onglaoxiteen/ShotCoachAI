@@ -56,29 +56,14 @@ export function useCameraSensors(enabled: boolean): CameraSensorState {
         Accelerometer.setUpdateInterval(80);
         subscription = Accelerometer.addListener(({ x, y, z }) => {
           if (!mounted) return;
-          // Portrait orientation gravity projection:
-          // x ≈ horizontal tilt (roll), y ≈ -1 upright, z ≈ -1 flat face-up / +1 face-down
-          const rawRoll = Math.atan2(x, -y) * (180 / Math.PI);
-          const clampRoll = Math.max(-45, Math.min(45, Number.isFinite(rawRoll) ? rawRoll : 0));
-
           const xyMag = Math.sqrt(x * x + y * y);
           // z > 0 means phone top tilts away/down toward ground when holding camera facing forward
           const rawPitch = Math.atan2(z, xyMag) * (180 / Math.PI);
           const clampPitch = Math.max(-90, Math.min(90, Number.isFinite(rawPitch) ? rawPitch : 0));
-
-          smoothRollRef.current =
-            EMA_ALPHA * clampRoll + (1 - EMA_ALPHA) * smoothRollRef.current;
-          smoothPitchRef.current =
-            EMA_ALPHA * clampPitch + (1 - EMA_ALPHA) * smoothPitchRef.current;
-
-          const rollDeg = Math.round(smoothRollRef.current * 10) / 10;
-          const pitchDeg = Math.round(smoothPitchRef.current);
-          const isSteepTopDown = Math.abs(pitchDeg) > 55;
-          // At steep top-down angles gravity is nearly perpendicular to screen, making roll undefined
-          const stableRollDeg = isSteepTopDown ? 0 : rollDeg;
-          const isLevel = isSteepTopDown || Math.abs(stableRollDeg) <= 1.2;
+          const isSteepTopDown = Math.abs(clampPitch) > 55;
 
           // Physical orientation detection with hysteresis (ignore when phone is held flat top-down)
+          const prevOrientation = orientationRef.current;
           if (!isSteepTopDown) {
             if (x < -0.68 && Math.abs(y) < 0.55) {
               orientationRef.current = 'landscapeLeft';
@@ -88,9 +73,38 @@ export function useCameraSensors(enabled: boolean): CameraSensorState {
               orientationRef.current = 'portrait';
             }
           }
+          const curOrientation = orientationRef.current;
+
+          // Re-anchor gravity roll axis to match the active physical orientation
+          let rawRoll: number;
+          if (curOrientation === 'landscapeLeft') {
+            rawRoll = Math.atan2(-y, -x) * (180 / Math.PI);
+          } else if (curOrientation === 'landscapeRight') {
+            rawRoll = Math.atan2(y, x) * (180 / Math.PI);
+          } else {
+            rawRoll = Math.atan2(x, -y) * (180 / Math.PI);
+          }
+          const clampRoll = Math.max(-45, Math.min(45, Number.isFinite(rawRoll) ? rawRoll : 0));
+
+          if (curOrientation !== prevOrientation) {
+            // Snap immediately on axis switch so the level doesn't sweep from ±45°
+            smoothRollRef.current = clampRoll;
+          } else {
+            smoothRollRef.current =
+              EMA_ALPHA * clampRoll + (1 - EMA_ALPHA) * smoothRollRef.current;
+          }
+          smoothPitchRef.current =
+            EMA_ALPHA * clampPitch + (1 - EMA_ALPHA) * smoothPitchRef.current;
+
+          const rollDeg = Math.round(smoothRollRef.current * 10) / 10;
+          const pitchDeg = Math.round(smoothPitchRef.current);
+          const stableIsSteepTopDown = Math.abs(pitchDeg) > 55;
+          // At steep top-down angles gravity is nearly perpendicular to screen, making roll undefined
+          const stableRollDeg = stableIsSteepTopDown ? 0 : rollDeg;
+          const isLevel = stableIsSteepTopDown || Math.abs(stableRollDeg) <= 1.2;
 
           // Subtle haptic tick when snapping into level (avoid spamming)
-          if (isLevel && !wasLevelRef.current && !isSteepTopDown) {
+          if (isLevel && !wasLevelRef.current && !stableIsSteepTopDown) {
             Haptics.selectionAsync().catch(() => {});
           }
           wasLevelRef.current = isLevel;
@@ -99,7 +113,7 @@ export function useCameraSensors(enabled: boolean): CameraSensorState {
             rollDeg: stableRollDeg,
             pitchDeg,
             isLevel,
-            deviceOrientation: orientationRef.current,
+            deviceOrientation: curOrientation,
             angleLabel: classifyAngle(pitchDeg),
             available: true,
           });

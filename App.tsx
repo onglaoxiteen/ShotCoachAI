@@ -1429,6 +1429,7 @@ function ShotCoachMainApp() {
                       isLevel={sensors.isLevel}
                       angleLabel={sensors.angleLabel}
                       visible={settings.showHorizon}
+                      deviceOrientation={sensors.deviceOrientation}
                     />
                   </View>
                 </>
