@@ -1,6 +1,15 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Animated, Image, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
-import Svg, { Circle, Line, Path } from 'react-native-svg';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Animated,
+  Image,
+  Modal,
+  Pressable,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from 'react-native';
+import Svg, { Circle, Line, Path, Rect } from 'react-native-svg';
 import { Ionicons } from '@expo/vector-icons';
 import { PoseJointPath, PoseRenderMode, PoseTemplate } from '../types';
 import { resolveEffectiveRenderMode } from '../services/customPoseStore';
@@ -10,6 +19,7 @@ interface PoseOverlayProps {
   pose: PoseTemplate | undefined;
   opacity: number;
   strokeWidth?: number;
+  poseScale?: number;
   width: number;
   height: number;
   mirrored?: boolean;
@@ -19,49 +29,192 @@ interface PoseOverlayProps {
   accentColor?: string;
 }
 
-const PoseSvgShapes: React.FC<{
-  shapes: PoseJointPath[];
-  dashed?: boolean;
-  strokeWidthBoost?: number;
-  strokeColor?: string;
-}> = ({ shapes, dashed = true, strokeWidthBoost = 0, strokeColor = '#FFFFFF' }) => (
-  <Svg width="100%" height="100%" viewBox="0 0 100 160">
-    {shapes.map((shape, idx) => {
-      const common = {
-        stroke: strokeColor,
-        strokeLinecap: 'round' as const,
-        strokeLinejoin: 'round' as const,
-        fill: 'none',
-      };
-      const widthVal = (shape.strokeWidth ?? 2) + strokeWidthBoost;
-      const dash = dashed ? '4 2.4' : undefined;
+interface ScaledPathResult {
+  d: string;
+  joints: Array<{ x: number; y: number }>;
+}
 
+function scalePathAndExtractJoints(
+  rawD: string,
+  sx: number,
+  sy: number,
+): ScaledPathResult {
+  const tokens = rawD.match(/[MLQC]|-?\d+(?:\.\d+)?/gi);
+  if (!tokens || tokens.length < 3) {
+    return { d: '', joints: [] };
+  }
+
+  const out: string[] = [];
+  const joints: Array<{ x: number; y: number }> = [];
+  let i = 0;
+  let cmd = 'M';
+
+  const readNum = (): number | null => {
+    if (i >= tokens.length) return null;
+    const v = Number(tokens[i]);
+    if (Number.isNaN(v)) return null;
+    i += 1;
+    return v;
+  };
+
+  const fmt = (n: number) => (Math.round(n * 10) / 10).toString();
+
+  while (i < tokens.length) {
+    const tok = tokens[i];
+    if (/^[MLQC]$/i.test(tok)) {
+      cmd = tok.toUpperCase();
+      i += 1;
+    }
+
+    if (cmd === 'M') {
+      const x = readNum();
+      const y = readNum();
+      if (x === null || y === null) break;
+      const px = x * sx;
+      const py = y * sy;
+      out.push(`M ${fmt(px)} ${fmt(py)}`);
+      joints.push({ x: px, y: py });
+      cmd = 'L';
+    } else if (cmd === 'L') {
+      const x = readNum();
+      const y = readNum();
+      if (x === null || y === null) break;
+      const px = x * sx;
+      const py = y * sy;
+      out.push(`L ${fmt(px)} ${fmt(py)}`);
+      joints.push({ x: px, y: py });
+    } else if (cmd === 'Q') {
+      const cx = readNum();
+      const cy = readNum();
+      const x = readNum();
+      const y = readNum();
+      if (cx === null || cy === null || x === null || y === null) break;
+      const px = x * sx;
+      const py = y * sy;
+      out.push(`Q ${fmt(cx * sx)} ${fmt(cy * sy)} ${fmt(px)} ${fmt(py)}`);
+      joints.push({ x: px, y: py });
+    } else if (cmd === 'C') {
+      const c1x = readNum();
+      const c1y = readNum();
+      const c2x = readNum();
+      const c2y = readNum();
+      const x = readNum();
+      const y = readNum();
+      if (
+        c1x === null ||
+        c1y === null ||
+        c2x === null ||
+        c2y === null ||
+        x === null ||
+        y === null
+      ) {
+        break;
+      }
+      const px = x * sx;
+      const py = y * sy;
+      out.push(
+        `C ${fmt(c1x * sx)} ${fmt(c1y * sy)} ${fmt(c2x * sx)} ${fmt(c2y * sy)} ${fmt(px)} ${fmt(py)}`,
+      );
+      joints.push({ x: px, y: py });
+    } else {
+      i += 1;
+    }
+  }
+
+  return { d: out.join(' '), joints };
+}
+
+export const AnePoseSvgShapes: React.FC<{
+  shapes: PoseJointPath[];
+  renderWidth: number;
+  renderHeight: number;
+  viewBoxW?: number;
+  viewBoxH?: number;
+  pixelStrokeWidth?: number;
+  showJointDots?: boolean;
+  accentColor?: string;
+}> = ({
+  shapes,
+  renderWidth,
+  renderHeight,
+  viewBoxW = 100,
+  viewBoxH = 160,
+  pixelStrokeWidth = 2.0,
+  showJointDots = true,
+  accentColor = '#FFFFFF',
+}) => {
+  const sx = renderWidth / Math.max(1, viewBoxW);
+  const sy = renderHeight / Math.max(1, viewBoxH);
+  const boneWidth = Math.max(1.3, Math.min(4.2, pixelStrokeWidth));
+
+  // Match the sleek Apple Vision ANE palette (golden rounded face frame + mint-teal bones + emerald joint dots)
+  const isCustomTone = accentColor !== '#FFFFFF';
+  const boneStroke = !isCustomTone
+    ? 'rgba(94,234,212,0.88)'
+    : accentColor === '#34D399'
+      ? 'rgba(52,211,153,0.96)'
+      : accentColor === '#FB7185'
+        ? 'rgba(251,113,133,0.92)'
+        : 'rgba(245,196,81,0.92)';
+  const jointFill = !isCustomTone
+    ? '#34D399'
+    : accentColor === '#34D399'
+      ? '#6EE7B7'
+      : accentColor;
+  const headStroke = !isCustomTone ? '#F5C451' : accentColor;
+  const headFill =
+    accentColor === '#34D399'
+      ? 'rgba(52,211,153,0.09)'
+      : accentColor === '#FB7185'
+        ? 'rgba(251,113,133,0.10)'
+        : 'rgba(245,196,81,0.06)';
+
+  const { elements, jointDots } = useMemo(() => {
+    const els: React.ReactNode[] = [];
+    const rawJoints: Array<{ x: number; y: number }> = [];
+
+    shapes.forEach((shape, idx) => {
       if (
         shape.type === 'circle' &&
         shape.cx !== undefined &&
         shape.cy !== undefined &&
         shape.r !== undefined
       ) {
-        return (
-          <React.Fragment key={idx}>
-            <Circle
-              cx={shape.cx}
-              cy={shape.cy}
-              r={shape.r}
-              {...common}
-              stroke="rgba(0,0,0,0.45)"
-              strokeWidth={widthVal + 1.8}
+        const cx = shape.cx * sx;
+        const cy = shape.cy * sy;
+        const rx = shape.r * sx;
+        const ry = shape.r * sy;
+        const halfW = Math.max(10, (rx + ry) * 0.5);
+        const halfH = halfW * 1.1;
+        const cornerR = Math.min(10, Math.max(5, halfW * 0.26));
+
+        els.push(
+          <React.Fragment key={`head-${idx}`}>
+            <Rect
+              x={cx - halfW}
+              y={cy - halfH}
+              width={halfW * 2}
+              height={halfH * 2}
+              rx={cornerR}
+              ry={cornerR}
+              stroke="rgba(9,9,11,0.52)"
+              strokeWidth={Math.max(1.6, boneWidth * 0.9) + 1.2}
+              fill="none"
             />
-            <Circle
-              cx={shape.cx}
-              cy={shape.cy}
-              r={shape.r}
-              {...common}
-              strokeWidth={widthVal}
-              strokeDasharray={dash}
+            <Rect
+              x={cx - halfW}
+              y={cy - halfH}
+              width={halfW * 2}
+              height={halfH * 2}
+              rx={cornerR}
+              ry={cornerR}
+              stroke={headStroke}
+              strokeWidth={Math.max(1.6, boneWidth * 0.9)}
+              fill={headFill}
             />
-          </React.Fragment>
+          </React.Fragment>,
         );
+        return;
       }
 
       if (
@@ -71,58 +224,108 @@ const PoseSvgShapes: React.FC<{
         shape.x2 !== undefined &&
         shape.y2 !== undefined
       ) {
-        return (
-          <React.Fragment key={idx}>
+        const x1 = shape.x1 * sx;
+        const y1 = shape.y1 * sy;
+        const x2 = shape.x2 * sx;
+        const y2 = shape.y2 * sy;
+        rawJoints.push({ x: x1, y: y1 }, { x: x2, y: y2 });
+
+        els.push(
+          <React.Fragment key={`line-${idx}`}>
             <Line
-              x1={shape.x1}
-              y1={shape.y1}
-              x2={shape.x2}
-              y2={shape.y2}
-              {...common}
-              stroke="rgba(0,0,0,0.45)"
-              strokeWidth={widthVal + 1.6}
+              x1={x1}
+              y1={y1}
+              x2={x2}
+              y2={y2}
+              stroke="rgba(9,9,11,0.54)"
+              strokeWidth={boneWidth + 1.4}
+              strokeLinecap="round"
             />
             <Line
-              x1={shape.x1}
-              y1={shape.y1}
-              x2={shape.x2}
-              y2={shape.y2}
-              {...common}
-              strokeWidth={widthVal}
-              strokeDasharray={dash}
+              x1={x1}
+              y1={y1}
+              x2={x2}
+              y2={y2}
+              stroke={boneStroke}
+              strokeWidth={boneWidth}
+              strokeLinecap="round"
             />
-          </React.Fragment>
+          </React.Fragment>,
         );
+        return;
       }
 
       if (shape.type === 'path' && shape.d) {
-        return (
-          <React.Fragment key={idx}>
+        const { d, joints } = scalePathAndExtractJoints(shape.d, sx, sy);
+        if (!d) return;
+        rawJoints.push(...joints);
+
+        els.push(
+          <React.Fragment key={`path-${idx}`}>
             <Path
-              d={shape.d}
-              {...common}
-              stroke="rgba(0,0,0,0.45)"
-              strokeWidth={widthVal + 1.8}
+              d={d}
+              stroke="rgba(9,9,11,0.54)"
+              strokeWidth={boneWidth + 1.4}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              fill="none"
             />
             <Path
-              d={shape.d}
-              {...common}
-              strokeWidth={widthVal}
-              strokeDasharray={dash}
+              d={d}
+              stroke={boneStroke}
+              strokeWidth={boneWidth}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              fill="none"
             />
-          </React.Fragment>
+          </React.Fragment>,
         );
       }
+    });
 
-      return null;
-    })}
-  </Svg>
-);
+    // Deduplicate overlapping vertices so shared shoulder/elbow/hip joints get one crisp dot
+    const uniqueJoints: Array<{ x: number; y: number }> = [];
+    if (showJointDots) {
+      for (const pt of rawJoints) {
+        const exists = uniqueJoints.some(
+          (u) => Math.hypot(u.x - pt.x, u.y - pt.y) < 4.5,
+        );
+        if (!exists) {
+          uniqueJoints.push(pt);
+        }
+      }
+    }
+
+    return { elements: els, jointDots: uniqueJoints };
+  }, [boneStroke, boneWidth, headFill, headStroke, shapes, showJointDots, sx, sy]);
+
+  if (renderWidth <= 0 || renderHeight <= 0) return null;
+
+  const jointR = Math.max(2.7, Math.min(4.6, boneWidth * 1.55));
+
+  return (
+    <Svg width={renderWidth} height={renderHeight}>
+      {elements}
+      {jointDots.map((pt, idx) => (
+        <Circle
+          key={`jdot-${idx}`}
+          cx={pt.x}
+          cy={pt.y}
+          r={jointR}
+          fill={jointFill}
+          stroke="#09090B"
+          strokeWidth={1.0}
+        />
+      ))}
+    </Svg>
+  );
+};
 
 export const PoseOverlay: React.FC<PoseOverlayProps> = ({
   pose,
   opacity,
   strokeWidth = 2.0,
+  poseScale = 1.0,
   width,
   height,
   mirrored = false,
@@ -132,6 +335,7 @@ export const PoseOverlay: React.FC<PoseOverlayProps> = ({
   accentColor = '#FFFFFF',
 }) => {
   const [peekVisible, setPeekVisible] = useState(false);
+  const { width: winW, height: winH } = useWindowDimensions();
   const rotateAnim = useRef(new Animated.Value(0)).current;
 
   const targetDeg =
@@ -175,13 +379,13 @@ export const PoseOverlay: React.FC<PoseOverlayProps> = ({
   const isLandscape = deviceOrientation !== 'portrait';
   const availW = isLandscape ? height : width;
   const availH = isLandscape ? width : height;
+  const clampedScale = Math.max(0.35, Math.min(2.2, poseScale));
 
-  const overlayW = Math.min(availW * 0.82, availH * 0.56);
+  const overlayW = Math.min(availW * 0.82, availH * 0.56) * clampedScale;
   const overlayH = overlayW * 1.55;
   const imgAspect = pose.imageAspect && pose.imageAspect > 0.2 ? pose.imageAspect : 3 / 4;
-  const maskBoxW = Math.min(availW * 0.94, availH * 0.94 * imgAspect);
+  const maskBoxW = Math.min(availW * 0.94, availH * 0.94 * imgAspect) * clampedScale;
   const maskBoxH = maskBoxW / imgAspect;
-  const strokeBoost = strokeWidth - 2.0;
   const maskExtraSpread = strokeWidth >= 2.6 ? Math.min(1.6, (strokeWidth - 2.0) * 0.65) : 0;
   const maskTint = accentColor !== '#FFFFFF' ? accentColor : undefined;
 
@@ -193,6 +397,14 @@ export const PoseOverlay: React.FC<PoseOverlayProps> = ({
   const transformList = mirrored
     ? [{ rotate: rotateStr }, { scaleX: -1 }]
     : [{ rotate: rotateStr }];
+
+  // Landscape-aware dimensions for the fullscreen demo photo peek modal
+  const peekCardW = isLandscape
+    ? Math.min(winH - 52, 740)
+    : Math.min(winW - 40, 380);
+  const peekImgH = isLandscape
+    ? Math.max(190, Math.min(winW - 94, 360))
+    : Math.min(440, winH * 0.58);
 
   return (
     <View pointerEvents="box-none" style={styles.container}>
@@ -258,11 +470,15 @@ export const PoseOverlay: React.FC<PoseOverlayProps> = ({
                 transform: transformList,
               }}
             >
-              <PoseSvgShapes
+              <AnePoseSvgShapes
                 shapes={activeShapes}
-                dashed={effectiveMode !== 'formation'}
-                strokeWidthBoost={strokeBoost + (effectiveMode === 'angles' && pose.isCustom ? 0.4 : 0)}
-                strokeColor={accentColor}
+                renderWidth={overlayW}
+                renderHeight={overlayH}
+                viewBoxW={100}
+                viewBoxH={160}
+                pixelStrokeWidth={strokeWidth}
+                showJointDots={effectiveMode !== 'formation'}
+                accentColor={accentColor}
               />
             </Animated.View>
           )}
@@ -289,7 +505,7 @@ export const PoseOverlay: React.FC<PoseOverlayProps> = ({
         </Animated.View>
       )}
 
-      {/* Fullscreen quick peek modal for demo photo */}
+      {/* Fullscreen quick peek modal for demo photo — auto-rotates ±90° in landscape! */}
       {pose.demoUri && (
         <Modal
           visible={peekVisible}
@@ -298,11 +514,23 @@ export const PoseOverlay: React.FC<PoseOverlayProps> = ({
           onRequestClose={() => setPeekVisible(false)}
         >
           <Pressable style={styles.peekBackdrop} onPress={() => setPeekVisible(false)}>
-            <View style={styles.peekCard}>
+            <Animated.View
+              style={[
+                styles.peekCard,
+                {
+                  width: peekCardW,
+                  transform: [{ rotate: rotateStr }],
+                },
+              ]}
+            >
               <Image
                 source={{ uri: pose.demoUri }}
                 resizeMode="contain"
-                style={[styles.peekImage, mirrored && { transform: [{ scaleX: -1 }] }]}
+                style={[
+                  styles.peekImage,
+                  { height: peekImgH },
+                  mirrored && { transform: [{ scaleX: -1 }] },
+                ]}
               />
               <View style={styles.peekFooter}>
                 <View style={{ flex: 1 }}>
@@ -317,7 +545,7 @@ export const PoseOverlay: React.FC<PoseOverlayProps> = ({
                   <Ionicons name="close" size={18} color="#FFFFFF" />
                 </Pressable>
               </View>
-            </View>
+            </Animated.View>
           </Pressable>
         </Modal>
       )}
@@ -382,14 +610,11 @@ const styles = StyleSheet.create({
   },
   peekBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.82)',
+    backgroundColor: 'rgba(0,0,0,0.84)',
     alignItems: 'center',
     justifyContent: 'center',
-    padding: 20,
   },
   peekCard: {
-    width: '100%',
-    maxWidth: 380,
     backgroundColor: '#14141A',
     borderRadius: 20,
     overflow: 'hidden',
@@ -398,7 +623,6 @@ const styles = StyleSheet.create({
   },
   peekImage: {
     width: '100%',
-    height: 440,
     backgroundColor: '#09090B',
   },
   peekFooter: {
@@ -406,7 +630,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
     paddingHorizontal: 14,
-    paddingVertical: 12,
+    paddingVertical: 11,
   },
   peekTitle: {
     color: '#FFFFFF',

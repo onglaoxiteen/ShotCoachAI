@@ -248,6 +248,7 @@ function ShotCoachMainApp() {
   const [savedPoseTags, setSavedPoseTags] = useState<string[]>([]);
   const [showAddPoseModal, setShowAddPoseModal] = useState(false);
   const [poseMirrored, setPoseMirrored] = useState(false);
+  const [poseScale, setPoseScale] = useState(1.0);
   const [handsFreeEnabled, setHandsFreeEnabled] = useState(false);
   const [handsFreeBanner, setHandsFreeBanner] = useState<HandsFreeBannerState | null>(null);
   const handsFreeAnchorRef = useRef<{ x: number; y: number } | null>(null);
@@ -601,6 +602,8 @@ function ShotCoachMainApp() {
     focusVisible,
     focusLocked,
     evValue,
+    activePoseId,
+    poseScale,
     scheduleFocusHide,
   });
   stageStateRef.current = {
@@ -610,6 +613,8 @@ function ShotCoachMainApp() {
     focusVisible,
     focusLocked,
     evValue,
+    activePoseId,
+    poseScale,
     scheduleFocusHide,
   };
 
@@ -619,23 +624,37 @@ function ShotCoachMainApp() {
     startEv: 0,
     didLockOnHold: false,
     isDraggingEv: false,
+    isPinchingPose: false,
+    pinchStartDist: 0,
+    pinchStartScale: 1.0,
     ignoreTouch: false,
   });
 
   const stagePanResponder = useRef(
     PanResponder.create({
       onStartShouldSetPanResponder: (evt) => {
-        const { composePhase: phase, isComposeMode: compose, viewSize: vs } = stageStateRef.current;
+        const {
+          composePhase: phase,
+          isComposeMode: compose,
+          viewSize: vs,
+          activePoseId: poseId,
+        } = stageStateRef.current;
         if (phase === 'scanning' || vs.width <= 0 || vs.height <= 0) return false;
+        if (poseId && (evt.nativeEvent.touches?.length ?? 0) >= 2) return true;
         const { locationY } = evt.nativeEvent;
         // Leave bottom strip inside viewfinder free for ZoomDialControl & flip button
         if (!compose && locationY > vs.height - 54) return false;
         if (locationY < 10 || locationY > vs.height - 10) return false;
         return true;
       },
-      onMoveShouldSetPanResponder: (_evt, gesture) => {
-        const { composePhase: phase, focusVisible: vis } = stageStateRef.current;
+      onMoveShouldSetPanResponder: (evt, gesture) => {
+        const {
+          composePhase: phase,
+          focusVisible: vis,
+          activePoseId: poseId,
+        } = stageStateRef.current;
         if (phase === 'scanning') return false;
+        if (poseId && (evt.nativeEvent.touches?.length ?? 0) >= 2) return true;
         return vis && Math.abs(gesture.dy) > 6 && Math.abs(gesture.dy) > Math.abs(gesture.dx) * 0.8;
       },
       onPanResponderTerminationRequest: () => false,
@@ -644,6 +663,27 @@ function ShotCoachMainApp() {
           clearTimeout(stageHoldTimerRef.current);
           stageHoldTimerRef.current = null;
         }
+        const touches = evt.nativeEvent.touches ?? [];
+        if (stageStateRef.current.activePoseId && touches.length >= 2) {
+          const dist = Math.hypot(
+            touches[1].pageX - touches[0].pageX,
+            touches[1].pageY - touches[0].pageY,
+          );
+          stageGestureRef.current = {
+            grantX: 0,
+            grantY: 0,
+            startEv: stageStateRef.current.evValue,
+            didLockOnHold: false,
+            isDraggingEv: false,
+            isPinchingPose: true,
+            pinchStartDist: Math.max(24, dist),
+            pinchStartScale: stageStateRef.current.poseScale,
+            ignoreTouch: true,
+          };
+          Haptics.selectionAsync().catch(() => {});
+          return;
+        }
+
         const { locationX, locationY } = evt.nativeEvent;
         stageGestureRef.current = {
           grantX: locationX,
@@ -651,12 +691,20 @@ function ShotCoachMainApp() {
           startEv: stageStateRef.current.evValue,
           didLockOnHold: false,
           isDraggingEv: false,
+          isPinchingPose: false,
+          pinchStartDist: 0,
+          pinchStartScale: stageStateRef.current.poseScale,
           ignoreTouch: false,
         };
 
         // Hold for 460ms (iPhone Camera style) -> Lock AE/AF at touch point!
         stageHoldTimerRef.current = setTimeout(() => {
-          if (stageGestureRef.current.isDraggingEv) return;
+          if (
+            stageGestureRef.current.isDraggingEv ||
+            stageGestureRef.current.isPinchingPose
+          ) {
+            return;
+          }
           const { viewSize: vs } = stageStateRef.current;
           if (vs.width <= 0 || vs.height <= 0) return;
 
@@ -685,7 +733,42 @@ function ShotCoachMainApp() {
           Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
         }, 460);
       },
-      onPanResponderMove: (_evt, gesture) => {
+      onPanResponderMove: (evt, gesture) => {
+        const touches = evt.nativeEvent.touches ?? [];
+        if (stageStateRef.current.activePoseId && touches.length >= 2) {
+          if (stageHoldTimerRef.current) {
+            clearTimeout(stageHoldTimerRef.current);
+            stageHoldTimerRef.current = null;
+          }
+          if (stageGestureRef.current.isDraggingEv) {
+            stageGestureRef.current.isDraggingEv = false;
+            isAdjustingEvRef.current = false;
+            setIsAdjustingEv(false);
+          }
+          const dist = Math.hypot(
+            touches[1].pageX - touches[0].pageX,
+            touches[1].pageY - touches[0].pageY,
+          );
+          if (!stageGestureRef.current.isPinchingPose || stageGestureRef.current.pinchStartDist <= 0) {
+            stageGestureRef.current.isPinchingPose = true;
+            stageGestureRef.current.pinchStartDist = Math.max(24, dist);
+            stageGestureRef.current.pinchStartScale = stageStateRef.current.poseScale;
+            Haptics.selectionAsync().catch(() => {});
+          } else {
+            const ratio = dist / stageGestureRef.current.pinchStartDist;
+            const nextScale = Math.max(
+              0.35,
+              Math.min(2.2, stageGestureRef.current.pinchStartScale * ratio),
+            );
+            setPoseScale(Number(nextScale.toFixed(2)));
+          }
+          return;
+        }
+
+        if (stageGestureRef.current.isPinchingPose) {
+          return;
+        }
+
         const moved = Math.hypot(gesture.dx, gesture.dy);
         if (!stageGestureRef.current.didLockOnHold && moved > 9 && stageHoldTimerRef.current) {
           clearTimeout(stageHoldTimerRef.current);
@@ -721,6 +804,12 @@ function ShotCoachMainApp() {
         if (stageHoldTimerRef.current) {
           clearTimeout(stageHoldTimerRef.current);
           stageHoldTimerRef.current = null;
+        }
+
+        if (stageGestureRef.current.isPinchingPose) {
+          stageGestureRef.current.isPinchingPose = false;
+          stageGestureRef.current.pinchStartDist = 0;
+          return;
         }
 
         if (stageGestureRef.current.isDraggingEv) {
@@ -773,6 +862,8 @@ function ShotCoachMainApp() {
           clearTimeout(stageHoldTimerRef.current);
           stageHoldTimerRef.current = null;
         }
+        stageGestureRef.current.isPinchingPose = false;
+        stageGestureRef.current.pinchStartDist = 0;
         if (stageGestureRef.current.isDraggingEv) {
           isAdjustingEvRef.current = false;
           setIsAdjustingEv(false);
@@ -1105,6 +1196,11 @@ function ShotCoachMainApp() {
     tasteProfile,
   ]);
 
+  // Reset pinch scale to 1.0 whenever user picks a different pose
+  useEffect(() => {
+    setPoseScale(1.0);
+  }, [activePoseId]);
+
   // Turn off Hands-free automatically when user clears the active pose
   useEffect(() => {
     if (!activePose && handsFreeEnabled) {
@@ -1162,6 +1258,7 @@ function ShotCoachMainApp() {
         telemetry: freshTelemetry,
         stageWidth: viewSize.width,
         stageHeight: viewSize.height,
+        poseScale,
         mirrored: poseMirrored,
         renderModeOverride: activePoseRenderMode,
         deviceOrientation: sensors.deviceOrientation,
@@ -1246,6 +1343,7 @@ function ShotCoachMainApp() {
     handsFreeEnabled,
     isComposeMode,
     poseMirrored,
+    poseScale,
     sensors.deviceOrientation,
     settings.voiceEnabled,
     takePhotoNow,
@@ -1494,6 +1592,7 @@ function ShotCoachMainApp() {
                 pose={activePose}
                 opacity={settings.poseOpacity}
                 strokeWidth={settings.poseStrokeWidth ?? 2.0}
+                poseScale={poseScale}
                 width={viewSize.width}
                 height={viewSize.height}
                 mirrored={poseMirrored}
@@ -1693,9 +1792,6 @@ function ShotCoachMainApp() {
                   const curMode = resolveEffectiveRenderMode(activePose, activePoseRenderMode);
                   return (
                     <View style={styles.poseControlPill}>
-                      <Text style={styles.poseControlName} numberOfLines={1}>
-                        {activePose.name}
-                      </Text>
                       {availModes.length > 1 && (
                         <Pressable
                           style={[styles.miniAction, { backgroundColor: 'rgba(245,196,81,0.2)' }]}
@@ -1749,6 +1845,19 @@ function ShotCoachMainApp() {
                       <Pressable style={styles.miniAction} onPress={() => setPoseMirrored((v) => !v)}>
                         <Ionicons name="swap-horizontal" size={15} color="#FFFFFF" />
                       </Pressable>
+                      {Math.abs(poseScale - 1.0) >= 0.03 && (
+                        <Pressable
+                          style={[styles.miniAction, { backgroundColor: 'rgba(94,234,212,0.18)' }]}
+                          onPress={() => {
+                            setPoseScale(1.0);
+                            Haptics.selectionAsync().catch(() => {});
+                          }}
+                        >
+                          <Text style={[styles.miniOpacityText, { color: '#5EEAD4' }]}>
+                            {poseScale.toFixed(2).replace(/0$/, '')}x
+                          </Text>
+                        </Pressable>
+                      )}
                       <Pressable
                         style={styles.miniAction}
                         onPress={() => {
@@ -1770,6 +1879,7 @@ function ShotCoachMainApp() {
                           setActivePoseId(null);
                           setActivePoseRenderMode(null);
                           setHandsFreeEnabled(false);
+                          setPoseScale(1.0);
                         }}
                       >
                         <Ionicons name="close" size={15} color="#FB7185" />
@@ -2597,19 +2707,11 @@ const styles = StyleSheet.create({
     gap: 5,
     backgroundColor: 'rgba(14,14,18,0.86)',
     borderRadius: 999,
-    paddingLeft: 12,
-    paddingRight: 6,
+    paddingHorizontal: 6,
     paddingVertical: 5,
     borderWidth: 1,
     borderColor: 'rgba(245,196,81,0.35)',
     maxWidth: '95%',
-  },
-  poseControlName: {
-    color: '#FDE68A',
-    fontSize: 12,
-    fontWeight: '700',
-    maxWidth: 124,
-    flexShrink: 1,
   },
   miniAction: {
     paddingHorizontal: 7,

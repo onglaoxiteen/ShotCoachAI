@@ -13,7 +13,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import Svg, { Circle, Line, Path } from 'react-native-svg';
+import { AnePoseSvgShapes } from './PoseOverlay';
 import * as ImagePicker from 'expo-image-picker';
 import * as Haptics from 'expo-haptics';
 import { Ionicons } from '@expo/vector-icons';
@@ -306,57 +306,23 @@ export const AddCustomPoseModal: React.FC<AddCustomPoseModalProps> = ({
                           : styles.previewSvgFallbackWrap,
                       ]}
                     >
-                      <Svg
-                        width="100%"
-                        height="100%"
-                        viewBox={`0 0 ${svgViewBoxW} ${svgViewBoxH}`}
-                      >
-                        {overlayShapes.map((shape, idx) => {
-                          const common = {
-                            stroke: '#FDE68A',
-                            strokeWidth: shape.strokeWidth ?? (usingPreviewAligned ? 1.5 : 2.2),
-                            strokeLinecap: 'round' as const,
-                            strokeLinejoin: 'round' as const,
-                            fill: 'none',
-                            strokeDasharray:
-                              previewMode === 'formation'
-                                ? undefined
-                                : usingPreviewAligned
-                                  ? '2.8 1.6'
-                                  : '4 2.2',
-                          };
-                          if (
-                            shape.type === 'circle' &&
-                            shape.cx !== undefined &&
-                            shape.cy !== undefined &&
-                            shape.r !== undefined
-                          ) {
-                            return <Circle key={idx} cx={shape.cx} cy={shape.cy} r={shape.r} {...common} />;
-                          }
-                          if (
-                            shape.type === 'line' &&
-                            shape.x1 !== undefined &&
-                            shape.y1 !== undefined &&
-                            shape.x2 !== undefined &&
-                            shape.y2 !== undefined
-                          ) {
-                            return (
-                              <Line
-                                key={idx}
-                                x1={shape.x1}
-                                y1={shape.y1}
-                                x2={shape.x2}
-                                y2={shape.y2}
-                                {...common}
-                              />
-                            );
-                          }
-                          if (shape.type === 'path' && shape.d) {
-                            return <Path key={idx} d={shape.d} {...common} />;
-                          }
-                          return null;
-                        })}
-                      </Svg>
+                      <AnePoseSvgShapes
+                        shapes={overlayShapes}
+                        renderWidth={
+                          usingPreviewAligned && drawW > 0
+                            ? drawW
+                            : Math.max(180, cardSize.width - 76)
+                        }
+                        renderHeight={
+                          usingPreviewAligned && drawH > 0
+                            ? drawH
+                            : Math.max(220, cardSize.height - 24)
+                        }
+                        viewBoxW={svgViewBoxW}
+                        viewBoxH={svgViewBoxH}
+                        pixelStrokeWidth={1.9}
+                        showJointDots={previewMode !== 'formation'}
+                      />
                     </View>
                   ) : null}
 

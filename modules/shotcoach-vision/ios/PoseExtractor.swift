@@ -439,9 +439,42 @@ enum PoseExtractor {
         shapes.append(head)
       }
 
+      let nosePt = validPt(pts, .nose, minConf: 0.26)
+      let neckPt = validPt(pts, .neck, minConf: 0.26)
+      let lShoulderPt = validPt(pts, .leftShoulder, minConf: 0.28)
+      let rShoulderPt = validPt(pts, .rightShoulder, minConf: 0.28)
+
+      // Nose -> Neck & Neck -> Shoulders (matches live ANE skeleton structure)
+      if let n = nosePt, let nk = neckPt {
+        let p1 = mapper(n); let p2 = mapper(nk)
+        shapes.append([
+          "type": "line",
+          "x1": round1(p1.x), "y1": round1(p1.y),
+          "x2": round1(p2.x), "y2": round1(p2.y),
+          "strokeWidth": round1(1.6 * strokeScale)
+        ])
+      }
+      if let nk = neckPt, let ls = lShoulderPt {
+        let p1 = mapper(nk); let p2 = mapper(ls)
+        shapes.append([
+          "type": "line",
+          "x1": round1(p1.x), "y1": round1(p1.y),
+          "x2": round1(p2.x), "y2": round1(p2.y),
+          "strokeWidth": round1(1.7 * strokeScale)
+        ])
+      }
+      if let nk = neckPt, let rs = rShoulderPt {
+        let p1 = mapper(nk); let p2 = mapper(rs)
+        shapes.append([
+          "type": "line",
+          "x1": round1(p1.x), "y1": round1(p1.y),
+          "x2": round1(p2.x), "y2": round1(p2.y),
+          "strokeWidth": round1(1.7 * strokeScale)
+        ])
+      }
+
       // Clean shoulder bridge line
-      if let ls = validPt(pts, .leftShoulder, minConf: 0.28),
-         let rs = validPt(pts, .rightShoulder, minConf: 0.28) {
+      if let ls = lShoulderPt, let rs = rShoulderPt {
         let p1 = mapper(ls)
         let p2 = mapper(rs)
         shapes.append([
@@ -709,7 +742,7 @@ enum PoseExtractor {
     let boxH = max(0.22, maxY - minY)
     let availW = targetW - padX * 2.0
     let availH = targetH - padY * 2.0
-    let scale = min(availW / boxW, availH / boxH)
+    let scale = min(210.0, min(availW / boxW, availH / boxH))
     let drawnW = boxW * scale
     let drawnH = boxH * scale
     let offsetX = (targetW - drawnW) * 0.5

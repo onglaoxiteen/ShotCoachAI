@@ -212,6 +212,7 @@ export function evaluateLivePoseMatch(params: {
   telemetry: VisionTelemetryPayload | null;
   stageWidth: number;
   stageHeight: number;
+  poseScale?: number;
   mirrored?: boolean;
   renderModeOverride?: PoseRenderMode | null;
   deviceOrientation?: PhysicalOrientation;
@@ -222,6 +223,7 @@ export function evaluateLivePoseMatch(params: {
     telemetry,
     stageWidth,
     stageHeight,
+    poseScale = 1.0,
     mirrored = false,
     renderModeOverride = null,
     deviceOrientation = 'portrait',
@@ -409,10 +411,12 @@ export function evaluateLivePoseMatch(params: {
   const availW = isLandscape ? stageHeight : stageWidth;
   const availH = isLandscape ? stageWidth : stageHeight;
   const imgAspect = pose.imageAspect && pose.imageAspect > 0.2 ? pose.imageAspect : 3 / 4;
+  const clampedScale = Math.max(0.35, Math.min(2.2, poseScale));
 
-  const boxW = hasPreviewAligned
-    ? Math.min(availW * 0.94, availH * 0.94 * imgAspect)
-    : Math.min(availW * 0.82, availH * 0.56);
+  const boxW =
+    (hasPreviewAligned
+      ? Math.min(availW * 0.94, availH * 0.94 * imgAspect)
+      : Math.min(availW * 0.82, availH * 0.56)) * clampedScale;
   const boxH = hasPreviewAligned ? boxW / imgAspect : boxW * 1.55;
   const vbW = hasPreviewAligned ? pose.previewViewBoxW ?? 100 : 100;
   const vbH = hasPreviewAligned ? pose.previewViewBoxH ?? 100 : 160;
