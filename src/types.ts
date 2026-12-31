@@ -16,7 +16,18 @@ export type ContextHint =
   | 'landscape'
   | 'object_food';
 
-export type PoseCategory = 'all' | 'portrait' | 'full_body' | 'seated' | 'couple' | 'group' | 'dynamic';
+export type PoseCategory =
+  | 'all'
+  | 'portrait'
+  | 'full_body'
+  | 'seated'
+  | 'cafe'
+  | 'travel'
+  | 'couple'
+  | 'group'
+  | 'dynamic';
+
+export type PoseRenderMode = 'silhouette' | 'sketch' | 'angles' | 'formation';
 
 export type RecommendedLens = '0.5x' | '1x' | '2x' | '3x' | '5x';
 
@@ -71,6 +82,18 @@ export interface PoseTemplate {
   recommendedLens: RecommendedLens;
   recommendedAngle: CameraAngleType;
   shapes: PoseJointPath[];
+  // Optional fields for user-added poses extracted via Apple Vision ANE
+  isCustom?: boolean;
+  demoUri?: string;
+  cutoutUri?: string;
+  silhouetteUri?: string;
+  sketchUri?: string;
+  imageAspect?: number;
+  anglesShapes?: PoseJointPath[];
+  formationShapes?: PoseJointPath[];
+  defaultRenderMode?: PoseRenderMode;
+  personCount?: number;
+  createdAt?: string;
 }
 
 export interface AISuggestedPose {

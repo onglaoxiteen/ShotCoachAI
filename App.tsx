@@ -48,6 +48,7 @@ import { ProfileSettingsScreen } from './src/components/ProfileSettingsScreen';
 import { AIConsentModal } from './src/components/AIConsentModal';
 import { CoachSuggestionSheet } from './src/components/CoachSuggestionSheet';
 import { PosePickerModal } from './src/components/PosePickerModal';
+import { AddCustomPoseModal } from './src/components/AddCustomPoseModal';
 import { TopicTipModal } from './src/components/TopicTipModal';
 import { PhotographerPickerModal } from './src/components/PhotographerPickerModal';
 import {
@@ -68,6 +69,15 @@ import {
   getCoreImageBlurAperture,
 } from './src/data/photoSkills';
 import { getPoseById } from './src/data/poseCatalog';
+import {
+  deleteCustomPose,
+  getAvailableRenderModes,
+  loadCustomPoses,
+  loadFavoritePoseIds,
+  POSE_RENDER_MODE_LABELS,
+  resolveEffectiveRenderMode,
+  saveFavoritePoseIds,
+} from './src/services/customPoseStore';
 import { useCameraSensors } from './src/hooks/useCameraSensors';
 import { analyzeCameraFrame, OnDeviceVisionSnapshot } from './src/services/aiCoach';
 import {
@@ -99,6 +109,8 @@ import {
   NormalizedBox,
   NormalizedPoint,
   PhotographerProfile,
+  PoseRenderMode,
+  PoseTemplate,
   RecommendedLens,
   SkillsBundle,
   TasteProfile,
@@ -221,6 +233,10 @@ function ShotCoachMainApp() {
   const zoomAnimTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const [activePoseId, setActivePoseId] = useState<string | null>(null);
+  const [activePoseRenderMode, setActivePoseRenderMode] = useState<PoseRenderMode | null>(null);
+  const [customPoses, setCustomPoses] = useState<PoseTemplate[]>([]);
+  const [favoritePoseIds, setFavoritePoseIds] = useState<string[]>([]);
+  const [showAddPoseModal, setShowAddPoseModal] = useState(false);
   const [poseMirrored, setPoseMirrored] = useState(false);
   const [viewportSize, setViewportSize] = useState({ width: 0, height: 0 });
   const [viewSize, setViewSize] = useState({ width: 0, height: 0 });
@@ -237,7 +253,12 @@ function ShotCoachMainApp() {
   const isComposeMode = composePhase !== 'idle';
   const cameraActive = activeTab === 'camera';
   const sensors = useCameraSensors(cameraActive && (settings.showHorizon || isComposeMode));
-  const activePose = getPoseById(activePoseId);
+  const activePose = useMemo(
+    () =>
+      (activePoseId ? customPoses.find((p) => p.id === activePoseId) : undefined) ??
+      getPoseById(activePoseId),
+    [activePoseId, customPoses],
+  );
   const activeProfile = useMemo(
     () => findProfileById(skillsBundle, activeProfileId),
     [activeProfileId, skillsBundle],
@@ -1278,6 +1299,7 @@ function ShotCoachMainApp() {
                 width={viewSize.width}
                 height={viewSize.height}
                 mirrored={poseMirrored}
+                renderModeOverride={activePoseRenderMode}
               />
 
               {IS_NATIVE_VISION_AVAILABLE && (
@@ -1844,13 +1866,56 @@ function ShotCoachMainApp() {
       <PosePickerModal
         visible={showPosePicker}
         activePoseId={activePoseId}
+        customPoses={customPoses}
+        favoriteIds={favoritePoseIds}
         opacity={settings.poseOpacity}
         onSelectPose={(id) => {
           setActivePoseId(id);
+          setActivePoseRenderMode(null);
           Haptics.selectionAsync().catch(() => {});
+        }}
+        onToggleFavorite={(poseId) => {
+          setFavoritePoseIds((prev) => {
+            const next = prev.includes(poseId)
+              ? prev.filter((id) => id !== poseId)
+              : [poseId, ...prev];
+            saveFavoritePoseIds(next).catch(() => {});
+            return next;
+          });
+        }}
+        onOpenAddPose={() => {
+          setShowPosePicker(false);
+          setTimeout(() => setShowAddPoseModal(true), 220);
+        }}
+        onDeleteCustomPose={(poseId) => {
+          deleteCustomPose(poseId)
+            .then((nextList) => {
+              setCustomPoses(nextList);
+              setFavoritePoseIds((prev) => {
+                const filtered = prev.filter((id) => id !== poseId);
+                saveFavoritePoseIds(filtered).catch(() => {});
+                return filtered;
+              });
+              if (activePoseId === poseId) {
+                setActivePoseId(null);
+                setActivePoseRenderMode(null);
+              }
+            })
+            .catch(() => {});
         }}
         onChangeOpacity={(next) => persistSettings({ ...settings, poseOpacity: next })}
         onClose={() => setShowPosePicker(false)}
+      />
+
+      <AddCustomPoseModal
+        visible={showAddPoseModal}
+        onClose={() => setShowAddPoseModal(false)}
+        onSaved={(newPose) => {
+          setCustomPoses((prev) => [newPose, ...prev]);
+          setActivePoseId(newPose.id);
+          setActivePoseRenderMode(null);
+          setShowAddPoseModal(false);
+        }}
       />
 
       <CoachSuggestionSheet

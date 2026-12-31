@@ -12,6 +12,10 @@ public final class ShotCoachVisionModule: Module {
       return try VisionFrameAnalyzer.auditStaticPhoto(uriString: uri)
     }
 
+    AsyncFunction("extractPoseFromPhotoAsync") { (uri: String) -> [String: Any] in
+      return try PoseExtractor.extractPose(from: uri)
+    }
+
     View(ShotCoachVisionView.self) {
       Events("onCameraReady", "onMountError", "onHardwareInfo", "onVisionTelemetry")
 

@@ -102,9 +102,36 @@ export interface ShotCoachVisionViewProps extends ViewProps {
   onVisionTelemetry?: (event: { nativeEvent: VisionTelemetryPayload }) => void;
 }
 
+export interface ExtractedPoseShape {
+  type: 'circle' | 'line' | 'path';
+  cx?: number;
+  cy?: number;
+  r?: number;
+  x1?: number;
+  y1?: number;
+  x2?: number;
+  y2?: number;
+  d?: string;
+  strokeWidth?: number;
+}
+
+export interface ExtractedPoseResult {
+  personCount: number;
+  hasMaskSupport: boolean;
+  recommendedMode: 'silhouette' | 'sketch' | 'angles' | 'formation';
+  imageAspect: number;
+  demoUri?: string;
+  cutoutUri?: string;
+  silhouetteUri?: string;
+  sketchUri?: string;
+  anglesShapes: ExtractedPoseShape[];
+  formationShapes: ExtractedPoseShape[];
+}
+
 interface ShotCoachVisionNativeModuleType {
   isAvailable?: boolean;
   auditPhotoAsync(uri: string): Promise<OnDevicePhotoAuditResult>;
+  extractPoseFromPhotoAsync?(uri: string): Promise<ExtractedPoseResult>;
 }
 
 const NativeModule =
@@ -128,6 +155,17 @@ export async function auditPhotoOnDeviceAsync(
   if (!NativeModule) return null;
   try {
     return await NativeModule.auditPhotoAsync(uri);
+  } catch {
+    return null;
+  }
+}
+
+export async function extractPoseFromPhotoOnDeviceAsync(
+  uri: string,
+): Promise<ExtractedPoseResult | null> {
+  if (!NativeModule?.extractPoseFromPhotoAsync) return null;
+  try {
+    return await NativeModule.extractPoseFromPhotoAsync(uri);
   } catch {
     return null;
   }

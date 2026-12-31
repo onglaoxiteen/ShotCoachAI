@@ -5,6 +5,8 @@ export const POSE_CATEGORIES: { id: PoseCategory; label: string }[] = [
   { id: 'portrait', label: 'Bán thân' },
   { id: 'full_body', label: 'Toàn thân' },
   { id: 'seated', label: 'Ngồi' },
+  { id: 'cafe', label: 'Cafe' },
+  { id: 'travel', label: 'Du lịch' },
   { id: 'couple', label: 'Đôi' },
   { id: 'group', label: 'Nhóm' },
   { id: 'dynamic', label: 'Chuyển động' },
