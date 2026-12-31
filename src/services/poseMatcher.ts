@@ -342,26 +342,22 @@ export function evaluateLivePoseMatch(params: {
   const effectiveMode = pose.isCustom
     ? resolveEffectiveRenderMode(pose, renderModeOverride)
     : 'angles';
-  const usingMaskBox =
-    pose.isCustom &&
-    ((effectiveMode === 'silhouette' && Boolean(pose.silhouetteUri)) ||
-      (effectiveMode === 'sketch' && Boolean(pose.sketchUri)));
 
-  const hasPreviewAligned =
-    usingMaskBox &&
-    Boolean(
-      (pose.previewAnglesShapes && pose.previewAnglesShapes.length > 0) ||
-        (pose.previewFormationShapes && pose.previewFormationShapes.length > 0),
-    );
-
-  const rawShapes: PoseJointPath[] = hasPreviewAligned
-    ? (pose.personCount ?? 1) >= 3 &&
-      pose.previewFormationShapes &&
-      pose.previewFormationShapes.length > 0
-      ? pose.previewFormationShapes
+  const customPreviewShapes =
+    effectiveMode === 'formation' || (pose.personCount ?? 1) >= 3
+      ? pose.previewFormationShapes && pose.previewFormationShapes.length > 0
+        ? pose.previewFormationShapes
+        : pose.previewAnglesShapes
       : pose.previewAnglesShapes && pose.previewAnglesShapes.length > 0
         ? pose.previewAnglesShapes
-        : pose.previewFormationShapes ?? []
+        : pose.previewFormationShapes;
+
+  const hasPreviewAligned = Boolean(
+    pose.isCustom && customPreviewShapes && customPreviewShapes.length > 0,
+  );
+
+  const rawShapes: PoseJointPath[] = hasPreviewAligned
+    ? customPreviewShapes!
     : pose.isCustom
       ? effectiveMode === 'formation' &&
         pose.formationShapes &&
@@ -413,13 +409,26 @@ export function evaluateLivePoseMatch(params: {
   const imgAspect = pose.imageAspect && pose.imageAspect > 0.2 ? pose.imageAspect : 3 / 4;
   const clampedScale = Math.max(0.35, Math.min(2.2, poseScale));
 
-  const boxW =
-    (hasPreviewAligned
-      ? Math.min(availW * 0.94, availH * 0.94 * imgAspect)
-      : Math.min(availW * 0.82, availH * 0.56)) * clampedScale;
-  const boxH = hasPreviewAligned ? boxW / imgAspect : boxW * 1.55;
-  const vbW = hasPreviewAligned ? pose.previewViewBoxW ?? 100 : 100;
-  const vbH = hasPreviewAligned ? pose.previewViewBoxH ?? 100 : 160;
+  const maskBoxW = Math.min(availW * 0.94, availH * 0.94 * imgAspect) * clampedScale;
+  const maskBoxH = maskBoxW / imgAspect;
+  const defaultOverlayW = Math.min(availW * 0.82, availH * 0.56) * clampedScale;
+  const defaultOverlayH = defaultOverlayW * 1.55;
+
+  let boxW = defaultOverlayW;
+  let boxH = defaultOverlayH;
+  let vbW = 100;
+  let vbH = 160;
+
+  if (hasPreviewAligned) {
+    boxW = maskBoxW;
+    boxH = maskBoxH;
+    vbW = pose.previewViewBoxW ?? Math.round(100 * imgAspect * 10) / 10;
+    vbH = pose.previewViewBoxH ?? 100;
+  } else if (pose.isCustom) {
+    const fitScale = Math.min(maskBoxW / 100, (maskBoxH * 0.88) / 160);
+    boxW = 100 * fitScale;
+    boxH = 160 * fitScale;
+  }
 
   const centerX = stageWidth * 0.5;
   const centerY = Math.max(0, stageHeight - 28) * 0.5;

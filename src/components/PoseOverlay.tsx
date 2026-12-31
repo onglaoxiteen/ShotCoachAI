@@ -368,14 +368,6 @@ export const PoseOverlay: React.FC<PoseOverlayProps> = ({
         ? pose.sketchUri
         : undefined;
 
-  const activeShapes = pose.isCustom
-    ? effectiveMode === 'formation' && pose.formationShapes && pose.formationShapes.length > 0
-      ? pose.formationShapes
-      : pose.anglesShapes && pose.anglesShapes.length > 0
-        ? pose.anglesShapes
-        : pose.shapes
-    : pose.shapes;
-
   const isLandscape = deviceOrientation !== 'portrait';
   const availW = isLandscape ? height : width;
   const availH = isLandscape ? width : height;
@@ -386,6 +378,46 @@ export const PoseOverlay: React.FC<PoseOverlayProps> = ({
   const imgAspect = pose.imageAspect && pose.imageAspect > 0.2 ? pose.imageAspect : 3 / 4;
   const maskBoxW = Math.min(availW * 0.94, availH * 0.94 * imgAspect) * clampedScale;
   const maskBoxH = maskBoxW / imgAspect;
+
+  const customPreviewShapes =
+    effectiveMode === 'formation'
+      ? pose.previewFormationShapes && pose.previewFormationShapes.length > 0
+        ? pose.previewFormationShapes
+        : pose.previewAnglesShapes
+      : pose.previewAnglesShapes && pose.previewAnglesShapes.length > 0
+        ? pose.previewAnglesShapes
+        : pose.previewFormationShapes;
+  const usingImageAlignedVectors = Boolean(
+    pose.isCustom && customPreviewShapes && customPreviewShapes.length > 0,
+  );
+
+  const activeShapes = usingImageAlignedVectors
+    ? customPreviewShapes!
+    : pose.isCustom
+      ? effectiveMode === 'formation' && pose.formationShapes && pose.formationShapes.length > 0
+        ? pose.formationShapes
+        : pose.anglesShapes && pose.anglesShapes.length > 0
+          ? pose.anglesShapes
+          : pose.shapes
+      : pose.shapes;
+
+  let vectorBoxW = overlayW;
+  let vectorBoxH = overlayH;
+  let vectorVbW = 100;
+  let vectorVbH = 160;
+
+  if (usingImageAlignedVectors) {
+    vectorBoxW = maskBoxW;
+    vectorBoxH = maskBoxH;
+    vectorVbW = pose.previewViewBoxW ?? Math.round(100 * imgAspect * 10) / 10;
+    vectorVbH = pose.previewViewBoxH ?? 100;
+  } else if (pose.isCustom) {
+    // Legacy custom pose saved before previewAnglesShapes: fit cleanly inside maskBoxW x maskBoxH
+    const fitScale = Math.min(maskBoxW / 100, (maskBoxH * 0.88) / 160);
+    vectorBoxW = 100 * fitScale;
+    vectorBoxH = 160 * fitScale;
+  }
+
   const maskExtraSpread = strokeWidth >= 2.6 ? Math.min(1.6, (strokeWidth - 2.0) * 0.65) : 0;
   const maskTint = accentColor !== '#FFFFFF' ? accentColor : undefined;
 
@@ -465,17 +497,17 @@ export const PoseOverlay: React.FC<PoseOverlayProps> = ({
           ) : (
             <Animated.View
               style={{
-                width: overlayW,
-                height: overlayH,
+                width: vectorBoxW,
+                height: vectorBoxH,
                 transform: transformList,
               }}
             >
               <AnePoseSvgShapes
                 shapes={activeShapes}
-                renderWidth={overlayW}
-                renderHeight={overlayH}
-                viewBoxW={100}
-                viewBoxH={160}
+                renderWidth={vectorBoxW}
+                renderHeight={vectorBoxH}
+                viewBoxW={vectorVbW}
+                viewBoxH={vectorVbH}
                 pixelStrokeWidth={strokeWidth}
                 showJointDots={effectiveMode !== 'formation'}
                 accentColor={accentColor}

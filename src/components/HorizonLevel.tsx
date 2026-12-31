@@ -39,7 +39,7 @@ export const HorizonLevel: React.FC<HorizonLevelProps> = ({
   if (!visible) return null;
 
   const accent = isLevel ? '#34D399' : '#F5C451';
-  const clampedDisplayRoll = Math.max(-25, Math.min(25, rollDeg));
+  const clampedDisplayRoll = Math.max(-20, Math.min(20, rollDeg));
   const rotateStr = rotateAnim.interpolate({
     inputRange: [-90, 0, 90],
     outputRange: ['-90deg', '0deg', '90deg'],
@@ -104,30 +104,30 @@ export const HorizonLevel: React.FC<HorizonLevelProps> = ({
 
 const styles = StyleSheet.create({
   wrapper: {
-    width: 136,
-    height: 38,
+    width: 112,
+    height: 42,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 3,
+    gap: 2,
   },
   gaugeRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    width: 136,
+    width: 100,
   },
   wing: {
-    width: 18,
+    width: 14,
     borderTopWidth: 1.5,
   },
   centerBarWrap: {
-    width: 78,
-    height: 12,
+    width: 58,
+    height: 18,
     alignItems: 'center',
     justifyContent: 'center',
   },
   rotatingBar: {
-    width: 78,
+    width: 48,
     height: 2,
     borderRadius: 2,
   },

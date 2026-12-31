@@ -210,6 +210,7 @@ function ShotCoachMainApp() {
     useState<NativeCameraHardwareInfo | null>(null);
   const [visionTelemetry, setVisionTelemetry] = useState<VisionTelemetryPayload | null>(null);
   const [showVisionGuides, setShowVisionGuides] = useState(true);
+  const [leftHudW, setLeftHudW] = useState(0);
   const [trackedSubject, setTrackedSubject] = useState<VisionTrackedSubject | null>(null);
   const latestTelemetryRef = useRef<VisionTelemetryPayload | null>(null);
   const latestTelemetryTimestampRef = useRef<number>(0);
@@ -1516,7 +1517,7 @@ function ShotCoachMainApp() {
                         insets.bottom + (composePhase === 'ready' && aiResult ? 228 : 172),
                     }
                   : {
-                      paddingTop: insets.top + 70,
+                      paddingTop: insets.top + 78,
                       paddingBottom: insets.bottom + 188,
                     },
               ]}
@@ -1748,16 +1749,22 @@ function ShotCoachMainApp() {
                   </View>
 
                   <View style={styles.topHudRow} pointerEvents="box-none">
-                    {IS_NATIVE_VISION_AVAILABLE && (
-                      <View style={styles.topHudLeft} pointerEvents="box-none">
+                    <View
+                      style={styles.topHudLeft}
+                      pointerEvents="box-none"
+                      onLayout={(e) => {
+                        const w = Math.round(e.nativeEvent.layout.width);
+                        if (w !== leftHudW) setLeftHudW(w);
+                      }}
+                    >
+                      {IS_NATIVE_VISION_AVAILABLE && (
                         <VisionStatusPill
                           telemetry={visionTelemetry}
-                          blurActive={aperture !== 'off'}
                           showGuides={showVisionGuides}
                           onToggleGuides={() => setShowVisionGuides((v) => !v)}
                         />
-                      </View>
-                    )}
+                      )}
+                    </View>
 
                     <View style={styles.horizonWrap} pointerEvents="none">
                       <HorizonLevel
@@ -1772,6 +1779,11 @@ function ShotCoachMainApp() {
                         deviceOrientation={sensors.deviceOrientation}
                       />
                     </View>
+
+                    <View
+                      pointerEvents="none"
+                      style={{ width: leftHudW, flexShrink: 1 }}
+                    />
                   </View>
                 </>
               ) : null}
@@ -2480,9 +2492,9 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     zIndex: 20,
-    paddingHorizontal: 14,
+    paddingHorizontal: 12,
     paddingTop: 0,
-    gap: 5,
+    gap: 6,
   },
   transparentControlsBar: {
     width: '100%',
@@ -2592,37 +2604,37 @@ const styles = StyleSheet.create({
   },
   topHudRow: {
     width: '100%',
-    minHeight: 34,
-    justifyContent: 'center',
+    minHeight: 42,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
     alignItems: 'center',
   },
   topHudLeft: {
-    position: 'absolute',
-    left: 0,
-    top: 0,
-    bottom: 0,
+    flexShrink: 0,
     justifyContent: 'center',
     zIndex: 2,
   },
   horizonWrap: {
+    flexShrink: 0,
+    marginHorizontal: 8,
     alignItems: 'center',
     justifyContent: 'center',
   },
   landscapeHorizonWrap: {
     position: 'absolute',
     top: '50%',
-    marginTop: -19,
-    width: 136,
-    height: 38,
+    marginTop: -21,
+    width: 112,
+    height: 42,
     alignItems: 'center',
     justifyContent: 'center',
     zIndex: 8,
   },
   landscapeHorizonRight: {
-    right: -39,
+    right: -25,
   },
   landscapeHorizonLeft: {
-    left: -39,
+    left: -25,
   },
   composeTopBar: {
     flexDirection: 'row',

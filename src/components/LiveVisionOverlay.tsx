@@ -31,14 +31,12 @@ interface LiveVisionOverlayProps {
 
 interface VisionStatusPillProps {
   telemetry: VisionTelemetryPayload | null;
-  blurActive?: boolean;
   showGuides: boolean;
   onToggleGuides: () => void;
 }
 
 export const VisionStatusPill: React.FC<VisionStatusPillProps> = ({
   telemetry,
-  blurActive = false,
   showGuides,
   onToggleGuides,
 }) => {
@@ -49,8 +47,6 @@ export const VisionStatusPill: React.FC<VisionStatusPillProps> = ({
   const personCount = Math.max(telemetry.personCount ?? 0, faceCount, skeletonsCount);
   const isLowLight = Boolean(telemetry.isLowLight);
   const iso = telemetry.iso ?? 0;
-  const showDepthIcon =
-    blurActive || Boolean(telemetry.activePhysicalLens?.toLowerCase().includes('depth'));
   const personIconName =
     personCount >= 2 ? 'people' : personCount === 1 ? 'person' : telemetry.salientBox ? 'cube-outline' : 'scan-outline';
 
@@ -76,21 +72,12 @@ export const VisionStatusPill: React.FC<VisionStatusPillProps> = ({
         <Ionicons name={personIconName} size={12} color="#F4F4F5" />
         {personCount > 0 && <Text style={styles.aneText}>{personCount}</Text>}
       </View>
-      {showDepthIcon && (
-        <>
-          <View style={styles.pillDivider} />
-          <Ionicons name="layers-outline" size={12} color="#FDE68A" />
-        </>
-      )}
       {isLowLight && (
         <>
           <View style={styles.pillDivider} />
-          <View style={styles.pillItem}>
-            <Ionicons name="moon" size={11} color="#F5C451" />
-            <Text style={[styles.aneText, { color: '#FEF3C7' }]}>
-              {iso ? `${iso}` : 'Tối'}
-            </Text>
-          </View>
+          <Text style={[styles.aneText, { color: '#FDE68A' }]}>
+            {iso ? `ISO ${iso}` : 'ISO'}
+          </Text>
         </>
       )}
       <View style={styles.pillDivider} />
@@ -426,14 +413,13 @@ const styles = StyleSheet.create({
   anePill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 7,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    gap: 6,
+    paddingHorizontal: 8.5,
+    paddingVertical: 4.5,
     borderRadius: 999,
     backgroundColor: 'rgba(12,12,16,0.62)',
     borderWidth: 1,
     borderColor: 'rgba(52,211,153,0.34)',
-    maxWidth: '94%',
   },
   anePillLowLight: {
     borderColor: 'rgba(245,196,81,0.45)',
