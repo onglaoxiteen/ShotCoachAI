@@ -1409,6 +1409,30 @@ function ShotCoachMainApp() {
                 </View>
               )}
 
+              {/* Landscape HorizonLevel anchored cleanly along physical top edge */}
+              {!isComposeMode &&
+                settings.showHorizon &&
+                sensors.deviceOrientation !== 'portrait' && (
+                  <View
+                    pointerEvents="none"
+                    style={[
+                      styles.landscapeHorizonWrap,
+                      sensors.deviceOrientation === 'landscapeLeft'
+                        ? styles.landscapeHorizonRight
+                        : styles.landscapeHorizonLeft,
+                    ]}
+                  >
+                    <HorizonLevel
+                      rollDeg={sensors.rollDeg}
+                      pitchDeg={sensors.pitchDeg}
+                      isLevel={sensors.isLevel}
+                      angleLabel={sensors.angleLabel}
+                      visible={true}
+                      deviceOrientation={sensors.deviceOrientation}
+                    />
+                  </View>
+                )}
+
               </Animated.View>
               </View>
             </View>
@@ -1467,7 +1491,10 @@ function ShotCoachMainApp() {
                         pitchDeg={sensors.pitchDeg}
                         isLevel={sensors.isLevel}
                         angleLabel={sensors.angleLabel}
-                        visible={settings.showHorizon}
+                        visible={
+                          settings.showHorizon &&
+                          sensors.deviceOrientation === 'portrait'
+                        }
                         deviceOrientation={sensors.deviceOrientation}
                       />
                     </View>
@@ -2259,6 +2286,22 @@ const styles = StyleSheet.create({
   horizonWrap: {
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  landscapeHorizonWrap: {
+    position: 'absolute',
+    top: '50%',
+    marginTop: -19,
+    width: 136,
+    height: 38,
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 8,
+  },
+  landscapeHorizonRight: {
+    right: -39,
+  },
+  landscapeHorizonLeft: {
+    left: -39,
   },
   composeTopBar: {
     flexDirection: 'row',

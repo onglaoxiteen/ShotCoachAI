@@ -104,6 +104,8 @@ export const HorizonLevel: React.FC<HorizonLevelProps> = ({
 
 const styles = StyleSheet.create({
   wrapper: {
+    width: 136,
+    height: 38,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 3,
