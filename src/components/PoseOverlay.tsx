@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
-import { Image, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { Animated, Image, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Line, Path } from 'react-native-svg';
 import { Ionicons } from '@expo/vector-icons';
 import { PoseJointPath, PoseRenderMode, PoseTemplate } from '../types';
 import { resolveEffectiveRenderMode } from '../services/customPoseStore';
+import { PhysicalOrientation } from '../hooks/useCameraSensors';
 
 interface PoseOverlayProps {
   pose: PoseTemplate | undefined;
@@ -13,6 +14,7 @@ interface PoseOverlayProps {
   height: number;
   mirrored?: boolean;
   renderModeOverride?: PoseRenderMode | null;
+  deviceOrientation?: PhysicalOrientation;
   showDemoThumb?: boolean;
 }
 
@@ -123,9 +125,26 @@ export const PoseOverlay: React.FC<PoseOverlayProps> = ({
   height,
   mirrored = false,
   renderModeOverride = null,
+  deviceOrientation = 'portrait',
   showDemoThumb = true,
 }) => {
   const [peekVisible, setPeekVisible] = useState(false);
+  const rotateAnim = useRef(new Animated.Value(0)).current;
+
+  const targetDeg =
+    deviceOrientation === 'landscapeLeft'
+      ? 90
+      : deviceOrientation === 'landscapeRight'
+        ? -90
+        : 0;
+
+  useEffect(() => {
+    Animated.timing(rotateAnim, {
+      toValue: targetDeg,
+      duration: 210,
+      useNativeDriver: true,
+    }).start();
+  }, [rotateAnim, targetDeg]);
 
   if (!pose || width <= 0 || height <= 0) {
     return null;
@@ -150,13 +169,26 @@ export const PoseOverlay: React.FC<PoseOverlayProps> = ({
         : pose.shapes
     : pose.shapes;
 
-  const overlayW = Math.min(width * 0.82, height * 0.56);
+  const isLandscape = deviceOrientation !== 'portrait';
+  const availW = isLandscape ? height : width;
+  const availH = isLandscape ? width : height;
+
+  const overlayW = Math.min(availW * 0.82, availH * 0.56);
   const overlayH = overlayW * 1.55;
   const imgAspect = pose.imageAspect && pose.imageAspect > 0.2 ? pose.imageAspect : 3 / 4;
-  const maskBoxW = Math.min(width * 0.96, height * 0.96 * imgAspect);
+  const maskBoxW = Math.min(availW * 0.94, availH * 0.94 * imgAspect);
   const maskBoxH = maskBoxW / imgAspect;
   const strokeBoost = strokeWidth - 2.0;
   const maskExtraSpread = strokeWidth >= 2.6 ? Math.min(1.6, (strokeWidth - 2.0) * 0.65) : 0;
+
+  const rotateStr = rotateAnim.interpolate({
+    inputRange: [-90, 0, 90],
+    outputRange: ['-90deg', '0deg', '90deg'],
+  });
+
+  const transformList = mirrored
+    ? [{ rotate: rotateStr }, { scaleX: -1 }]
+    : [{ rotate: rotateStr }];
 
   return (
     <View pointerEvents="box-none" style={styles.container}>
@@ -171,11 +203,12 @@ export const PoseOverlay: React.FC<PoseOverlayProps> = ({
           ]}
         >
           {maskUri ? (
-            <View
-              style={[
-                { width: maskBoxW, height: maskBoxH },
-                mirrored && { transform: [{ scaleX: -1 }] },
-              ]}
+            <Animated.View
+              style={{
+                width: maskBoxW,
+                height: maskBoxH,
+                transform: transformList,
+              }}
             >
               {maskExtraSpread > 0 && (
                 <>
@@ -210,47 +243,43 @@ export const PoseOverlay: React.FC<PoseOverlayProps> = ({
                 resizeMode="contain"
                 style={{ width: maskBoxW, height: maskBoxH }}
               />
-            </View>
+            </Animated.View>
           ) : (
-            <View
-              style={[
-                { width: overlayW, height: overlayH },
-                mirrored && { transform: [{ scaleX: -1 }] },
-              ]}
+            <Animated.View
+              style={{
+                width: overlayW,
+                height: overlayH,
+                transform: transformList,
+              }}
             >
               <PoseSvgShapes
                 shapes={activeShapes}
                 dashed={effectiveMode !== 'formation'}
                 strokeWidthBoost={strokeBoost + (effectiveMode === 'angles' && pose.isCustom ? 0.4 : 0)}
               />
-            </View>
+            </Animated.View>
           )}
-        </View>
-      )}
-
-      {/* Landscape photo orientation hint when custom pose is wider than tall */}
-      {pose.isCustom && imgAspect > 1.18 && opacity > 0.02 && (
-        <View pointerEvents="none" style={styles.landscapeHintWrap}>
-          <View style={styles.landscapeHintPill}>
-            <Ionicons name="phone-landscape-outline" size={13} color="#FDE68A" />
-            <Text style={styles.landscapeHintText}>
-              Ảnh mẫu ngang — nên quay ngang máy khi chụp
-            </Text>
-          </View>
         </View>
       )}
 
       {/* Competitor-inspired floating mini demo photo in bottom-left corner of viewfinder */}
       {showDemoThumb && pose.demoUri && (
-        <Pressable
-          style={[styles.demoThumbBtn, mirrored && styles.demoThumbMirrored]}
-          onPress={() => setPeekVisible(true)}
+        <Animated.View
+          style={[
+            styles.demoThumbWrap,
+            { transform: [{ rotate: rotateStr }] },
+          ]}
         >
-          <Image source={{ uri: pose.demoUri }} style={styles.demoThumbImg} />
-          <View style={styles.demoThumbPill}>
-            <Ionicons name="expand-outline" size={9} color="#FFFFFF" />
-          </View>
-        </Pressable>
+          <Pressable
+            style={[styles.demoThumbBtn, mirrored && styles.demoThumbMirrored]}
+            onPress={() => setPeekVisible(true)}
+          >
+            <Image source={{ uri: pose.demoUri }} style={styles.demoThumbImg} />
+            <View style={styles.demoThumbPill}>
+              <Ionicons name="expand-outline" size={9} color="#FFFFFF" />
+            </View>
+          </Pressable>
+        </Animated.View>
       )}
 
       {/* Fullscreen quick peek modal for demo photo */}
@@ -307,10 +336,12 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingBottom: 28,
   },
-  demoThumbBtn: {
+  demoThumbWrap: {
     position: 'absolute',
     left: 10,
     bottom: 14,
+  },
+  demoThumbBtn: {
     width: 56,
     height: 74,
     borderRadius: 11,
@@ -388,28 +419,5 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255,255,255,0.12)',
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  landscapeHintWrap: {
-    position: 'absolute',
-    top: 70,
-    left: 0,
-    right: 0,
-    alignItems: 'center',
-  },
-  landscapeHintPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 999,
-    backgroundColor: 'rgba(12,12,16,0.78)',
-    borderWidth: 1,
-    borderColor: 'rgba(245,196,81,0.45)',
-  },
-  landscapeHintText: {
-    color: '#FEF3C7',
-    fontSize: 11,
-    fontWeight: '600',
   },
 });

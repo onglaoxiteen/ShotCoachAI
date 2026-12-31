@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { Accelerometer } from 'expo-sensors';
 import * as Haptics from 'expo-haptics';
 
+export type PhysicalOrientation = 'portrait' | 'landscapeLeft' | 'landscapeRight';
+
 export interface CameraSensorState {
   /** Horizon tilt in degrees. 0 = perfectly level, positive = tilted right. */
   rollDeg: number;
@@ -9,6 +11,8 @@ export interface CameraSensorState {
   pitchDeg: number;
   /** True when |rollDeg| <= 1.2 */
   isLevel: boolean;
+  /** Physical orientation even when iOS UI is locked to portrait (for auto-rotating pose guides). */
+  deviceOrientation: PhysicalOrientation;
   /** Friendly Vietnamese camera-angle classification */
   angleLabel: string;
   available: boolean;
@@ -28,6 +32,7 @@ export function useCameraSensors(enabled: boolean): CameraSensorState {
     rollDeg: 0,
     pitchDeg: 0,
     isLevel: true,
+    deviceOrientation: 'portrait',
     angleLabel: 'Ngang tầm mắt',
     available: false,
   });
@@ -35,6 +40,7 @@ export function useCameraSensors(enabled: boolean): CameraSensorState {
   const smoothRollRef = useRef(0);
   const smoothPitchRef = useRef(0);
   const wasLevelRef = useRef(true);
+  const orientationRef = useRef<PhysicalOrientation>('portrait');
 
   useEffect(() => {
     if (!enabled) return;
@@ -72,6 +78,17 @@ export function useCameraSensors(enabled: boolean): CameraSensorState {
           const stableRollDeg = isSteepTopDown ? 0 : rollDeg;
           const isLevel = isSteepTopDown || Math.abs(stableRollDeg) <= 1.2;
 
+          // Physical orientation detection with hysteresis (ignore when phone is held flat top-down)
+          if (!isSteepTopDown) {
+            if (x < -0.68 && Math.abs(y) < 0.55) {
+              orientationRef.current = 'landscapeLeft';
+            } else if (x > 0.68 && Math.abs(y) < 0.55) {
+              orientationRef.current = 'landscapeRight';
+            } else if (Math.abs(y) > 0.68) {
+              orientationRef.current = 'portrait';
+            }
+          }
+
           // Subtle haptic tick when snapping into level (avoid spamming)
           if (isLevel && !wasLevelRef.current && !isSteepTopDown) {
             Haptics.selectionAsync().catch(() => {});
@@ -82,6 +99,7 @@ export function useCameraSensors(enabled: boolean): CameraSensorState {
             rollDeg: stableRollDeg,
             pitchDeg,
             isLevel,
+            deviceOrientation: orientationRef.current,
             angleLabel: classifyAngle(pitchDeg),
             available: true,
           });

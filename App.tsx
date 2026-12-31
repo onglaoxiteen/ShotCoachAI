@@ -1302,6 +1302,7 @@ function ShotCoachMainApp() {
                 height={viewSize.height}
                 mirrored={poseMirrored}
                 renderModeOverride={activePoseRenderMode}
+                deviceOrientation={sensors.deviceOrientation}
               />
 
               {IS_NATIVE_VISION_AVAILABLE && (
