@@ -209,14 +209,14 @@ enum PoseExtractor {
       let smoothCI = applyGaussianBlur(grayCI, sigma: 0.9, extent: baseExtent)
       if let edgesFilter = CIFilter(name: "CIEdges") {
         edgesFilter.setValue(smoothCI, forKey: kCIInputImageKey)
-        edgesFilter.setValue(4.2, forKey: kCIInputIntensityKey)
+        edgesFilter.setValue(5.5, forKey: kCIInputIntensityKey)
         let rawEdges = (edgesFilter.outputImage ?? smoothCI).cropped(to: baseExtent)
         let maskedEdges = applyMultiply(rawEdges, erodedMask, extent: baseExtent)
         let whiteEdges = colorizeGrayscaleAlpha(
           maskedEdges,
           rgb: (1, 1, 1),
-          alphaScale: 1.5,
-          alphaBias: -0.22,
+          alphaScale: 1.65,
+          alphaBias: -0.16,
           extent: baseExtent
         )
         if let comp = CIFilter(name: "CISourceOverCompositing") {

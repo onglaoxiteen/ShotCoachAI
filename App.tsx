@@ -251,7 +251,8 @@ function ShotCoachMainApp() {
   >(null);
 
   const isComposeMode = composePhase !== 'idle';
-  const cameraActive = activeTab === 'camera';
+  const cameraActive =
+    activeTab === 'camera' && !showPosePicker && !showAddPoseModal;
   const sensors = useCameraSensors(cameraActive && (settings.showHorizon || isComposeMode));
   const activePose = useMemo(
     () =>
@@ -1443,34 +1444,59 @@ function ShotCoachMainApp() {
               pointerEvents="box-none"
             >
               <View style={styles.floatingInfo} pointerEvents="box-none">
-                {activePose && (
-                  <View style={styles.poseControlPill}>
-                    <Text style={styles.poseControlName} numberOfLines={1}>
-                      {activePose.name}
-                    </Text>
-                    <Pressable style={styles.miniAction} onPress={() => setPoseMirrored((v) => !v)}>
-                      <Ionicons name="swap-horizontal" size={15} color="#FFFFFF" />
-                    </Pressable>
-                    <Pressable
-                      style={styles.miniAction}
-                      onPress={() => {
-                        const next =
-                          settings.poseOpacity >= 0.85 ? 0.35 : settings.poseOpacity + 0.25;
-                        persistSettings({
-                          ...settings,
-                          poseOpacity: Math.min(1, Number(next.toFixed(2))),
-                        });
-                      }}
-                    >
-                      <Text style={styles.miniOpacityText}>
-                        {Math.round(settings.poseOpacity * 100)}%
+                {activePose && (() => {
+                  const availModes = getAvailableRenderModes(activePose);
+                  const curMode = resolveEffectiveRenderMode(activePose, activePoseRenderMode);
+                  return (
+                    <View style={styles.poseControlPill}>
+                      <Text style={styles.poseControlName} numberOfLines={1}>
+                        {activePose.name}
                       </Text>
-                    </Pressable>
-                    <Pressable style={styles.miniAction} onPress={() => setActivePoseId(null)}>
-                      <Ionicons name="close" size={15} color="#FB7185" />
-                    </Pressable>
-                  </View>
-                )}
+                      {availModes.length > 1 && (
+                        <Pressable
+                          style={[styles.miniAction, { backgroundColor: 'rgba(245,196,81,0.2)' }]}
+                          onPress={() => {
+                            const idx = availModes.indexOf(curMode);
+                            const next = availModes[(idx + 1) % availModes.length];
+                            setActivePoseRenderMode(next);
+                            Haptics.selectionAsync().catch(() => {});
+                          }}
+                        >
+                          <Text style={[styles.miniOpacityText, { color: '#FDE68A' }]}>
+                            {POSE_RENDER_MODE_LABELS[curMode]}
+                          </Text>
+                        </Pressable>
+                      )}
+                      <Pressable style={styles.miniAction} onPress={() => setPoseMirrored((v) => !v)}>
+                        <Ionicons name="swap-horizontal" size={15} color="#FFFFFF" />
+                      </Pressable>
+                      <Pressable
+                        style={styles.miniAction}
+                        onPress={() => {
+                          const next =
+                            settings.poseOpacity >= 0.85 ? 0.35 : settings.poseOpacity + 0.25;
+                          persistSettings({
+                            ...settings,
+                            poseOpacity: Math.min(1, Number(next.toFixed(2))),
+                          });
+                        }}
+                      >
+                        <Text style={styles.miniOpacityText}>
+                          {Math.round(settings.poseOpacity * 100)}%
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        style={styles.miniAction}
+                        onPress={() => {
+                          setActivePoseId(null);
+                          setActivePoseRenderMode(null);
+                        }}
+                      >
+                        <Ionicons name="close" size={15} color="#FB7185" />
+                      </Pressable>
+                    </View>
+                  );
+                })()}
 
                 {/* Tầng 2 (upper tier): Transparent Lens / Zoom Dial */}
                 {(!isComposeMode || composePhase !== 'scanning') && (

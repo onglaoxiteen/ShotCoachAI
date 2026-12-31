@@ -228,6 +228,18 @@ export const PoseOverlay: React.FC<PoseOverlayProps> = ({
         </View>
       )}
 
+      {/* Landscape photo orientation hint when custom pose is wider than tall */}
+      {pose.isCustom && imgAspect > 1.18 && opacity > 0.02 && (
+        <View pointerEvents="none" style={styles.landscapeHintWrap}>
+          <View style={styles.landscapeHintPill}>
+            <Ionicons name="phone-landscape-outline" size={13} color="#FDE68A" />
+            <Text style={styles.landscapeHintText}>
+              Ảnh mẫu ngang — nên quay ngang máy khi chụp
+            </Text>
+          </View>
+        </View>
+      )}
+
       {/* Competitor-inspired floating mini demo photo in bottom-left corner of viewfinder */}
       {showDemoThumb && pose.demoUri && (
         <Pressable
@@ -376,5 +388,28 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255,255,255,0.12)',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  landscapeHintWrap: {
+    position: 'absolute',
+    top: 70,
+    left: 0,
+    right: 0,
+    alignItems: 'center',
+  },
+  landscapeHintPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    backgroundColor: 'rgba(12,12,16,0.78)',
+    borderWidth: 1,
+    borderColor: 'rgba(245,196,81,0.45)',
+  },
+  landscapeHintText: {
+    color: '#FEF3C7',
+    fontSize: 11,
+    fontWeight: '600',
   },
 });
