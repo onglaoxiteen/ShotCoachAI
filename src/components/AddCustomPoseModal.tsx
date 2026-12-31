@@ -60,6 +60,7 @@ export const AddCustomPoseModal: React.FC<AddCustomPoseModalProps> = ({
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [tagInput, setTagInput] = useState('');
   const [saving, setSaving] = useState(false);
+  const [cardSize, setCardSize] = useState({ width: 0, height: 0 });
 
   const allTagOptions = useMemo(
     () => mergeUniqueTags(selectedTags, availableTags),
@@ -214,10 +215,35 @@ export const AddCustomPoseModal: React.FC<AddCustomPoseModalProps> = ({
         ? extracted?.sketchUri
         : undefined;
 
-  const overlayShapes =
+  const rawPreviewShapes =
     previewMode === 'formation'
+      ? extracted?.previewFormationShapes
+      : extracted?.previewAnglesShapes;
+  const usingPreviewAligned = Boolean(rawPreviewShapes && rawPreviewShapes.length > 0);
+  const overlayShapes = usingPreviewAligned
+    ? rawPreviewShapes ?? []
+    : previewMode === 'formation'
       ? extracted?.formationShapes ?? []
       : extracted?.anglesShapes ?? [];
+
+  const svgViewBoxW = usingPreviewAligned ? extracted?.previewViewBoxW ?? 100 : 100;
+  const svgViewBoxH = usingPreviewAligned ? extracted?.previewViewBoxH ?? 160 : 160;
+  const imgAspect =
+    extracted?.imageAspect && extracted.imageAspect > 0
+      ? extracted.imageAspect
+      : svgViewBoxW / Math.max(1, svgViewBoxH);
+
+  let drawW = cardSize.width;
+  let drawH = cardSize.height;
+  if (cardSize.width > 0 && cardSize.height > 0 && usingPreviewAligned) {
+    if (cardSize.width / cardSize.height > imgAspect) {
+      drawH = cardSize.height;
+      drawW = cardSize.height * imgAspect;
+    } else {
+      drawW = cardSize.width;
+      drawH = cardSize.width / imgAspect;
+    }
+  }
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={handleClose}>
@@ -236,7 +262,16 @@ export const AddCustomPoseModal: React.FC<AddCustomPoseModalProps> = ({
 
           <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollBody}>
             {/* Image Picker & Live Multi-Style ANE Preview */}
-            <Pressable style={styles.previewCard} onPress={pickPhotoAndExtract}>
+            <Pressable
+              style={styles.previewCard}
+              onPress={pickPhotoAndExtract}
+              onLayout={(e) => {
+                const { width, height } = e.nativeEvent.layout;
+                if (width !== cardSize.width || height !== cardSize.height) {
+                  setCardSize({ width, height });
+                }
+              }}
+            >
               {sourceUri ? (
                 <>
                   <Image
@@ -258,16 +293,33 @@ export const AddCustomPoseModal: React.FC<AddCustomPoseModalProps> = ({
                       style={styles.previewOverlayImg}
                     />
                   ) : overlayShapes.length > 0 ? (
-                    <View pointerEvents="none" style={styles.previewSvgWrap}>
-                      <Svg width="100%" height="100%" viewBox="0 0 100 160">
+                    <View
+                      pointerEvents="none"
+                      style={[
+                        styles.previewSvgWrap,
+                        usingPreviewAligned && drawW > 0 && drawH > 0
+                          ? { width: drawW, height: drawH }
+                          : styles.previewSvgFallbackWrap,
+                      ]}
+                    >
+                      <Svg
+                        width="100%"
+                        height="100%"
+                        viewBox={`0 0 ${svgViewBoxW} ${svgViewBoxH}`}
+                      >
                         {overlayShapes.map((shape, idx) => {
                           const common = {
                             stroke: '#FDE68A',
-                            strokeWidth: (shape.strokeWidth ?? 2.2) + 0.3,
+                            strokeWidth: shape.strokeWidth ?? (usingPreviewAligned ? 1.5 : 2.2),
                             strokeLinecap: 'round' as const,
                             strokeLinejoin: 'round' as const,
                             fill: 'none',
-                            strokeDasharray: previewMode === 'formation' ? undefined : '4 2.2',
+                            strokeDasharray:
+                              previewMode === 'formation'
+                                ? undefined
+                                : usingPreviewAligned
+                                  ? '2.8 1.6'
+                                  : '4 2.2',
                           };
                           if (
                             shape.type === 'circle' &&
@@ -560,12 +612,14 @@ const styles = StyleSheet.create({
   },
   previewSvgWrap: {
     position: 'absolute',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  previewSvgFallbackWrap: {
     top: 12,
     bottom: 12,
     left: 0,
     right: 0,
-    alignItems: 'center',
-    justifyContent: 'center',
     paddingHorizontal: 38,
   },
   extractOverlay: {

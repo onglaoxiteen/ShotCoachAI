@@ -49,16 +49,56 @@ enum PoseExtractor {
 
     let personCount = max(sortedBodies.count, faceObservations.count)
 
-    // Build SVG shapes in [0..100] x [0..160] normalized coordinate space
+    // Build camera-centered SVG shapes in [0..100] x [0..160] coordinate space
+    let imgSize = CGSize(width: imgW, height: imgH)
+    let cameraAnglesMapper = makeSvgMapper(
+      bodies: Array(sortedBodies.prefix(2)),
+      faces: faceObservations,
+      imgSize: imgSize
+    )
+    let cameraFormationMapper = makeSvgMapper(
+      bodies: Array(sortedBodies.prefix(10)),
+      faces: Array(faceObservations.prefix(10)),
+      imgSize: imgSize
+    )
     let anglesShapes = buildLimbAngleShapes(
       bodies: Array(sortedBodies.prefix(2)),
       faces: faceObservations,
-      imgSize: CGSize(width: imgW, height: imgH)
+      imgSize: imgSize,
+      mapper: cameraAnglesMapper
     )
     let formationShapes = buildFormationShapes(
       bodies: Array(sortedBodies.prefix(10)),
       faces: Array(faceObservations.prefix(10)),
-      imgSize: CGSize(width: imgW, height: imgH)
+      imgSize: imgSize,
+      mapper: cameraFormationMapper
+    )
+
+    // Build 1:1 pixel-aligned preview shapes matching exact source image aspect ratio
+    let imgAspect = imgW / max(1.0, imgH)
+    let previewViewBoxH: CGFloat = 100.0
+    let previewViewBoxW: CGFloat = CGFloat(round1(100.0 * imgAspect))
+    let previewMapper: (CGPoint) -> CGPoint = { visionPt in
+      return CGPoint(
+        x: visionPt.x * previewViewBoxW,
+        y: (1.0 - visionPt.y) * previewViewBoxH
+      )
+    }
+    let previewAnglesShapes = buildLimbAngleShapes(
+      bodies: Array(sortedBodies.prefix(2)),
+      faces: faceObservations,
+      imgSize: imgSize,
+      mapper: previewMapper,
+      strokeScale: 0.72,
+      faceRadiusScale: 0.62
+    )
+    let previewFormationShapes = buildFormationShapes(
+      bodies: Array(sortedBodies.prefix(10)),
+      faces: Array(faceObservations.prefix(10)),
+      imgSize: imgSize,
+      mapper: previewMapper,
+      strokeScale: 0.72,
+      faceRadiusScale: 0.62
     )
 
     // Save compact demo thumbnail JPEG
@@ -106,7 +146,11 @@ enum PoseExtractor {
       "recommendedMode": recommendedMode,
       "imageAspect": maskAspect,
       "anglesShapes": anglesShapes,
-      "formationShapes": formationShapes
+      "formationShapes": formationShapes,
+      "previewAnglesShapes": previewAnglesShapes,
+      "previewFormationShapes": previewFormationShapes,
+      "previewViewBoxW": Double(previewViewBoxW),
+      "previewViewBoxH": Double(previewViewBoxH)
     ]
     if let demoUri { result["demoUri"] = demoUri }
     if let cutoutUri { result["cutoutUri"] = cutoutUri }
@@ -360,19 +404,23 @@ enum PoseExtractor {
     return (maxX - minX) * (maxY - minY)
   }
 
-  /// Xiaohongshu-style outer limb angle paths (arms, legs, subtle shoulder curve & head circle).
+  /// Xiaohongshu-style outer limb angle paths (arms, legs, subtle torso sides & face-anchored head circle).
   private static func buildLimbAngleShapes(
     bodies: [VNHumanBodyPoseObservation],
     faces: [VNFaceObservation],
-    imgSize: CGSize
+    imgSize: CGSize,
+    mapper: (CGPoint) -> CGPoint,
+    strokeScale: CGFloat = 1.0,
+    faceRadiusScale: CGFloat = 1.0
   ) -> [[String: Any]] {
     guard !bodies.isEmpty || !faces.isEmpty else { return [] }
-    let mapper = makeSvgMapper(bodies: bodies, faces: faces, imgSize: imgSize)
     var shapes: [[String: Any]] = []
 
-    let chains: [[VNHumanBodyPoseObservation.JointName]] = [
+    let armChains: [[VNHumanBodyPoseObservation.JointName]] = [
       [.leftShoulder, .leftElbow, .leftWrist],
-      [.rightShoulder, .rightElbow, .rightWrist],
+      [.rightShoulder, .rightElbow, .rightWrist]
+    ]
+    let legChains: [[VNHumanBodyPoseObservation.JointName]] = [
       [.leftHip, .leftKnee, .leftAnkle],
       [.rightHip, .rightKnee, .rightAnkle]
     ]
@@ -380,13 +428,20 @@ enum PoseExtractor {
     for body in bodies {
       guard let pts = try? body.recognizedPoints(.all) else { continue }
 
-      // Subtle head circle
-      if let head = headCircle(from: pts, map: mapper) {
+      // Face-anchored head circle (falls back to nose/neck if turned away)
+      if let head = headCircle(
+        from: pts,
+        faces: faces,
+        imgSize: imgSize,
+        map: mapper,
+        faceRadiusScale: faceRadiusScale
+      ) {
         shapes.append(head)
       }
 
       // Clean shoulder bridge line
-      if let ls = validPt(pts, .leftShoulder), let rs = validPt(pts, .rightShoulder) {
+      if let ls = validPt(pts, .leftShoulder, minConf: 0.28),
+         let rs = validPt(pts, .rightShoulder, minConf: 0.28) {
         let p1 = mapper(ls)
         let p2 = mapper(rs)
         shapes.append([
@@ -395,13 +450,44 @@ enum PoseExtractor {
           "y1": round1(p1.y),
           "x2": round1(p2.x),
           "y2": round1(p2.y),
-          "strokeWidth": 1.8
+          "strokeWidth": round1(1.8 * strokeScale)
         ])
       }
 
-      // Outer limb chains -> crisp SVG polyline paths
-      for chain in chains {
-        let mapped = chain.compactMap { validPt(pts, $0) }.map(mapper)
+      // Subtle torso side lines (shoulder -> hip) & hip bridge for natural body reading
+      let lHip = validPt(pts, .leftHip, minConf: 0.32)
+      let rHip = validPt(pts, .rightHip, minConf: 0.32)
+      if let ls = validPt(pts, .leftShoulder, minConf: 0.28), let lh = lHip {
+        let p1 = mapper(ls); let p2 = mapper(lh)
+        shapes.append([
+          "type": "line",
+          "x1": round1(p1.x), "y1": round1(p1.y),
+          "x2": round1(p2.x), "y2": round1(p2.y),
+          "strokeWidth": round1(1.4 * strokeScale)
+        ])
+      }
+      if let rs = validPt(pts, .rightShoulder, minConf: 0.28), let rh = rHip {
+        let p1 = mapper(rs); let p2 = mapper(rh)
+        shapes.append([
+          "type": "line",
+          "x1": round1(p1.x), "y1": round1(p1.y),
+          "x2": round1(p2.x), "y2": round1(p2.y),
+          "strokeWidth": round1(1.4 * strokeScale)
+        ])
+      }
+      if let lh = lHip, let rh = rHip {
+        let p1 = mapper(lh); let p2 = mapper(rh)
+        shapes.append([
+          "type": "line",
+          "x1": round1(p1.x), "y1": round1(p1.y),
+          "x2": round1(p2.x), "y2": round1(p2.y),
+          "strokeWidth": round1(1.5 * strokeScale)
+        ])
+      }
+
+      // Outer arm chains
+      for chain in armChains {
+        let mapped = chain.compactMap { validPt(pts, $0, minConf: 0.26) }.map(mapper)
         guard mapped.count >= 2 else { continue }
         var d = "M \(round1(mapped[0].x)) \(round1(mapped[0].y))"
         for i in 1..<mapped.count {
@@ -410,7 +496,22 @@ enum PoseExtractor {
         shapes.append([
           "type": "path",
           "d": d,
-          "strokeWidth": 2.4
+          "strokeWidth": round1(2.3 * strokeScale)
+        ])
+      }
+
+      // Outer leg chains (stricter confidence >= 0.35 to suppress noisy guesses under long dresses/áo dài)
+      for chain in legChains {
+        let mapped = chain.compactMap { validPt(pts, $0, minConf: 0.35) }.map(mapper)
+        guard mapped.count >= 2 else { continue }
+        var d = "M \(round1(mapped[0].x)) \(round1(mapped[0].y))"
+        for i in 1..<mapped.count {
+          d += " L \(round1(mapped[i].x)) \(round1(mapped[i].y))"
+        }
+        shapes.append([
+          "type": "path",
+          "d": d,
+          "strokeWidth": round1(2.3 * strokeScale)
         ])
       }
     }
@@ -419,13 +520,15 @@ enum PoseExtractor {
       for face in faces.prefix(2) {
         let bb = face.boundingBox
         let c = mapper(CGPoint(x: bb.midX, y: bb.midY))
-        let r = max(8.0, min(20.0, bb.width * 72.0))
+        let rx = abs(mapper(CGPoint(x: bb.maxX, y: bb.midY)).x - mapper(CGPoint(x: bb.minX, y: bb.midY)).x) * 0.5
+        let ry = abs(mapper(CGPoint(x: bb.midX, y: bb.maxY)).y - mapper(CGPoint(x: bb.midX, y: bb.minY)).y) * 0.5
+        let r = max(4.0, min(20.0, max(rx, ry) * 1.15 * faceRadiusScale))
         shapes.append([
           "type": "circle",
           "cx": round1(c.x),
           "cy": round1(c.y),
           "r": round1(r),
-          "strokeWidth": 2.0
+          "strokeWidth": round1(2.0 * strokeScale)
         ])
       }
     }
@@ -437,26 +540,35 @@ enum PoseExtractor {
   private static func buildFormationShapes(
     bodies: [VNHumanBodyPoseObservation],
     faces: [VNFaceObservation],
-    imgSize: CGSize
+    imgSize: CGSize,
+    mapper: (CGPoint) -> CGPoint,
+    strokeScale: CGFloat = 1.0,
+    faceRadiusScale: CGFloat = 1.0
   ) -> [[String: Any]] {
-    let mapper = makeSvgMapper(bodies: bodies, faces: faces, imgSize: imgSize)
     var shapes: [[String: Any]] = []
 
     if !bodies.isEmpty {
       for body in bodies {
         guard let pts = try? body.recognizedPoints(.all) else { continue }
-        if let head = headCircle(from: pts, map: mapper) {
+        if let head = headCircle(
+          from: pts,
+          faces: faces,
+          imgSize: imgSize,
+          map: mapper,
+          faceRadiusScale: faceRadiusScale
+        ) {
           shapes.append(head)
         }
-        if let ls = validPt(pts, .leftShoulder), let rs = validPt(pts, .rightShoulder) {
+        if let ls = validPt(pts, .leftShoulder, minConf: 0.28),
+           let rs = validPt(pts, .rightShoulder, minConf: 0.28) {
           let p1 = mapper(ls)
           let p2 = mapper(rs)
           let mx = (p1.x + p2.x) * 0.5
-          let my = min(p1.y, p2.y) - 3.5
+          let my = min(p1.y, p2.y) - 3.5 * strokeScale
           shapes.append([
             "type": "path",
             "d": "M \(round1(p1.x)) \(round1(p1.y)) Q \(round1(mx)) \(round1(my)) \(round1(p2.x)) \(round1(p2.y))",
-            "strokeWidth": 2.0
+            "strokeWidth": round1(2.0 * strokeScale)
           ])
         }
       }
@@ -464,20 +576,22 @@ enum PoseExtractor {
       for face in faces {
         let bb = face.boundingBox
         let center = mapper(CGPoint(x: bb.midX, y: bb.midY))
-        let r = max(5.5, min(16.0, bb.width * 60.0))
+        let rx = abs(mapper(CGPoint(x: bb.maxX, y: bb.midY)).x - mapper(CGPoint(x: bb.minX, y: bb.midY)).x) * 0.5
+        let ry = abs(mapper(CGPoint(x: bb.midX, y: bb.maxY)).y - mapper(CGPoint(x: bb.midX, y: bb.minY)).y) * 0.5
+        let r = max(4.0, min(16.0, max(rx, ry) * 1.15 * faceRadiusScale))
         shapes.append([
           "type": "circle",
           "cx": round1(center.x),
           "cy": round1(center.y),
           "r": round1(r),
-          "strokeWidth": 2.0
+          "strokeWidth": round1(2.0 * strokeScale)
         ])
         let shoulderY = center.y + r * 1.65
         let halfW = r * 1.75
         shapes.append([
           "type": "path",
-          "d": "M \(round1(center.x - halfW)) \(round1(shoulderY + 5)) Q \(round1(center.x)) \(round1(shoulderY - 3)) \(round1(center.x + halfW)) \(round1(shoulderY + 5))",
-          "strokeWidth": 1.8
+          "d": "M \(round1(center.x - halfW)) \(round1(shoulderY + 5 * strokeScale)) Q \(round1(center.x)) \(round1(shoulderY - 3 * strokeScale)) \(round1(center.x + halfW)) \(round1(shoulderY + 5 * strokeScale))",
+          "strokeWidth": round1(1.8 * strokeScale)
         ])
       }
     }
@@ -487,44 +601,66 @@ enum PoseExtractor {
 
   private static func validPt(
     _ pts: [VNHumanBodyPoseObservation.JointName: VNRecognizedPoint],
-    _ key: VNHumanBodyPoseObservation.JointName
+    _ key: VNHumanBodyPoseObservation.JointName,
+    minConf: Float = 0.25
   ) -> CGPoint? {
-    guard let p = pts[key], p.confidence >= 0.25 else { return nil }
+    guard let p = pts[key], p.confidence >= minConf else { return nil }
     return p.location
   }
 
   private static func headCircle(
     from pts: [VNHumanBodyPoseObservation.JointName: VNRecognizedPoint],
-    map: (CGPoint) -> CGPoint
+    faces: [VNFaceObservation],
+    imgSize: CGSize,
+    map: (CGPoint) -> CGPoint,
+    faceRadiusScale: CGFloat = 1.0
   ) -> [String: Any]? {
-    let nose = validPt(pts, .nose)
-    let neck = validPt(pts, .neck)
-    let ls = validPt(pts, .leftShoulder)
-    let rs = validPt(pts, .rightShoulder)
+    let nose = validPt(pts, .nose, minConf: 0.25)
+    let neck = validPt(pts, .neck, minConf: 0.25)
+    let ls = validPt(pts, .leftShoulder, minConf: 0.28)
+    let rs = validPt(pts, .rightShoulder, minConf: 0.28)
 
-    let anchor: CGPoint
-    if let nose {
-      anchor = nose
-    } else if let neck {
-      anchor = CGPoint(x: neck.x, y: min(0.98, neck.y + 0.06))
-    } else {
-      return nil
+    let roughHead: CGPoint? = nose ?? neck.map { CGPoint(x: $0.x, y: min(0.98, $0.y + 0.055)) }
+    guard let anchor = roughHead else { return nil }
+
+    // 1. Prefer exact real detected face rectangle when matched close to the body's nose/neck
+    if let bestFace = faces.min(by: { a, b in
+      let da = hypot(a.boundingBox.midX - anchor.x, a.boundingBox.midY - anchor.y)
+      let db = hypot(b.boundingBox.midX - anchor.x, b.boundingBox.midY - anchor.y)
+      return da < db
+    }) {
+      let dist = hypot(bestFace.boundingBox.midX - anchor.x, bestFace.boundingBox.midY - anchor.y)
+      if dist <= max(0.14, bestFace.boundingBox.height * 1.35) {
+        let bb = bestFace.boundingBox
+        let c = map(CGPoint(x: bb.midX, y: bb.midY))
+        let rx = abs(map(CGPoint(x: bb.maxX, y: bb.midY)).x - map(CGPoint(x: bb.minX, y: bb.midY)).x) * 0.5
+        let ry = abs(map(CGPoint(x: bb.midX, y: bb.maxY)).y - map(CGPoint(x: bb.midX, y: bb.minY)).y) * 0.5
+        let r = max(3.5, min(15.0, max(rx, ry) * 1.12 * faceRadiusScale))
+        return [
+          "type": "circle",
+          "cx": round1(c.x),
+          "cy": round1(c.y),
+          "r": round1(r),
+          "strokeWidth": round1(1.8 * max(0.75, faceRadiusScale))
+        ]
+      }
     }
 
+    // 2. Fallback when person is turned away / face not visible
     let c = map(anchor)
     let radius: CGFloat
     if let ls, let rs {
       let sw = abs(map(rs).x - map(ls).x)
-      radius = max(5.5, min(15.0, sw * 0.34))
+      radius = max(3.8, min(13.0, sw * 0.28 * faceRadiusScale))
     } else {
-      radius = 8.5
+      radius = 6.5 * faceRadiusScale
     }
     return [
       "type": "circle",
       "cx": round1(c.x),
       "cy": round1(c.y),
       "r": round1(radius),
-      "strokeWidth": 1.9
+      "strokeWidth": round1(1.8 * max(0.75, faceRadiusScale))
     ]
   }
 

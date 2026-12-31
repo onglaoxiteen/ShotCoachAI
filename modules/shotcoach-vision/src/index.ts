@@ -126,6 +126,10 @@ export interface ExtractedPoseResult {
   sketchUri?: string;
   anglesShapes: ExtractedPoseShape[];
   formationShapes: ExtractedPoseShape[];
+  previewAnglesShapes?: ExtractedPoseShape[];
+  previewFormationShapes?: ExtractedPoseShape[];
+  previewViewBoxW?: number;
+  previewViewBoxH?: number;
 }
 
 interface ShotCoachVisionNativeModuleType {
