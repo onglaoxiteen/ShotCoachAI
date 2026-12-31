@@ -321,6 +321,28 @@ export const ProfileSettingsScreen: React.FC<ProfileSettingsScreenProps> = ({
             value={settings.skeletonOpacity ?? 0.75}
             onChange={(next) => onUpdateSettings({ ...settings, skeletonOpacity: next })}
           />
+
+          <View style={styles.sep} />
+
+          <OpacitySliderRow
+            title="Độ mờ viền khung dáng (Pose)"
+            subtitle="Áp dụng cho cả Viền dáng, Sketch, Đường góc & Đội hình"
+            value={settings.poseOpacity ?? 0.65}
+            onChange={(next) => onUpdateSettings({ ...settings, poseOpacity: next })}
+          />
+
+          <View style={styles.sep} />
+
+          <OpacitySliderRow
+            title="Độ dày viền khung dáng"
+            subtitle="Mảnh (1.0) đến đậm rõ (4.5) khi chụp ngoài trời nắng"
+            value={settings.poseStrokeWidth ?? 2.0}
+            min={1.0}
+            max={4.5}
+            step={0.5}
+            formatValue={(v) => `${v.toFixed(1)}px`}
+            onChange={(next) => onUpdateSettings({ ...settings, poseStrokeWidth: next })}
+          />
         </View>
 
         {/* Section: Cloud AI */}

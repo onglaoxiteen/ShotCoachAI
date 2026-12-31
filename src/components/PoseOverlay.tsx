@@ -8,6 +8,7 @@ import { resolveEffectiveRenderMode } from '../services/customPoseStore';
 interface PoseOverlayProps {
   pose: PoseTemplate | undefined;
   opacity: number;
+  strokeWidth?: number;
   width: number;
   height: number;
   mirrored?: boolean;
@@ -117,6 +118,7 @@ const PoseSvgShapes: React.FC<{
 export const PoseOverlay: React.FC<PoseOverlayProps> = ({
   pose,
   opacity,
+  strokeWidth = 2.0,
   width,
   height,
   mirrored = false,
@@ -153,6 +155,8 @@ export const PoseOverlay: React.FC<PoseOverlayProps> = ({
   const imgAspect = pose.imageAspect && pose.imageAspect > 0.2 ? pose.imageAspect : 3 / 4;
   const maskBoxW = Math.min(width * 0.96, height * 0.96 * imgAspect);
   const maskBoxH = maskBoxW / imgAspect;
+  const strokeBoost = strokeWidth - 2.0;
+  const maskExtraSpread = strokeWidth >= 2.6 ? Math.min(1.6, (strokeWidth - 2.0) * 0.65) : 0;
 
   return (
     <View pointerEvents="box-none" style={styles.container}>
@@ -167,14 +171,46 @@ export const PoseOverlay: React.FC<PoseOverlayProps> = ({
           ]}
         >
           {maskUri ? (
-            <Image
-              source={{ uri: maskUri }}
-              resizeMode="contain"
+            <View
               style={[
                 { width: maskBoxW, height: maskBoxH },
                 mirrored && { transform: [{ scaleX: -1 }] },
               ]}
-            />
+            >
+              {maskExtraSpread > 0 && (
+                <>
+                  <Image
+                    source={{ uri: maskUri }}
+                    resizeMode="contain"
+                    style={{
+                      position: 'absolute',
+                      top: -maskExtraSpread,
+                      left: -maskExtraSpread,
+                      width: maskBoxW,
+                      height: maskBoxH,
+                      opacity: 0.55,
+                    }}
+                  />
+                  <Image
+                    source={{ uri: maskUri }}
+                    resizeMode="contain"
+                    style={{
+                      position: 'absolute',
+                      top: maskExtraSpread,
+                      left: maskExtraSpread,
+                      width: maskBoxW,
+                      height: maskBoxH,
+                      opacity: 0.55,
+                    }}
+                  />
+                </>
+              )}
+              <Image
+                source={{ uri: maskUri }}
+                resizeMode="contain"
+                style={{ width: maskBoxW, height: maskBoxH }}
+              />
+            </View>
           ) : (
             <View
               style={[
@@ -185,7 +221,7 @@ export const PoseOverlay: React.FC<PoseOverlayProps> = ({
               <PoseSvgShapes
                 shapes={activeShapes}
                 dashed={effectiveMode !== 'formation'}
-                strokeWidthBoost={effectiveMode === 'angles' && pose.isCustom ? 0.5 : 0}
+                strokeWidthBoost={strokeBoost + (effectiveMode === 'angles' && pose.isCustom ? 0.4 : 0)}
               />
             </View>
           )}

@@ -15,6 +15,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   autoPersonalize: true,
   showTopicTips: true,
   poseOpacity: 0.65,
+  poseStrokeWidth: 2.0,
   skeletonOpacity: 0.75,
   showHorizon: true,
 };

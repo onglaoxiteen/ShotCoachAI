@@ -1296,6 +1296,7 @@ function ShotCoachMainApp() {
               <PoseOverlay
                 pose={activePose}
                 opacity={settings.poseOpacity}
+                strokeWidth={settings.poseStrokeWidth ?? 2.0}
                 width={viewSize.width}
                 height={viewSize.height}
                 mirrored={poseMirrored}
