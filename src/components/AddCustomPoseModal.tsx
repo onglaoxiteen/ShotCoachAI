@@ -24,6 +24,8 @@ import {
 } from '../../modules/shotcoach-vision/src';
 import { POSE_CATEGORIES } from '../data/poseCatalog';
 import {
+  mergeUniqueTags,
+  normalizeTag,
   POSE_RENDER_MODE_LABELS,
   saveCustomPose,
 } from '../services/customPoseStore';
@@ -31,6 +33,7 @@ import { PoseCategory, PoseRenderMode, PoseTemplate } from '../types';
 
 interface AddCustomPoseModalProps {
   visible: boolean;
+  availableTags: string[];
   onClose: () => void;
   onSaved: (pose: PoseTemplate) => void;
 }
@@ -43,6 +46,7 @@ const RENDER_MODE_ORDER: PoseRenderMode[] = ['silhouette', 'sketch', 'angles', '
 
 export const AddCustomPoseModal: React.FC<AddCustomPoseModalProps> = ({
   visible,
+  availableTags,
   onClose,
   onSaved,
 }) => {
@@ -53,7 +57,37 @@ export const AddCustomPoseModal: React.FC<AddCustomPoseModalProps> = ({
   const [name, setName] = useState('');
   const [shortTip, setShortTip] = useState('');
   const [category, setCategory] = useState<Exclude<PoseCategory, 'all'>>('cafe');
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
+  const [tagInput, setTagInput] = useState('');
   const [saving, setSaving] = useState(false);
+
+  const allTagOptions = useMemo(
+    () => mergeUniqueTags(selectedTags, availableTags),
+    [availableTags, selectedTags],
+  );
+
+  const toggleTag = (tag: string) => {
+    const key = tag.toLowerCase();
+    setSelectedTags((prev) =>
+      prev.some((t) => t.toLowerCase() === key)
+        ? prev.filter((t) => t.toLowerCase() !== key)
+        : [...prev, tag],
+    );
+    Haptics.selectionAsync().catch(() => {});
+  };
+
+  const handleAddTagFromInput = () => {
+    const cleaned = normalizeTag(tagInput);
+    if (!cleaned) return;
+    const key = cleaned.toLowerCase();
+    const existing = allTagOptions.find((t) => t.toLowerCase() === key);
+    const finalTag = existing ?? cleaned;
+    setSelectedTags((prev) =>
+      prev.some((t) => t.toLowerCase() === key) ? prev : [...prev, finalTag],
+    );
+    setTagInput('');
+    Haptics.selectionAsync().catch(() => {});
+  };
 
   const availableModes = useMemo<PoseRenderMode[]>(() => {
     if (!extracted) return [];
@@ -71,6 +105,8 @@ export const AddCustomPoseModal: React.FC<AddCustomPoseModalProps> = ({
     setName('');
     setShortTip('');
     setCategory('cafe');
+    setSelectedTags([]);
+    setTagInput('');
     setPreviewMode('silhouette');
     setExtracting(false);
     setSaving(false);
@@ -140,6 +176,9 @@ export const AddCustomPoseModal: React.FC<AddCustomPoseModalProps> = ({
             : availableModes[0]
           : 'angles';
 
+      const pendingTag = normalizeTag(tagInput);
+      const finalTags = mergeUniqueTags(selectedTags, pendingTag ? [pendingTag] : []);
+
       const saved = await saveCustomPose({
         name: name.trim() || 'Dáng tự thêm',
         shortTip: shortTip.trim() || 'Ướm người theo khung mẫu và thả lỏng tự nhiên.',
@@ -153,6 +192,7 @@ export const AddCustomPoseModal: React.FC<AddCustomPoseModalProps> = ({
         anglesShapes: extracted?.anglesShapes ?? [],
         formationShapes: extracted?.formationShapes ?? [],
         defaultRenderMode: effectiveMode,
+        tags: finalTags,
       });
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       resetForm();
@@ -366,6 +406,51 @@ export const AddCustomPoseModal: React.FC<AddCustomPoseModalProps> = ({
                   );
                 })}
               </ScrollView>
+            </View>
+
+            {/* Tags (tap existing to attach, type new to auto-create) */}
+            <View style={styles.section}>
+              <Text style={styles.label}>
+                Thẻ tag ({selectedTags.length > 0 ? `${selectedTags.length} đã chọn` : 'bấm để gắn hoặc nhập mới'})
+              </Text>
+              <View style={styles.tagInputRow}>
+                <TextInput
+                  value={tagInput}
+                  onChangeText={setTagInput}
+                  placeholder="Nhập tag mới (vd: áo dài trắng, cầu thang)..."
+                  placeholderTextColor="rgba(255,255,255,0.35)"
+                  style={[styles.input, { flex: 1 }]}
+                  maxLength={28}
+                  returnKeyType="done"
+                  onSubmitEditing={handleAddTagFromInput}
+                />
+                <Pressable
+                  style={[styles.tagAddBtn, !tagInput.trim() && { opacity: 0.45 }]}
+                  disabled={!tagInput.trim()}
+                  onPress={handleAddTagFromInput}
+                >
+                  <Ionicons name="add" size={18} color="#111114" />
+                </Pressable>
+              </View>
+              <View style={styles.tagWrap}>
+                {allTagOptions.map((tag) => {
+                  const selected = selectedTags.some(
+                    (t) => t.toLowerCase() === tag.toLowerCase(),
+                  );
+                  return (
+                    <Pressable
+                      key={tag}
+                      style={[styles.tagChip, selected && styles.tagChipActive]}
+                      onPress={() => toggleTag(tag)}
+                    >
+                      <Text style={[styles.tagChipText, selected && styles.tagChipTextActive]}>
+                        #{tag}
+                      </Text>
+                      {selected && <Ionicons name="close" size={11} color="#111114" />}
+                    </Pressable>
+                  );
+                })}
+              </View>
             </View>
 
             {/* Optional tip */}
@@ -669,5 +754,48 @@ const styles = StyleSheet.create({
     color: '#111114',
     fontSize: 14.5,
     fontWeight: '800',
+  },
+  tagInputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  tagAddBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: '#F5C451',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tagWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 7,
+    marginTop: 2,
+  },
+  tagChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 10,
+    paddingVertical: 5.5,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255,255,255,0.07)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+  },
+  tagChipActive: {
+    backgroundColor: '#F5C451',
+    borderColor: '#FDE68A',
+  },
+  tagChipText: {
+    color: 'rgba(255,255,255,0.8)',
+    fontSize: 11.5,
+    fontWeight: '600',
+  },
+  tagChipTextActive: {
+    color: '#111114',
+    fontWeight: '700',
   },
 });

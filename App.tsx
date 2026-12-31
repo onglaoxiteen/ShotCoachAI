@@ -74,6 +74,8 @@ import {
   getAvailableRenderModes,
   loadCustomPoses,
   loadFavoritePoseIds,
+  loadPoseTags,
+  mergeUniqueTags,
   POSE_RENDER_MODE_LABELS,
   resolveEffectiveRenderMode,
   saveFavoritePoseIds,
@@ -236,6 +238,7 @@ function ShotCoachMainApp() {
   const [activePoseRenderMode, setActivePoseRenderMode] = useState<PoseRenderMode | null>(null);
   const [customPoses, setCustomPoses] = useState<PoseTemplate[]>([]);
   const [favoritePoseIds, setFavoritePoseIds] = useState<string[]>([]);
+  const [savedPoseTags, setSavedPoseTags] = useState<string[]>([]);
   const [showAddPoseModal, setShowAddPoseModal] = useState(false);
   const [poseMirrored, setPoseMirrored] = useState(false);
   const [viewportSize, setViewportSize] = useState({ width: 0, height: 0 });
@@ -287,8 +290,24 @@ function ShotCoachMainApp() {
   );
 
   useEffect(() => {
-    Promise.all([loadSettings(), loadCachedSkills(), loadTasteProfile(), loadDrafts()]).then(
-      ([loadedSettings, cachedBundle, loadedTaste, loadedDrafts]) => {
+    Promise.all([
+      loadSettings(),
+      loadCachedSkills(),
+      loadTasteProfile(),
+      loadDrafts(),
+      loadCustomPoses(),
+      loadFavoritePoseIds(),
+      loadPoseTags(),
+    ]).then(
+      ([
+        loadedSettings,
+        cachedBundle,
+        loadedTaste,
+        loadedDrafts,
+        loadedCustomPoses,
+        loadedFavs,
+        loadedTags,
+      ]) => {
         const safeAspect = ASPECT_RATIO_OPTIONS.some(
           (o) => o.id === loadedSettings.defaultAspectRatio,
         )
@@ -309,6 +328,9 @@ function ShotCoachMainApp() {
         );
         setTasteProfile(loadedTaste);
         setDrafts(loadedDrafts);
+        setCustomPoses(loadedCustomPoses);
+        setFavoritePoseIds(loadedFavs);
+        setSavedPoseTags(loadedTags);
         if (normalizedSettings.proxyUrl.trim()) {
           handleSyncSkills(normalizedSettings.proxyUrl, cachedBundle.version);
         }
@@ -1938,9 +1960,13 @@ function ShotCoachMainApp() {
 
       <AddCustomPoseModal
         visible={showAddPoseModal}
+        availableTags={savedPoseTags}
         onClose={() => setShowAddPoseModal(false)}
         onSaved={(newPose) => {
           setCustomPoses((prev) => [newPose, ...prev]);
+          if (newPose.tags && newPose.tags.length > 0) {
+            setSavedPoseTags((prev) => mergeUniqueTags(newPose.tags, prev));
+          }
           setActivePoseId(newPose.id);
           setActivePoseRenderMode(null);
           setShowAddPoseModal(false);

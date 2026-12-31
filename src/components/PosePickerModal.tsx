@@ -197,6 +197,11 @@ export const PosePickerModal: React.FC<PosePickerModalProps> = ({
         <Text style={styles.cardMeta} numberOfLines={1}>
           {modeLabel ? `${modeLabel} · ${pose.peopleCount}` : `${pose.peopleCount} · ${pose.recommendedLens}`}
         </Text>
+        {pose.tags && pose.tags.length > 0 && (
+          <Text style={styles.cardTags} numberOfLines={1}>
+            {pose.tags.slice(0, 2).map((t) => `#${t}`).join(' ')}
+          </Text>
+        )}
       </Pressable>
     );
   };
@@ -561,6 +566,12 @@ const styles = StyleSheet.create({
   cardMeta: {
     color: 'rgba(255,255,255,0.5)',
     fontSize: 10,
+    marginTop: 2,
+  },
+  cardTags: {
+    color: 'rgba(245,196,81,0.82)',
+    fontSize: 9.5,
+    fontWeight: '600',
     marginTop: 2,
   },
   emptyBox: {

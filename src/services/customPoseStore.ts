@@ -4,6 +4,22 @@ import { PoseCategory, PoseJointPath, PoseRenderMode, PoseTemplate } from '../ty
 
 const CUSTOM_POSES_KEY = '@shotcoachai/custom_poses_v1';
 const FAVORITE_POSES_KEY = '@shotcoachai/favorite_poses_v1';
+const POSE_TAGS_KEY = '@shotcoachai/custom_pose_tags_v1';
+
+export const DEFAULT_SUGGESTED_TAGS: string[] = [
+  'áo dài',
+  'cafe',
+  'biển',
+  'dạo phố',
+  'ngồi ghế',
+  'đứng 1/3',
+  'cầm hoa',
+  'cầm ly',
+  'quay lưng',
+  'nghiêng mặt',
+  'nắng',
+  'ban đêm',
+];
 
 function getCustomPosesDir(): Directory {
   const dir = new Directory(Paths.document, 'custom_poses');
@@ -11,6 +27,28 @@ function getCustomPosesDir(): Directory {
     dir.create({ idempotent: true, intermediates: true });
   }
   return dir;
+}
+
+export function normalizeTag(raw: string): string {
+  return raw.trim().replace(/\s+/g, ' ').replace(/^#+/, '');
+}
+
+export function mergeUniqueTags(...lists: Array<string[] | undefined>): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const list of lists) {
+    if (!list) continue;
+    for (const raw of list) {
+      const cleaned = normalizeTag(raw);
+      if (!cleaned) continue;
+      const key = cleaned.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        result.push(cleaned);
+      }
+    }
+  }
+  return result;
 }
 
 async function copyAssetIfPresent(
@@ -23,7 +61,7 @@ async function copyAssetIfPresent(
     const dest = new File(dir, destName);
     const src = new File(tempUri);
     if (!src.exists) return undefined;
-    await src.copy(dest);
+    await src.copy(dest, { overwrite: true });
     return dest.uri;
   } catch {
     return tempUri;
@@ -42,13 +80,30 @@ function deleteAssetQuietly(uri?: string): void {
   }
 }
 
+/**
+ * Re-resolves stored asset URIs against the current Documents/custom_poses directory
+ * so iOS container UUID changes (e.g. reinstalling an updated IPA via SideStore)
+ * never break saved demo, cutout, silhouette, or sketch images.
+ */
 function normalizeExistingUri(uri?: string): string | undefined {
   if (!uri) return undefined;
   try {
-    return new File(uri).exists ? uri : undefined;
+    if (new File(uri).exists) return uri;
   } catch {
-    return undefined;
+    // Fall through to filename re-resolution
   }
+  try {
+    const fileName = uri.split('/').pop()?.split('?')[0];
+    if (fileName) {
+      const relocated = new File(getCustomPosesDir(), fileName);
+      if (relocated.exists) {
+        return relocated.uri;
+      }
+    }
+  } catch {
+    // Ignore
+  }
+  return undefined;
 }
 
 export async function loadCustomPoses(): Promise<PoseTemplate[]> {
@@ -60,6 +115,7 @@ export async function loadCustomPoses(): Promise<PoseTemplate[]> {
     return parsed.map((pose) => ({
       ...pose,
       isCustom: true,
+      tags: Array.isArray(pose.tags) ? mergeUniqueTags(pose.tags) : [],
       demoUri: normalizeExistingUri(pose.demoUri),
       cutoutUri: normalizeExistingUri(pose.cutoutUri),
       silhouetteUri: normalizeExistingUri(pose.silhouetteUri),
@@ -68,6 +124,29 @@ export async function loadCustomPoses(): Promise<PoseTemplate[]> {
   } catch {
     return [];
   }
+}
+
+export async function loadPoseTags(): Promise<string[]> {
+  try {
+    const raw = await AsyncStorage.getItem(POSE_TAGS_KEY);
+    const saved = raw ? (JSON.parse(raw) as unknown) : [];
+    const validSaved = Array.isArray(saved)
+      ? saved.filter((x): x is string => typeof x === 'string')
+      : [];
+    return mergeUniqueTags(validSaved, DEFAULT_SUGGESTED_TAGS);
+  } catch {
+    return [...DEFAULT_SUGGESTED_TAGS];
+  }
+}
+
+export async function savePoseTags(tags: string[]): Promise<string[]> {
+  const cleaned = mergeUniqueTags(tags, DEFAULT_SUGGESTED_TAGS);
+  try {
+    await AsyncStorage.setItem(POSE_TAGS_KEY, JSON.stringify(cleaned));
+  } catch {
+    // Non-fatal
+  }
+  return cleaned;
 }
 
 export async function saveCustomPose(params: {
@@ -83,6 +162,7 @@ export async function saveCustomPose(params: {
   anglesShapes: PoseJointPath[];
   formationShapes: PoseJointPath[];
   defaultRenderMode: PoseRenderMode;
+  tags?: string[];
 }): Promise<PoseTemplate> {
   const id = `pose_custom_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
   const [demoUri, cutoutUri, silhouetteUri, sketchUri] = await Promise.all([
@@ -103,6 +183,8 @@ export async function saveCustomPose(params: {
         ? params.anglesShapes
         : params.formationShapes;
 
+  const cleanTags = mergeUniqueTags(params.tags);
+
   const newPose: PoseTemplate = {
     id,
     name: params.name.trim() || 'Dáng tự thêm',
@@ -110,6 +192,7 @@ export async function saveCustomPose(params: {
     category: params.category,
     peopleCount: peopleLabel,
     personCount: count,
+    tags: cleanTags,
     recommendedLens: params.category === 'portrait' || params.category === 'cafe' ? '2x' : '1x',
     recommendedAngle: params.category === 'full_body' ? 'low_angle' : 'eye_level',
     shapes: fallbackShapes,
@@ -128,6 +211,13 @@ export async function saveCustomPose(params: {
   const current = await loadCustomPoses();
   const next = [newPose, ...current];
   await AsyncStorage.setItem(CUSTOM_POSES_KEY, JSON.stringify(next));
+
+  // Auto-persist any brand-new tags so future poses can reuse them with 1 tap
+  if (cleanTags.length > 0) {
+    const existingTags = await loadPoseTags();
+    await savePoseTags(mergeUniqueTags(cleanTags, existingTags));
+  }
+
   return newPose;
 }
 

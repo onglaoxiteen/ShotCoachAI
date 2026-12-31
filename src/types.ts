@@ -93,6 +93,7 @@ export interface PoseTemplate {
   formationShapes?: PoseJointPath[];
   defaultRenderMode?: PoseRenderMode;
   personCount?: number;
+  tags?: string[];
   createdAt?: string;
 }
 
