@@ -212,8 +212,8 @@ export const LiveVisionOverlay: React.FC<LiveVisionOverlayProps> = ({
         </Svg>
       )}
 
-      {/* Compact Top-Left Neural Engine Live Pill (tap to toggle skeleton overlay) */}
-      <View pointerEvents="box-none" style={styles.topRow}>
+      {/* Top-Left Stacked HUD: ANE Live Pill + Warning / Distance Hint (never overlaps) */}
+      <View pointerEvents="box-none" style={styles.topStack}>
         <Pressable
           style={[
             styles.anePill,
@@ -239,21 +239,18 @@ export const LiveVisionOverlay: React.FC<LiveVisionOverlayProps> = ({
             color="rgba(255,255,255,0.72)"
           />
         </Pressable>
-      </View>
 
-      {/* Instant Real-Time Guardrail Warning (Blink / Cut Ankle / Tight Headroom) or Portrait Blur Distance Hint */}
-      {primaryWarning ? (
-        <View pointerEvents="none" style={styles.warningWrap}>
-          <View style={styles.warningPill}>
+        {/* Instant Real-Time Guardrail Warning (Blink / Cut Ankle / Tight Headroom) or Portrait Blur Distance Hint */}
+        {primaryWarning ? (
+          <View pointerEvents="none" style={styles.warningPill}>
             <Ionicons name="alert-circle" size={14} color="#FB7185" />
             <Text style={styles.warningText} numberOfLines={1}>
               {primaryWarning}
             </Text>
           </View>
-        </View>
-      ) : distanceHint ? (
-        <View pointerEvents="none" style={styles.warningWrap}>
+        ) : distanceHint ? (
           <View
+            pointerEvents="none"
             style={[
               styles.warningPill,
               distanceHint.tone === 'good'
@@ -276,8 +273,8 @@ export const LiveVisionOverlay: React.FC<LiveVisionOverlayProps> = ({
               {distanceHint.text}
             </Text>
           </View>
-        </View>
-      ) : null}
+        ) : null}
+      </View>
     </View>
   );
 };
@@ -290,13 +287,13 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
   },
-  topRow: {
+  topStack: {
     position: 'absolute',
     top: 40,
     left: 10,
     right: 10,
-    flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
+    gap: 6,
   },
   anePill: {
     flexDirection: 'row',
@@ -308,7 +305,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(12,12,16,0.62)',
     borderWidth: 1,
     borderColor: 'rgba(52,211,153,0.34)',
-    maxWidth: '92%',
+    maxWidth: '94%',
   },
   anePillLowLight: {
     borderColor: 'rgba(245,196,81,0.45)',
@@ -325,13 +322,6 @@ const styles = StyleSheet.create({
     letterSpacing: 0.15,
     flexShrink: 1,
   },
-  warningWrap: {
-    position: 'absolute',
-    top: 40,
-    left: 10,
-    right: 10,
-    alignItems: 'flex-start',
-  },
   warningPill: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -342,10 +332,12 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(24,10,14,0.82)',
     borderWidth: 1,
     borderColor: 'rgba(251,113,133,0.55)',
+    maxWidth: '94%',
   },
   warningText: {
     color: '#FECDD3',
     fontSize: 11,
     fontWeight: '700',
+    flexShrink: 1,
   },
 });
