@@ -63,22 +63,10 @@ export const LiveVisionOverlay: React.FC<LiveVisionOverlayProps> = ({
   const isLowLight = Boolean(telemetry.isLowLight);
   const iso = telemetry.iso ?? 0;
 
-  let sceneSummary = 'Quét cảnh';
-  if (personCount === 1) {
-    sceneSummary = faceCount >= 1 ? '1 người · Chân dung' : '1 người · Toàn thân';
-  } else if (personCount === 2) {
-    sceneSummary = '2 người · Cặp đôi';
-  } else if (personCount > 2) {
-    sceneSummary = `${personCount} người · Nhóm`;
-  } else if (telemetry.salientBox) {
-    sceneSummary = 'Vật thể / Bối cảnh';
-  }
-
-  const lightTag = isLowLight
-    ? `ISO ${iso || 'cao'} · Ưu tiên 1x`
-    : telemetry.activePhysicalLens
-      ? telemetry.activePhysicalLens.split(' (')[0]
-      : 'Đủ sáng';
+  const showDepthIcon =
+    blurActive || Boolean(telemetry.activePhysicalLens?.toLowerCase().includes('depth'));
+  const personIconName =
+    personCount >= 2 ? 'people' : personCount === 1 ? 'person' : telemetry.salientBox ? 'cube-outline' : 'scan-outline';
 
   let distanceHint: { text: string; tone: 'good' | 'warn' } | null = null;
   if (blurActive && !isComposeMode) {
@@ -230,13 +218,33 @@ export const LiveVisionOverlay: React.FC<LiveVisionOverlayProps> = ({
               { backgroundColor: isLowLight ? '#F5C451' : '#34D399' },
             ]}
           />
-          <Text style={styles.aneText} numberOfLines={1}>
-            ANE · {sceneSummary} · {lightTag}
-          </Text>
+          <View style={styles.pillDivider} />
+          <View style={styles.pillItem}>
+            <Ionicons name={personIconName} size={12} color="#F4F4F5" />
+            {personCount > 0 && <Text style={styles.aneText}>{personCount}</Text>}
+          </View>
+          {showDepthIcon && (
+            <>
+              <View style={styles.pillDivider} />
+              <Ionicons name="layers-outline" size={12} color="#FDE68A" />
+            </>
+          )}
+          {isLowLight && (
+            <>
+              <View style={styles.pillDivider} />
+              <View style={styles.pillItem}>
+                <Ionicons name="moon" size={11} color="#F5C451" />
+                <Text style={[styles.aneText, { color: '#FEF3C7' }]}>
+                  {iso ? `${iso}` : 'Tối'}
+                </Text>
+              </View>
+            </>
+          )}
+          <View style={styles.pillDivider} />
           <Ionicons
             name={showGuides ? 'eye-outline' : 'eye-off-outline'}
             size={12}
-            color="rgba(255,255,255,0.72)"
+            color={showGuides ? 'rgba(255,255,255,0.88)' : 'rgba(255,255,255,0.45)'}
           />
         </Pressable>
 
@@ -298,9 +306,9 @@ const styles = StyleSheet.create({
   anePill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 9,
-    paddingVertical: 4.5,
+    gap: 7,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
     borderRadius: 999,
     backgroundColor: 'rgba(12,12,16,0.62)',
     borderWidth: 1,
@@ -309,6 +317,16 @@ const styles = StyleSheet.create({
   },
   anePillLowLight: {
     borderColor: 'rgba(245,196,81,0.45)',
+  },
+  pillDivider: {
+    width: 1,
+    height: 11,
+    backgroundColor: 'rgba(255,255,255,0.18)',
+  },
+  pillItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
   },
   liveDot: {
     width: 6,
