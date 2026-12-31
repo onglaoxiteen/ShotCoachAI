@@ -37,7 +37,7 @@ import { HorizonLevel } from './src/components/HorizonLevel';
 import { PoseOverlay } from './src/components/PoseOverlay';
 import { DotScanOverlay } from './src/components/DotScanOverlay';
 import { ARComposeOverlay } from './src/components/ARComposeOverlay';
-import { LiveVisionOverlay } from './src/components/LiveVisionOverlay';
+import { LiveVisionOverlay, VisionStatusPill } from './src/components/LiveVisionOverlay';
 import { SubjectDrawOverlay, SubjectSelectIcon } from './src/components/SubjectDrawOverlay';
 import { FocusReticle } from './src/components/FocusReticle';
 import { ComposeBottomStrip } from './src/components/ComposeBottomStrip';
@@ -204,6 +204,7 @@ function ShotCoachMainApp() {
   const [backNativeHardwareCache, setBackNativeHardwareCache] =
     useState<NativeCameraHardwareInfo | null>(null);
   const [visionTelemetry, setVisionTelemetry] = useState<VisionTelemetryPayload | null>(null);
+  const [showVisionGuides, setShowVisionGuides] = useState(true);
   const [trackedSubject, setTrackedSubject] = useState<VisionTrackedSubject | null>(null);
   const latestTelemetryRef = useRef<VisionTelemetryPayload | null>(null);
   const [zoomMultiplier, setZoomMultiplier] = useState<number>(1.0);
@@ -1244,7 +1245,7 @@ function ShotCoachMainApp() {
                         insets.bottom + (composePhase === 'ready' && aiResult ? 228 : 172),
                     }
                   : {
-                      paddingTop: insets.top + 42,
+                      paddingTop: insets.top + 70,
                       paddingBottom: insets.bottom + 188,
                     },
               ]}
@@ -1335,6 +1336,7 @@ function ShotCoachMainApp() {
                   isComposeMode={isComposeMode}
                   blurActive={aperture !== 'off'}
                   skeletonOpacity={settings.skeletonOpacity ?? 0.75}
+                  showGuides={showVisionGuides}
                 />
               )}
 
@@ -1411,8 +1413,11 @@ function ShotCoachMainApp() {
               </View>
             </View>
 
-            {/* Floating Top HUD: ShotCoach photographer switcher outside viewfinder */}
-            <SafeAreaView edges={['top']} style={styles.topSafe} pointerEvents="box-none">
+            {/* Floating Top HUD: pushed snug under Dynamic Island, with ANE pill & HorizonLevel OUTSIDE viewfinder */}
+            <View
+              style={[styles.topSafe, { top: Math.max(4, insets.top - 5) }]}
+              pointerEvents="box-none"
+            >
               {!isComposeMode ? (
                 <>
                   <View style={styles.photographerBar}>
@@ -1444,19 +1449,32 @@ function ShotCoachMainApp() {
                     </Pressable>
                   </View>
 
-                  <View style={styles.horizonWrap} pointerEvents="none">
-                    <HorizonLevel
-                      rollDeg={sensors.rollDeg}
-                      pitchDeg={sensors.pitchDeg}
-                      isLevel={sensors.isLevel}
-                      angleLabel={sensors.angleLabel}
-                      visible={settings.showHorizon}
-                      deviceOrientation={sensors.deviceOrientation}
-                    />
+                  <View style={styles.topHudRow} pointerEvents="box-none">
+                    {IS_NATIVE_VISION_AVAILABLE && (
+                      <View style={styles.topHudLeft} pointerEvents="box-none">
+                        <VisionStatusPill
+                          telemetry={visionTelemetry}
+                          blurActive={aperture !== 'off'}
+                          showGuides={showVisionGuides}
+                          onToggleGuides={() => setShowVisionGuides((v) => !v)}
+                        />
+                      </View>
+                    )}
+
+                    <View style={styles.horizonWrap} pointerEvents="none">
+                      <HorizonLevel
+                        rollDeg={sensors.rollDeg}
+                        pitchDeg={sensors.pitchDeg}
+                        isLevel={sensors.isLevel}
+                        angleLabel={sensors.angleLabel}
+                        visible={settings.showHorizon}
+                        deviceOrientation={sensors.deviceOrientation}
+                      />
+                    </View>
                   </View>
                 </>
               ) : null}
-            </SafeAreaView>
+            </View>
 
             {/* Floating Translucent Camera Controls Deck (floatingInfo stacked cleanly above pills!) */}
             <SafeAreaView
@@ -2111,13 +2129,12 @@ const styles = StyleSheet.create({
   },
   topSafe: {
     position: 'absolute',
-    top: 0,
     left: 0,
     right: 0,
     zIndex: 20,
     paddingHorizontal: 14,
-    paddingTop: 2,
-    gap: 8,
+    paddingTop: 0,
+    gap: 5,
   },
   transparentControlsBar: {
     width: '100%',
@@ -2225,9 +2242,23 @@ const styles = StyleSheet.create({
     fontSize: 11,
     paddingHorizontal: 2,
   },
+  topHudRow: {
+    width: '100%',
+    minHeight: 34,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  topHudLeft: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    bottom: 0,
+    justifyContent: 'center',
+    zIndex: 2,
+  },
   horizonWrap: {
     alignItems: 'center',
-    marginTop: 2,
+    justifyContent: 'center',
   },
   composeTopBar: {
     flexDirection: 'row',

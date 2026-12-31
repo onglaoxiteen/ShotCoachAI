@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Line, Rect } from 'react-native-svg';
 import { Ionicons } from '@expo/vector-icons';
@@ -15,7 +15,82 @@ interface LiveVisionOverlayProps {
   isComposeMode: boolean;
   blurActive?: boolean;
   skeletonOpacity?: number;
+  showGuides?: boolean;
 }
+
+interface VisionStatusPillProps {
+  telemetry: VisionTelemetryPayload | null;
+  blurActive?: boolean;
+  showGuides: boolean;
+  onToggleGuides: () => void;
+}
+
+export const VisionStatusPill: React.FC<VisionStatusPillProps> = ({
+  telemetry,
+  blurActive = false,
+  showGuides,
+  onToggleGuides,
+}) => {
+  if (!telemetry) return null;
+
+  const faceCount = telemetry.faceCount ?? 0;
+  const skeletonsCount = telemetry.poseSkeletons?.length ?? (telemetry.poseJoints?.length ? 1 : 0);
+  const personCount = Math.max(telemetry.personCount ?? 0, faceCount, skeletonsCount);
+  const isLowLight = Boolean(telemetry.isLowLight);
+  const iso = telemetry.iso ?? 0;
+  const showDepthIcon =
+    blurActive || Boolean(telemetry.activePhysicalLens?.toLowerCase().includes('depth'));
+  const personIconName =
+    personCount >= 2 ? 'people' : personCount === 1 ? 'person' : telemetry.salientBox ? 'cube-outline' : 'scan-outline';
+
+  return (
+    <Pressable
+      style={[
+        styles.anePill,
+        isLowLight && styles.anePillLowLight,
+      ]}
+      onPress={() => {
+        onToggleGuides();
+        Haptics.selectionAsync().catch(() => {});
+      }}
+    >
+      <View
+        style={[
+          styles.liveDot,
+          { backgroundColor: isLowLight ? '#F5C451' : '#34D399' },
+        ]}
+      />
+      <View style={styles.pillDivider} />
+      <View style={styles.pillItem}>
+        <Ionicons name={personIconName} size={12} color="#F4F4F5" />
+        {personCount > 0 && <Text style={styles.aneText}>{personCount}</Text>}
+      </View>
+      {showDepthIcon && (
+        <>
+          <View style={styles.pillDivider} />
+          <Ionicons name="layers-outline" size={12} color="#FDE68A" />
+        </>
+      )}
+      {isLowLight && (
+        <>
+          <View style={styles.pillDivider} />
+          <View style={styles.pillItem}>
+            <Ionicons name="moon" size={11} color="#F5C451" />
+            <Text style={[styles.aneText, { color: '#FEF3C7' }]}>
+              {iso ? `${iso}` : 'Tối'}
+            </Text>
+          </View>
+        </>
+      )}
+      <View style={styles.pillDivider} />
+      <Ionicons
+        name={showGuides ? 'eye-outline' : 'eye-off-outline'}
+        size={12}
+        color={showGuides ? 'rgba(255,255,255,0.88)' : 'rgba(255,255,255,0.45)'}
+      />
+    </Pressable>
+  );
+};
 
 const BONE_PAIRS: [string, string][] = [
   ['nose', 'neck'],
@@ -42,14 +117,12 @@ export const LiveVisionOverlay: React.FC<LiveVisionOverlayProps> = ({
   isComposeMode,
   blurActive = false,
   skeletonOpacity = 0.75,
+  showGuides = true,
 }) => {
-  const [showGuides, setShowGuides] = useState(true);
-
   if (!telemetry || width <= 0 || height <= 0) {
     return null;
   }
 
-  const faceCount = telemetry.faceCount ?? 0;
   const faces = telemetry.faces ?? [];
   const joints = telemetry.poseJoints ?? [];
   const skeletons: VisionPoseJoint[][] =
@@ -58,15 +131,7 @@ export const LiveVisionOverlay: React.FC<LiveVisionOverlayProps> = ({
       : joints.length > 0
         ? [joints]
         : [];
-  const personCount = Math.max(telemetry.personCount ?? 0, faceCount, skeletons.length);
   const warnings = telemetry.warnings ?? [];
-  const isLowLight = Boolean(telemetry.isLowLight);
-  const iso = telemetry.iso ?? 0;
-
-  const showDepthIcon =
-    blurActive || Boolean(telemetry.activePhysicalLens?.toLowerCase().includes('depth'));
-  const personIconName =
-    personCount >= 2 ? 'people' : personCount === 1 ? 'person' : telemetry.salientBox ? 'cube-outline' : 'scan-outline';
 
   let distanceHint: { text: string; tone: 'good' | 'warn' } | null = null;
   if (blurActive && !isComposeMode) {
@@ -200,65 +265,19 @@ export const LiveVisionOverlay: React.FC<LiveVisionOverlayProps> = ({
         </Svg>
       )}
 
-      {/* Top-Left Stacked HUD: ANE Live Pill + Warning / Distance Hint (never overlaps) */}
-      <View pointerEvents="box-none" style={styles.topStack}>
-        <Pressable
-          style={[
-            styles.anePill,
-            isLowLight && styles.anePillLowLight,
-          ]}
-          onPress={() => {
-            setShowGuides((v) => !v);
-            Haptics.selectionAsync().catch(() => {});
-          }}
-        >
-          <View
-            style={[
-              styles.liveDot,
-              { backgroundColor: isLowLight ? '#F5C451' : '#34D399' },
-            ]}
-          />
-          <View style={styles.pillDivider} />
-          <View style={styles.pillItem}>
-            <Ionicons name={personIconName} size={12} color="#F4F4F5" />
-            {personCount > 0 && <Text style={styles.aneText}>{personCount}</Text>}
-          </View>
-          {showDepthIcon && (
-            <>
-              <View style={styles.pillDivider} />
-              <Ionicons name="layers-outline" size={12} color="#FDE68A" />
-            </>
-          )}
-          {isLowLight && (
-            <>
-              <View style={styles.pillDivider} />
-              <View style={styles.pillItem}>
-                <Ionicons name="moon" size={11} color="#F5C451" />
-                <Text style={[styles.aneText, { color: '#FEF3C7' }]}>
-                  {iso ? `${iso}` : 'Tối'}
-                </Text>
-              </View>
-            </>
-          )}
-          <View style={styles.pillDivider} />
-          <Ionicons
-            name={showGuides ? 'eye-outline' : 'eye-off-outline'}
-            size={12}
-            color={showGuides ? 'rgba(255,255,255,0.88)' : 'rgba(255,255,255,0.45)'}
-          />
-        </Pressable>
-
-        {/* Instant Real-Time Guardrail Warning (Blink / Cut Ankle / Tight Headroom) or Portrait Blur Distance Hint */}
-        {primaryWarning ? (
-          <View pointerEvents="none" style={styles.warningPill}>
+      {/* Centered Reminder / Guardrail Notification Pill inside Viewfinder */}
+      {primaryWarning ? (
+        <View pointerEvents="none" style={styles.noticeWrap}>
+          <View style={styles.warningPill}>
             <Ionicons name="alert-circle" size={14} color="#FB7185" />
             <Text style={styles.warningText} numberOfLines={1}>
               {primaryWarning}
             </Text>
           </View>
-        ) : distanceHint ? (
+        </View>
+      ) : distanceHint ? (
+        <View pointerEvents="none" style={styles.noticeWrap}>
           <View
-            pointerEvents="none"
             style={[
               styles.warningPill,
               distanceHint.tone === 'good'
@@ -281,8 +300,8 @@ export const LiveVisionOverlay: React.FC<LiveVisionOverlayProps> = ({
               {distanceHint.text}
             </Text>
           </View>
-        ) : null}
-      </View>
+        </View>
+      ) : null}
     </View>
   );
 };
@@ -295,13 +314,12 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
   },
-  topStack: {
+  noticeWrap: {
     position: 'absolute',
-    top: 40,
-    left: 10,
-    right: 10,
-    alignItems: 'flex-start',
-    gap: 6,
+    top: 12,
+    left: 12,
+    right: 12,
+    alignItems: 'center',
   },
   anePill: {
     flexDirection: 'row',

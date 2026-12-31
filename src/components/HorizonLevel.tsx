@@ -106,21 +106,21 @@ const styles = StyleSheet.create({
   wrapper: {
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
+    gap: 3,
   },
   gaugeRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    width: 170,
+    width: 136,
   },
   wing: {
-    width: 24,
+    width: 18,
     borderTopWidth: 1.5,
   },
   centerBarWrap: {
-    width: 96,
-    height: 18,
+    width: 78,
+    height: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },
