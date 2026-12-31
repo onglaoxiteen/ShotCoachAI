@@ -8,6 +8,16 @@ import {
   VisionTelemetryPayload,
 } from '../../modules/shotcoach-vision/src';
 
+import { PoseMatchTone } from '../services/poseMatcher';
+
+export interface HandsFreeBannerState {
+  score: number;
+  lockProgress: number; // 0..1
+  cooldownActive: boolean;
+  tone: PoseMatchTone;
+  hint: string;
+}
+
 interface LiveVisionOverlayProps {
   telemetry: VisionTelemetryPayload | null;
   width: number;
@@ -16,6 +26,7 @@ interface LiveVisionOverlayProps {
   blurActive?: boolean;
   skeletonOpacity?: number;
   showGuides?: boolean;
+  handsFreeBanner?: HandsFreeBannerState | null;
 }
 
 interface VisionStatusPillProps {
@@ -118,23 +129,24 @@ export const LiveVisionOverlay: React.FC<LiveVisionOverlayProps> = ({
   blurActive = false,
   skeletonOpacity = 0.75,
   showGuides = true,
+  handsFreeBanner = null,
 }) => {
-  if (!telemetry || width <= 0 || height <= 0) {
+  if ((!telemetry && !handsFreeBanner) || width <= 0 || height <= 0) {
     return null;
   }
 
-  const faces = telemetry.faces ?? [];
-  const joints = telemetry.poseJoints ?? [];
+  const faces = telemetry?.faces ?? [];
+  const joints = telemetry?.poseJoints ?? [];
   const skeletons: VisionPoseJoint[][] =
-    telemetry.poseSkeletons && telemetry.poseSkeletons.length > 0
+    telemetry?.poseSkeletons && telemetry.poseSkeletons.length > 0
       ? telemetry.poseSkeletons
       : joints.length > 0
         ? [joints]
         : [];
-  const warnings = telemetry.warnings ?? [];
+  const warnings = telemetry?.warnings ?? [];
 
   let distanceHint: { text: string; tone: 'good' | 'warn' } | null = null;
-  if (blurActive && !isComposeMode) {
+  if (blurActive && !isComposeMode && telemetry) {
     const primaryFace = faces[0];
     if (primaryFace) {
       const faceSpan = (primaryFace.xmax - primaryFace.xmin) / 1000;
@@ -166,7 +178,7 @@ export const LiveVisionOverlay: React.FC<LiveVisionOverlayProps> = ({
   return (
     <View pointerEvents="box-none" style={styles.root}>
       {/* Live Neural Engine Face Boxes, Saliency & 15-Joint Body Skeleton */}
-      {showGuides && !isComposeMode && skeletonOpacity > 0.02 && (
+      {telemetry && showGuides && !isComposeMode && skeletonOpacity > 0.02 && (
         <Svg
           pointerEvents="none"
           width={width}
@@ -265,8 +277,98 @@ export const LiveVisionOverlay: React.FC<LiveVisionOverlayProps> = ({
         </Svg>
       )}
 
-      {/* Centered Reminder / Guardrail Notification Pill inside Viewfinder */}
-      {primaryWarning ? (
+      {/* Centered Reminder / Hands-free Auto-Capture / Guardrail Notification Pill inside Viewfinder */}
+      {!isComposeMode && handsFreeBanner ? (
+        <View pointerEvents="none" style={styles.noticeWrap}>
+          <View
+            style={[
+              styles.handsFreePill,
+              handsFreeBanner.cooldownActive || handsFreeBanner.tone === 'locked'
+                ? styles.handsFreePillLocked
+                : handsFreeBanner.tone === 'eyes_closed'
+                  ? styles.handsFreePillBlink
+                  : handsFreeBanner.tone === 'warm'
+                    ? styles.handsFreePillWarm
+                    : null,
+            ]}
+          >
+            {handsFreeBanner.lockProgress > 0.02 && !handsFreeBanner.cooldownActive && (
+              <View
+                style={[
+                  styles.handsFreeFill,
+                  {
+                    width: `${Math.min(100, Math.round(handsFreeBanner.lockProgress * 100))}%`,
+                  },
+                ]}
+              />
+            )}
+            {handsFreeBanner.cooldownActive ? (
+              <>
+                <Ionicons name="checkmark-circle" size={14} color="#34D399" />
+                <Text style={[styles.warningText, { color: '#D1FAE5' }]} numberOfLines={1}>
+                  Đã tự chụp · Giữ hoặc đổi dáng tấm tiếp
+                </Text>
+              </>
+            ) : (
+              <>
+                <Ionicons
+                  name={
+                    handsFreeBanner.tone === 'eyes_closed'
+                      ? 'eye-off-outline'
+                      : handsFreeBanner.tone === 'locked'
+                        ? 'sparkles'
+                        : 'hand-left-outline'
+                  }
+                  size={13}
+                  color={
+                    handsFreeBanner.tone === 'eyes_closed'
+                      ? '#FB7185'
+                      : handsFreeBanner.tone === 'locked'
+                        ? '#34D399'
+                        : handsFreeBanner.tone === 'warm'
+                          ? '#F5C451'
+                          : '#E4E4E7'
+                  }
+                />
+                <Text
+                  style={[
+                    styles.handsFreeScore,
+                    {
+                      color:
+                        handsFreeBanner.tone === 'eyes_closed'
+                          ? '#FECDD3'
+                          : handsFreeBanner.tone === 'locked'
+                            ? '#6EE7B7'
+                            : handsFreeBanner.tone === 'warm'
+                              ? '#FDE68A'
+                              : '#FFFFFF',
+                    },
+                  ]}
+                >
+                  {handsFreeBanner.score}%
+                </Text>
+                <View style={styles.pillDivider} />
+                <Text
+                  style={[
+                    styles.warningText,
+                    {
+                      color:
+                        handsFreeBanner.tone === 'eyes_closed'
+                          ? '#FECDD3'
+                          : handsFreeBanner.tone === 'locked'
+                            ? '#D1FAE5'
+                            : '#F4F4F5',
+                    },
+                  ]}
+                  numberOfLines={1}
+                >
+                  {handsFreeBanner.hint}
+                </Text>
+              </>
+            )}
+          </View>
+        </View>
+      ) : primaryWarning ? (
         <View pointerEvents="none" style={styles.noticeWrap}>
           <View style={styles.warningPill}>
             <Ionicons name="alert-circle" size={14} color="#FB7185" />
@@ -375,5 +477,43 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '700',
     flexShrink: 1,
+  },
+  handsFreePill: {
+    position: 'relative',
+    overflow: 'hidden',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 11,
+    paddingVertical: 5.5,
+    borderRadius: 999,
+    backgroundColor: 'rgba(12,12,16,0.82)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.24)',
+    maxWidth: '94%',
+  },
+  handsFreePillWarm: {
+    borderColor: 'rgba(245,196,81,0.62)',
+    backgroundColor: 'rgba(42,26,6,0.82)',
+  },
+  handsFreePillLocked: {
+    borderColor: 'rgba(52,211,153,0.75)',
+    backgroundColor: 'rgba(6,78,59,0.84)',
+  },
+  handsFreePillBlink: {
+    borderColor: 'rgba(251,113,133,0.68)',
+    backgroundColor: 'rgba(52,12,22,0.84)',
+  },
+  handsFreeFill: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: 'rgba(52,211,153,0.34)',
+  },
+  handsFreeScore: {
+    fontSize: 11,
+    fontWeight: '800',
+    fontVariant: ['tabular-nums'],
   },
 });

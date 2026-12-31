@@ -192,6 +192,10 @@ export const AddCustomPoseModal: React.FC<AddCustomPoseModalProps> = ({
         sketchTempUri: extracted?.sketchUri,
         anglesShapes: extracted?.anglesShapes ?? [],
         formationShapes: extracted?.formationShapes ?? [],
+        previewAnglesShapes: extracted?.previewAnglesShapes,
+        previewFormationShapes: extracted?.previewFormationShapes,
+        previewViewBoxW: extracted?.previewViewBoxW,
+        previewViewBoxH: extracted?.previewViewBoxH,
         defaultRenderMode: effectiveMode,
         tags: finalTags,
       });

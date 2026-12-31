@@ -16,17 +16,19 @@ interface PoseOverlayProps {
   renderModeOverride?: PoseRenderMode | null;
   deviceOrientation?: PhysicalOrientation;
   showDemoThumb?: boolean;
+  accentColor?: string;
 }
 
 const PoseSvgShapes: React.FC<{
   shapes: PoseJointPath[];
   dashed?: boolean;
   strokeWidthBoost?: number;
-}> = ({ shapes, dashed = true, strokeWidthBoost = 0 }) => (
+  strokeColor?: string;
+}> = ({ shapes, dashed = true, strokeWidthBoost = 0, strokeColor = '#FFFFFF' }) => (
   <Svg width="100%" height="100%" viewBox="0 0 100 160">
     {shapes.map((shape, idx) => {
       const common = {
-        stroke: '#FFFFFF',
+        stroke: strokeColor,
         strokeLinecap: 'round' as const,
         strokeLinejoin: 'round' as const,
         fill: 'none',
@@ -127,6 +129,7 @@ export const PoseOverlay: React.FC<PoseOverlayProps> = ({
   renderModeOverride = null,
   deviceOrientation = 'portrait',
   showDemoThumb = true,
+  accentColor = '#FFFFFF',
 }) => {
   const [peekVisible, setPeekVisible] = useState(false);
   const rotateAnim = useRef(new Animated.Value(0)).current;
@@ -180,6 +183,7 @@ export const PoseOverlay: React.FC<PoseOverlayProps> = ({
   const maskBoxH = maskBoxW / imgAspect;
   const strokeBoost = strokeWidth - 2.0;
   const maskExtraSpread = strokeWidth >= 2.6 ? Math.min(1.6, (strokeWidth - 2.0) * 0.65) : 0;
+  const maskTint = accentColor !== '#FFFFFF' ? accentColor : undefined;
 
   const rotateStr = rotateAnim.interpolate({
     inputRange: [-90, 0, 90],
@@ -222,6 +226,7 @@ export const PoseOverlay: React.FC<PoseOverlayProps> = ({
                       width: maskBoxW,
                       height: maskBoxH,
                       opacity: 0.55,
+                      tintColor: maskTint,
                     }}
                   />
                   <Image
@@ -234,6 +239,7 @@ export const PoseOverlay: React.FC<PoseOverlayProps> = ({
                       width: maskBoxW,
                       height: maskBoxH,
                       opacity: 0.55,
+                      tintColor: maskTint,
                     }}
                   />
                 </>
@@ -241,7 +247,7 @@ export const PoseOverlay: React.FC<PoseOverlayProps> = ({
               <Image
                 source={{ uri: maskUri }}
                 resizeMode="contain"
-                style={{ width: maskBoxW, height: maskBoxH }}
+                style={{ width: maskBoxW, height: maskBoxH, tintColor: maskTint }}
               />
             </Animated.View>
           ) : (
@@ -256,6 +262,7 @@ export const PoseOverlay: React.FC<PoseOverlayProps> = ({
                 shapes={activeShapes}
                 dashed={effectiveMode !== 'formation'}
                 strokeWidthBoost={strokeBoost + (effectiveMode === 'angles' && pose.isCustom ? 0.4 : 0)}
+                strokeColor={accentColor}
               />
             </Animated.View>
           )}

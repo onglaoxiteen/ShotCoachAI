@@ -91,6 +91,10 @@ export interface PoseTemplate {
   imageAspect?: number;
   anglesShapes?: PoseJointPath[];
   formationShapes?: PoseJointPath[];
+  previewAnglesShapes?: PoseJointPath[];
+  previewFormationShapes?: PoseJointPath[];
+  previewViewBoxW?: number;
+  previewViewBoxH?: number;
   defaultRenderMode?: PoseRenderMode;
   personCount?: number;
   tags?: string[];

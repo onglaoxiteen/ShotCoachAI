@@ -161,6 +161,10 @@ export async function saveCustomPose(params: {
   sketchTempUri?: string;
   anglesShapes: PoseJointPath[];
   formationShapes: PoseJointPath[];
+  previewAnglesShapes?: PoseJointPath[];
+  previewFormationShapes?: PoseJointPath[];
+  previewViewBoxW?: number;
+  previewViewBoxH?: number;
   defaultRenderMode: PoseRenderMode;
   tags?: string[];
 }): Promise<PoseTemplate> {
@@ -204,6 +208,10 @@ export async function saveCustomPose(params: {
     imageAspect: params.imageAspect,
     anglesShapes: params.anglesShapes,
     formationShapes: params.formationShapes,
+    previewAnglesShapes: params.previewAnglesShapes,
+    previewFormationShapes: params.previewFormationShapes,
+    previewViewBoxW: params.previewViewBoxW,
+    previewViewBoxH: params.previewViewBoxH,
     defaultRenderMode: params.defaultRenderMode,
     createdAt: new Date().toISOString(),
   };

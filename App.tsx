@@ -37,7 +37,12 @@ import { HorizonLevel } from './src/components/HorizonLevel';
 import { PoseOverlay } from './src/components/PoseOverlay';
 import { DotScanOverlay } from './src/components/DotScanOverlay';
 import { ARComposeOverlay } from './src/components/ARComposeOverlay';
-import { LiveVisionOverlay, VisionStatusPill } from './src/components/LiveVisionOverlay';
+import {
+  HandsFreeBannerState,
+  LiveVisionOverlay,
+  VisionStatusPill,
+} from './src/components/LiveVisionOverlay';
+import { evaluateLivePoseMatch } from './src/services/poseMatcher';
 import { SubjectDrawOverlay, SubjectSelectIcon } from './src/components/SubjectDrawOverlay';
 import { FocusReticle } from './src/components/FocusReticle';
 import { ComposeBottomStrip } from './src/components/ComposeBottomStrip';
@@ -207,6 +212,7 @@ function ShotCoachMainApp() {
   const [showVisionGuides, setShowVisionGuides] = useState(true);
   const [trackedSubject, setTrackedSubject] = useState<VisionTrackedSubject | null>(null);
   const latestTelemetryRef = useRef<VisionTelemetryPayload | null>(null);
+  const latestTelemetryTimestampRef = useRef<number>(0);
   const [zoomMultiplier, setZoomMultiplier] = useState<number>(1.0);
   const preComposeZoomRef = useRef<number>(1.0);
   const [autofocusMode, setAutofocusMode] = useState<FocusMode>('off');
@@ -242,6 +248,14 @@ function ShotCoachMainApp() {
   const [savedPoseTags, setSavedPoseTags] = useState<string[]>([]);
   const [showAddPoseModal, setShowAddPoseModal] = useState(false);
   const [poseMirrored, setPoseMirrored] = useState(false);
+  const [handsFreeEnabled, setHandsFreeEnabled] = useState(false);
+  const [handsFreeBanner, setHandsFreeBanner] = useState<HandsFreeBannerState | null>(null);
+  const handsFreeAnchorRef = useRef<{ x: number; y: number } | null>(null);
+  const handsFreeLockMsRef = useRef(0);
+  const handsFreeLastTickRef = useRef(0);
+  const handsFreeCooldownUntilRef = useRef(0);
+  const handsFreeShootingRef = useRef(false);
+  const handsFreeHalfTickedRef = useRef(false);
   const [viewportSize, setViewportSize] = useState({ width: 0, height: 0 });
   const [viewSize, setViewSize] = useState({ width: 0, height: 0 });
 
@@ -257,7 +271,9 @@ function ShotCoachMainApp() {
   const isComposeMode = composePhase !== 'idle';
   const cameraActive =
     activeTab === 'camera' && !showPosePicker && !showAddPoseModal;
-  const sensors = useCameraSensors(cameraActive && (settings.showHorizon || isComposeMode));
+  const sensors = useCameraSensors(
+    cameraActive && (settings.showHorizon || isComposeMode || Boolean(activePoseId)),
+  );
   const activePose = useMemo(
     () =>
       (activePoseId ? customPoses.find((p) => p.id === activePoseId) : undefined) ??
@@ -506,6 +522,7 @@ function ShotCoachMainApp() {
         return;
       }
       latestTelemetryRef.current = payload;
+      latestTelemetryTimestampRef.current = Date.now();
       setVisionTelemetry(payload);
       setTrackedSubject(payload.trackedSubject ?? null);
     },
@@ -1088,6 +1105,162 @@ function ShotCoachMainApp() {
     tasteProfile,
   ]);
 
+  // Turn off Hands-free automatically when user clears the active pose
+  useEffect(() => {
+    if (!activePose && handsFreeEnabled) {
+      setHandsFreeEnabled(false);
+    }
+    handsFreeLockMsRef.current = 0;
+    handsFreeHalfTickedRef.current = false;
+    handsFreeAnchorRef.current = null;
+  }, [activePose, handsFreeEnabled]);
+
+  // Real-time Hands-free Capture loop: matches live ANE skeleton to active pose + requires !eyesClosed
+  useEffect(() => {
+    if (
+      !handsFreeEnabled ||
+      !activePose ||
+      !cameraActive ||
+      isComposeMode ||
+      !IS_NATIVE_VISION_AVAILABLE
+    ) {
+      handsFreeLockMsRef.current = 0;
+      handsFreeLastTickRef.current = 0;
+      handsFreeHalfTickedRef.current = false;
+      setHandsFreeBanner(null);
+      return;
+    }
+
+    const LOCK_DURATION_MS = 1100;
+    const COOLDOWN_MS = 3800;
+
+    const tick = () => {
+      const now = Date.now();
+      if (countdown !== null || handsFreeShootingRef.current) return;
+
+      if (now < handsFreeCooldownUntilRef.current) {
+        handsFreeLockMsRef.current = 0;
+        handsFreeHalfTickedRef.current = false;
+        handsFreeLastTickRef.current = now;
+        setHandsFreeBanner({
+          score: 100,
+          lockProgress: 1,
+          cooldownActive: true,
+          tone: 'locked',
+          hint: 'Đã tự chụp',
+        });
+        return;
+      }
+
+      const freshTelemetry =
+        now - latestTelemetryTimestampRef.current <= 1600
+          ? latestTelemetryRef.current
+          : null;
+
+      const evalRes = evaluateLivePoseMatch({
+        pose: activePose,
+        telemetry: freshTelemetry,
+        stageWidth: viewSize.width,
+        stageHeight: viewSize.height,
+        mirrored: poseMirrored,
+        renderModeOverride: activePoseRenderMode,
+        deviceOrientation: sensors.deviceOrientation,
+        prevAnchor: handsFreeAnchorRef.current,
+      });
+      handsFreeAnchorRef.current = evalRes.anchor;
+
+      const dt =
+        handsFreeLastTickRef.current > 0
+          ? Math.min(280, Math.max(40, now - handsFreeLastTickRef.current))
+          : 150;
+      handsFreeLastTickRef.current = now;
+
+      if (evalRes.isReadyToLock) {
+        handsFreeLockMsRef.current = Math.min(
+          LOCK_DURATION_MS,
+          handsFreeLockMsRef.current + dt,
+        );
+        if (
+          handsFreeLockMsRef.current >= LOCK_DURATION_MS * 0.5 &&
+          !handsFreeHalfTickedRef.current
+        ) {
+          handsFreeHalfTickedRef.current = true;
+          Haptics.selectionAsync().catch(() => {});
+        }
+      } else if (evalRes.eyesClosed) {
+        // Gentle decay during a natural blink — never triggers shutter while eyes are closed
+        handsFreeLockMsRef.current = Math.max(0, handsFreeLockMsRef.current - dt * 0.5);
+      } else {
+        handsFreeLockMsRef.current = Math.max(0, handsFreeLockMsRef.current - dt * 1.35);
+        if (handsFreeLockMsRef.current < 260) {
+          handsFreeHalfTickedRef.current = false;
+        }
+      }
+
+      const lockProgress = Math.min(1, handsFreeLockMsRef.current / LOCK_DURATION_MS);
+
+      if (handsFreeLockMsRef.current >= LOCK_DURATION_MS && !evalRes.eyesClosed) {
+        handsFreeLockMsRef.current = 0;
+        handsFreeHalfTickedRef.current = false;
+        handsFreeCooldownUntilRef.current = now + COOLDOWN_MS;
+        handsFreeShootingRef.current = true;
+
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+        setHandsFreeBanner({
+          score: 100,
+          lockProgress: 1,
+          cooldownActive: true,
+          tone: 'locked',
+          hint: 'Đã tự chụp',
+        });
+
+        takePhotoNow()
+          .then(() => {
+            if (settings.voiceEnabled) {
+              Speech.speak('Đã chụp', { language: 'vi-VN', rate: 1.06 });
+            }
+          })
+          .finally(() => {
+            handsFreeShootingRef.current = false;
+          });
+        return;
+      }
+
+      setHandsFreeBanner({
+        score: evalRes.score,
+        lockProgress,
+        cooldownActive: false,
+        tone: evalRes.tone,
+        hint: evalRes.hint,
+      });
+    };
+
+    tick();
+    const timer = setInterval(tick, 150);
+    return () => clearInterval(timer);
+  }, [
+    activePose,
+    activePoseRenderMode,
+    cameraActive,
+    countdown,
+    handsFreeEnabled,
+    isComposeMode,
+    poseMirrored,
+    sensors.deviceOrientation,
+    settings.voiceEnabled,
+    takePhotoNow,
+    viewSize.height,
+    viewSize.width,
+  ]);
+
+  const poseOverlayAccentColor = useMemo(() => {
+    if (!handsFreeEnabled || !handsFreeBanner) return '#FFFFFF';
+    if (handsFreeBanner.cooldownActive || handsFreeBanner.tone === 'locked') return '#34D399';
+    if (handsFreeBanner.tone === 'eyes_closed') return '#FB7185';
+    if (handsFreeBanner.tone === 'warm') return '#F5C451';
+    return '#FFFFFF';
+  }, [handsFreeBanner, handsFreeEnabled]);
+
   const handleShutterPress = () => {
     if (countdown !== null || composePhase === 'scanning') return;
     if (timerSec === 0) {
@@ -1326,6 +1499,7 @@ function ShotCoachMainApp() {
                 mirrored={poseMirrored}
                 renderModeOverride={activePoseRenderMode}
                 deviceOrientation={sensors.deviceOrientation}
+                accentColor={poseOverlayAccentColor}
               />
 
               {IS_NATIVE_VISION_AVAILABLE && (
@@ -1337,6 +1511,7 @@ function ShotCoachMainApp() {
                   blurActive={aperture !== 'off'}
                   skeletonOpacity={settings.skeletonOpacity ?? 0.75}
                   showGuides={showVisionGuides}
+                  handsFreeBanner={handsFreeEnabled && activePose ? handsFreeBanner : null}
                 />
               )}
 
@@ -1536,6 +1711,41 @@ function ShotCoachMainApp() {
                           </Text>
                         </Pressable>
                       )}
+                      <Pressable
+                        style={[
+                          styles.miniAction,
+                          handsFreeEnabled && styles.miniActionHandsFreeActive,
+                        ]}
+                        onPress={() => {
+                          if (!IS_NATIVE_VISION_AVAILABLE) {
+                            Alert.alert(
+                              'Cần bản .ipa Native',
+                              'Tự chụp rảnh tay dùng chip Apple Vision Neural Engine trực tiếp trên iPhone (cài qua bản .ipa).',
+                            );
+                            return;
+                          }
+                          setHandsFreeEnabled((prev) => {
+                            const next = !prev;
+                            handsFreeCooldownUntilRef.current = 0;
+                            handsFreeLockMsRef.current = 0;
+                            handsFreeHalfTickedRef.current = false;
+                            if (next) {
+                              Haptics.notificationAsync(
+                                Haptics.NotificationFeedbackType.Success,
+                              ).catch(() => {});
+                            } else {
+                              Haptics.selectionAsync().catch(() => {});
+                            }
+                            return next;
+                          });
+                        }}
+                      >
+                        <Ionicons
+                          name={handsFreeEnabled ? 'hand-left' : 'hand-left-outline'}
+                          size={14}
+                          color={handsFreeEnabled ? '#34D399' : '#FFFFFF'}
+                        />
+                      </Pressable>
                       <Pressable style={styles.miniAction} onPress={() => setPoseMirrored((v) => !v)}>
                         <Ionicons name="swap-horizontal" size={15} color="#FFFFFF" />
                       </Pressable>
@@ -1559,6 +1769,7 @@ function ShotCoachMainApp() {
                         onPress={() => {
                           setActivePoseId(null);
                           setActivePoseRenderMode(null);
+                          setHandsFreeEnabled(false);
                         }}
                       >
                         <Ionicons name="close" size={15} color="#FB7185" />
@@ -2383,7 +2594,7 @@ const styles = StyleSheet.create({
   poseControlPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 5,
     backgroundColor: 'rgba(14,14,18,0.86)',
     borderRadius: 999,
     paddingLeft: 12,
@@ -2391,18 +2602,26 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
     borderWidth: 1,
     borderColor: 'rgba(245,196,81,0.35)',
+    maxWidth: '95%',
   },
   poseControlName: {
     color: '#FDE68A',
     fontSize: 12,
     fontWeight: '700',
-    maxWidth: 150,
+    maxWidth: 124,
+    flexShrink: 1,
   },
   miniAction: {
     paddingHorizontal: 7,
     paddingVertical: 4,
     borderRadius: 999,
     backgroundColor: 'rgba(255,255,255,0.12)',
+    borderWidth: 1,
+    borderColor: 'transparent',
+  },
+  miniActionHandsFreeActive: {
+    backgroundColor: 'rgba(16,185,129,0.22)',
+    borderColor: 'rgba(52,211,153,0.65)',
   },
   miniOpacityText: {
     color: '#FFFFFF',
