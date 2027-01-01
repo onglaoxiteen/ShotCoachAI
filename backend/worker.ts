@@ -883,6 +883,202 @@ Quy tắc trả lời:
       }
     }
 
+    // Reference Match endpoint ("Chụp giống ảnh mẫu"): fast flash-lite recipe extraction
+    if (request.method === 'POST' && url.pathname === '/v1/reference-recipe') {
+      const guardResponse = guardAiEndpoint(request, env, corsOrigin);
+      if (guardResponse) return guardResponse;
+
+      if (!env.GEMINI_API_KEY) {
+        return jsonResponse({ error: 'Server missing GEMINI_API_KEY secret' }, 500, corsOrigin);
+      }
+
+      let refBody: {
+        image_base64?: string;
+        mime_type?: string;
+      };
+      try {
+        refBody = (await request.json()) as typeof refBody;
+      } catch {
+        return jsonResponse({ error: 'Invalid JSON body' }, 400, corsOrigin);
+      }
+
+      if (!refBody.image_base64 || typeof refBody.image_base64 !== 'string') {
+        return jsonResponse({ error: 'image_base64 is required' }, 400, corsOrigin);
+      }
+      if (refBody.image_base64.length > 2_500_000) {
+        return jsonResponse({ error: 'Image payload too large' }, 413, corsOrigin);
+      }
+
+      const refPrompt = `Bạn là chuyên gia phân tích ảnh mẫu (Reference Match) cho ứng dụng ShotCoach AI trên iPhone.
+Nhiệm vụ: Từ 1 bức ảnh mẫu người dùng muốn chụp theo, trích xuất công thức thiết lập máy ảnh + bố cục + tông màu ngắn gọn bằng tiếng Việt.
+
+Quy tắc:
+1. sceneName: Tên bối cảnh/phong cách ngắn gọn (3–5 chữ, vd: "Chân dung cafe nắng xiên").
+2. recommendedLens: "0.5x" | "1x" | "2x" | "3x" (ưu tiên "2x"/"3x" cho chân dung xoá phông, "1x" cho đời thường/toàn thân, "0.5x" cho góc rộng/kiến trúc).
+3. recommendedAperture: "off" | "f1.4" | "f2.0" | "f2.8" | "f4.0" | "f8.0".
+4. targetPitchDeg: Độ nghiêng máy ước lượng (-35 đến 35 độ; dương là ngước lên, âm là cúi xuống, 0 là ngang tầm).
+5. recommendedGrid: "thirds" | "golden" | "diagonal" | "off".
+6. subjectBox: Khung chủ thể chính theo hệ toạ độ 0..1000 { xmin, ymin, xmax, ymax }.
+7. lightingTip: 1 câu ngắn hướng dẫn chọn ánh sáng giống ảnh mẫu (<= 16 chữ).
+8. poseTip: 1 câu ngắn hướng dẫn tạo dáng giống ảnh mẫu (<= 16 chữ).
+9. filterLabel: Tên tông màu tham chiếu (2–4 chữ, vd: "Ấm film nhẹ", "Hàn Quốc dịu").
+10. filterParams: { warmth (-0.3..0.3), exposure (-0.25..0.25), contrast (0.85..1.25), saturation (0.75..1.25), fade (0..0.18), tint (-0.12..0.12) }.`;
+
+      const refSchema = {
+        type: 'OBJECT',
+        required: [
+          'sceneName',
+          'recommendedLens',
+          'recommendedAperture',
+          'targetPitchDeg',
+          'recommendedGrid',
+          'subjectBox',
+          'lightingTip',
+          'poseTip',
+          'filterLabel',
+          'filterParams',
+        ],
+        properties: {
+          sceneName: { type: 'STRING' },
+          recommendedLens: { type: 'STRING', enum: ['0.5x', '1x', '2x', '3x'] },
+          recommendedAperture: { type: 'STRING', enum: ['off', 'f1.4', 'f2.0', 'f2.8', 'f4.0', 'f8.0'] },
+          targetPitchDeg: { type: 'NUMBER' },
+          recommendedGrid: { type: 'STRING', enum: ['thirds', 'golden', 'diagonal', 'off'] },
+          subjectBox: {
+            type: 'OBJECT',
+            required: ['xmin', 'ymin', 'xmax', 'ymax'],
+            properties: {
+              xmin: { type: 'NUMBER' },
+              ymin: { type: 'NUMBER' },
+              xmax: { type: 'NUMBER' },
+              ymax: { type: 'NUMBER' },
+            },
+          },
+          lightingTip: { type: 'STRING' },
+          poseTip: { type: 'STRING' },
+          filterLabel: { type: 'STRING' },
+          filterParams: {
+            type: 'OBJECT',
+            required: ['warmth', 'exposure', 'contrast', 'saturation', 'fade', 'tint'],
+            properties: {
+              warmth: { type: 'NUMBER' },
+              exposure: { type: 'NUMBER' },
+              contrast: { type: 'NUMBER' },
+              saturation: { type: 'NUMBER' },
+              fade: { type: 'NUMBER' },
+              tint: { type: 'NUMBER' },
+            },
+          },
+        },
+      };
+
+      const refModels = Array.from(
+        new Set([
+          env.AI_MODEL || 'gemini-3.5-flash-lite',
+          'gemini-3.1-flash-lite',
+          'gemini-2.5-flash-lite',
+        ]),
+      );
+
+      const refResult = await callGeminiJson({
+        apiKey: env.GEMINI_API_KEY,
+        models: refModels,
+        timeoutMs: 18000,
+        requestBody: JSON.stringify({
+          contents: [
+            {
+              role: 'user',
+              parts: [
+                { text: refPrompt },
+                {
+                  inlineData: {
+                    mimeType: refBody.mime_type || 'image/jpeg',
+                    data: refBody.image_base64,
+                  },
+                },
+              ],
+            },
+          ],
+          generationConfig: {
+            responseMimeType: 'application/json',
+            responseSchema: refSchema,
+          },
+        }),
+      });
+
+      if (!refResult.ok) {
+        return jsonResponse(
+          { error: 'Upstream AI error', status: refResult.status, detail: refResult.detail },
+          502,
+          corsOrigin,
+        );
+      }
+
+      try {
+        const parsed = JSON.parse(refResult.rawText) as Record<string, unknown>;
+        const rawBox = (parsed.subjectBox ?? {}) as Record<string, unknown>;
+        const rawFilter = (parsed.filterParams ?? {}) as Record<string, unknown>;
+        const clampNum = (v: unknown, min: number, max: number, fb: number) =>
+          typeof v === 'number' && Number.isFinite(v) ? Math.max(min, Math.min(max, v)) : fb;
+
+        return jsonResponse(
+          {
+            sceneName: typeof parsed.sceneName === 'string' ? parsed.sceneName.trim() : 'Theo ảnh mẫu',
+            recommendedLens:
+              parsed.recommendedLens === '0.5x' ||
+              parsed.recommendedLens === '1x' ||
+              parsed.recommendedLens === '2x' ||
+              parsed.recommendedLens === '3x'
+                ? parsed.recommendedLens
+                : '1x',
+            recommendedAperture:
+              parsed.recommendedAperture === 'off' ||
+              parsed.recommendedAperture === 'f1.4' ||
+              parsed.recommendedAperture === 'f2.0' ||
+              parsed.recommendedAperture === 'f2.8' ||
+              parsed.recommendedAperture === 'f4.0' ||
+              parsed.recommendedAperture === 'f8.0'
+                ? parsed.recommendedAperture
+                : 'f2.8',
+            targetPitchDeg: Math.round(clampNum(parsed.targetPitchDeg, -35, 35, 0)),
+            recommendedGrid:
+              parsed.recommendedGrid === 'thirds' ||
+              parsed.recommendedGrid === 'golden' ||
+              parsed.recommendedGrid === 'diagonal' ||
+              parsed.recommendedGrid === 'off'
+                ? parsed.recommendedGrid
+                : 'thirds',
+            subjectBox: {
+              xmin: Math.round(clampNum(rawBox.xmin, 0, 900, 220)),
+              ymin: Math.round(clampNum(rawBox.ymin, 0, 900, 120)),
+              xmax: Math.round(clampNum(rawBox.xmax, 100, 1000, 780)),
+              ymax: Math.round(clampNum(rawBox.ymax, 100, 1000, 920)),
+            },
+            lightingTip: typeof parsed.lightingTip === 'string' ? parsed.lightingTip.trim() : '',
+            poseTip: typeof parsed.poseTip === 'string' ? parsed.poseTip.trim() : '',
+            filterLabel: typeof parsed.filterLabel === 'string' ? parsed.filterLabel.trim() : 'Tông ảnh mẫu',
+            filterParams: {
+              warmth: Number(clampNum(rawFilter.warmth, -0.3, 0.3, 0).toFixed(3)),
+              exposure: Number(clampNum(rawFilter.exposure, -0.25, 0.25, 0).toFixed(3)),
+              contrast: Number(clampNum(rawFilter.contrast, 0.85, 1.25, 1).toFixed(3)),
+              saturation: Number(clampNum(rawFilter.saturation, 0.75, 1.25, 1).toFixed(3)),
+              fade: Number(clampNum(rawFilter.fade, 0, 0.18, 0).toFixed(3)),
+              tint: Number(clampNum(rawFilter.tint, -0.12, 0.12, 0).toFixed(3)),
+            },
+            model_used: refResult.modelUsed,
+          },
+          200,
+          corsOrigin,
+        );
+      } catch {
+        return jsonResponse(
+          { error: 'AI returned non-JSON text', preview: refResult.rawText.slice(0, 200) },
+          502,
+          corsOrigin,
+        );
+      }
+    }
+
     // Main AI Coach endpoint
     if (request.method !== 'POST' || url.pathname !== '/v1/coach') {
       return jsonResponse({ error: 'Not found' }, 404, corsOrigin);

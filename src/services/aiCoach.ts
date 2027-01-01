@@ -8,6 +8,7 @@ import {
 import { POSE_CATALOG } from '../data/poseCatalog';
 import { getTopTopics } from './tasteProfile';
 import {
+  ActiveShotRecipe,
   AICoachResult,
   AIFilterRecommendation,
   AperturePreset,
@@ -18,6 +19,7 @@ import {
   NormalizedPoint,
   PhotographerProfile,
   PoseTemplate,
+  ReferenceRecipeResult,
   RubricBreakdown,
   ScoringDebugInfo,
   SkillsBundle,
@@ -900,4 +902,152 @@ export async function generatePoseGuideWithAI(params: {
   } finally {
     clearTimeout(timeout);
   }
+}
+
+export function lensToZoomMultiplier(lens: ReferenceRecipeResult['recommendedLens']): number {
+  if (lens === '0.5x') return 0.5;
+  if (lens === '2x') return 2.0;
+  if (lens === '3x') return 3.0;
+  return 1.0;
+}
+
+/**
+ * Calls POST /v1/reference-recipe (Cloud flash-lite) to extract lens, aperture,
+ * pitch angle, grid, tips, and reference color filter parameters from a sample photo.
+ */
+export async function analyzeReferencePhotoRecipe(params: {
+  imageUri: string;
+  proxyUrl: string;
+  appKey?: string;
+}): Promise<ReferenceRecipeResult> {
+  const trimmedUrl = params.proxyUrl.trim().replace(/\/+$/, '');
+  if (!trimmedUrl) {
+    throw new Error('Chưa cấu hình URL Cloudflare Worker trong tab "Tôi".');
+  }
+
+  const imageBase64 = await compressFrameForAI(params.imageUri);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 24000);
+
+  try {
+    const response = await fetch(`${trimmedUrl}/v1/reference-recipe`, {
+      method: 'POST',
+      headers: buildAiRequestHeaders(params.appKey),
+      body: JSON.stringify({
+        image_base64: imageBase64,
+        mime_type: 'image/jpeg',
+      }),
+      signal: controller.signal,
+    });
+
+    if (!response.ok) {
+      const errorText = await response.text().catch(() => '');
+      let parsedError = '';
+      if (errorText.trim().startsWith('{')) {
+        try {
+          const errObj = JSON.parse(errorText) as { error?: unknown };
+          if (typeof errObj.error === 'string') parsedError = errObj.error;
+        } catch {
+          // ignore
+        }
+      }
+      if (response.status === 404) {
+        throw new Error(
+          'Worker chưa cập nhật endpoint /v1/reference-recipe. Vui lòng chạy `npx wrangler deploy`.',
+        );
+      }
+      throw new Error(
+        parsedError || `Máy chủ AI trả lỗi (${response.status}). Vui lòng thử lại.`,
+      );
+    }
+
+    const data = (await response.json()) as Record<string, unknown>;
+    const rawLens = String(data.recommendedLens ?? '1x');
+    const recommendedLens: ReferenceRecipeResult['recommendedLens'] =
+      rawLens === '0.5x' || rawLens === '2x' || rawLens === '3x' ? rawLens : '1x';
+    const recommendedAperture = normalizeAperture(data.recommendedAperture, 'f2.8');
+    const rawGrid = String(data.recommendedGrid ?? 'thirds');
+    const recommendedGrid: GridMode =
+      rawGrid === 'thirds' || rawGrid === 'golden' || rawGrid === 'diagonal' || rawGrid === 'off'
+        ? rawGrid
+        : 'thirds';
+    const targetPitchDeg =
+      typeof data.targetPitchDeg === 'number' && Number.isFinite(data.targetPitchDeg)
+        ? Math.round(clamp(data.targetPitchDeg, -35, 35))
+        : 0;
+    const rawFilter = (data.filterParams ?? {}) as Record<string, unknown>;
+
+    return {
+      sceneName:
+        typeof data.sceneName === 'string' && data.sceneName.trim()
+          ? data.sceneName.trim()
+          : 'Theo ảnh mẫu',
+      recommendedLens,
+      recommendedAperture,
+      targetPitchDeg,
+      recommendedGrid,
+      subjectBox: normalizeBox(data.subjectBox, { xmin: 220, ymin: 120, xmax: 780, ymax: 920 }),
+      lightingTip: typeof data.lightingTip === 'string' ? data.lightingTip.trim() : '',
+      poseTip: typeof data.poseTip === 'string' ? data.poseTip.trim() : '',
+      filterLabel:
+        typeof data.filterLabel === 'string' && data.filterLabel.trim()
+          ? data.filterLabel.trim()
+          : 'Tông ảnh mẫu',
+      filterParams: {
+        warmth: typeof rawFilter.warmth === 'number' ? clamp(rawFilter.warmth, -0.3, 0.3) : 0,
+        exposure: typeof rawFilter.exposure === 'number' ? clamp(rawFilter.exposure, -0.25, 0.25) : 0,
+        contrast: typeof rawFilter.contrast === 'number' ? clamp(rawFilter.contrast, 0.85, 1.25) : 1,
+        saturation:
+          typeof rawFilter.saturation === 'number' ? clamp(rawFilter.saturation, 0.75, 1.25) : 1,
+        fade: typeof rawFilter.fade === 'number' ? clamp(rawFilter.fade, 0, 0.18) : 0,
+        tint: typeof rawFilter.tint === 'number' ? clamp(rawFilter.tint, -0.12, 0.12) : 0,
+      },
+      modelUsed: typeof data.model_used === 'string' ? data.model_used : undefined,
+    };
+  } catch (err) {
+    if (
+      err instanceof Error &&
+      (err.name === 'AbortError' || err.message.toLowerCase().includes('cancel'))
+    ) {
+      throw new Error('Kết nối AI quá 24 giây. Vui lòng thử lại.');
+    }
+    throw err;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+/**
+ * Builds an ActiveShotRecipe combining Cloud reference analysis with an optional
+ * 1:1 on-device extracted pose overlay.
+ */
+export function buildRecipeFromReference(params: {
+  recipe: ReferenceRecipeResult;
+  poseId: string | null;
+  poseLabel?: string;
+}): ActiveShotRecipe {
+  const { recipe, poseId, poseLabel } = params;
+  return {
+    source: 'reference_match',
+    sceneName: recipe.sceneName,
+    poseId,
+    poseLabel: poseLabel ?? recipe.sceneName,
+    recommendedLens: recipe.recommendedLens,
+    recommendedZoom: lensToZoomMultiplier(recipe.recommendedLens),
+    recommendedAperture: recipe.recommendedAperture,
+    recommendedGrid: recipe.recommendedGrid,
+    targetPitchDeg: recipe.targetPitchDeg,
+    lightingTip: recipe.lightingTip,
+    poseTip: recipe.poseTip,
+    filterRecommendation: {
+      name: recipe.filterLabel || 'Tông ảnh mẫu',
+      reason: `Lấy tông tham chiếu từ "${recipe.sceneName}"`,
+      brightness: clamp(recipe.filterParams.exposure, -0.25, 0.25),
+      contrast: clamp(recipe.filterParams.contrast, 0.8, 1.35),
+      saturation: clamp(recipe.filterParams.saturation, 0.6, 1.35),
+      warmth: clamp(recipe.filterParams.warmth, -0.2, 0.2),
+      fade: clamp(recipe.filterParams.fade, 0, 0.18),
+    },
+    createdAt: new Date().toISOString(),
+  };
 }

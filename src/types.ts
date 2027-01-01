@@ -265,6 +265,27 @@ export interface ActiveShotRecipe {
   createdAt: string;
 }
 
+export interface ReferenceRecipeResult {
+  sceneName: string;
+  recommendedLens: RecommendedLens;
+  recommendedAperture: AperturePreset;
+  targetPitchDeg: number;
+  recommendedGrid: GridMode;
+  subjectBox: NormalizedBox;
+  lightingTip: string;
+  poseTip: string;
+  filterLabel: string;
+  filterParams: {
+    warmth: number;
+    exposure: number;
+    contrast: number;
+    saturation: number;
+    fade: number;
+    tint: number;
+  };
+  modelUsed?: string;
+}
+
 export interface TasteProfile {
   shotCounts: Partial<Record<ContextHint, number>>;
   savedCounts: Partial<Record<ContextHint, number>>;
