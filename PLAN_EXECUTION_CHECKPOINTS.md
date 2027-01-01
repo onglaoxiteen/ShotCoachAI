@@ -39,7 +39,7 @@
 | :--- | :--- | :---: | :---: | :--- |
 | **Phase 0** | Gộp nhánh `main`, Rate-limit Worker & Khung Unit Test | 3 | ✅ Hoàn thành | `CP-0.1` (`15b7b75`), `CP-0.2` (`b1b8092`), `CP-0.3` (`12de620`) |
 | **Phase 1** | Nối `Custom Pose + #tag` với AI, Luồng `ShotRecipe` liên tục & Auto Face AF/AE | 4 | ✅ Hoàn thành | `CP-1.1` (`54130c9`), `CP-1.2` (`d0563a5`), `CP-1.3` (`8fe11e4`), `CP-1.4` (`47f6453`) |
-| **Phase 2** | Tách gọn `App.tsx` (~3.000 dòng) thành 3 Custom Hooks | 3 | 🔄 Đang chạy | Bắt đầu từ `CP-2.1` |
+| **Phase 2** | Tách gọn `App.tsx` (~3.000 dòng) thành 3 Custom Hooks | 3 | 🔄 Đang chạy | Hoàn thành `CP-2.1` (`2fb979f`) |
 | **Phase 3** | Auto-category 0ms, AI tạo `steps[]` & Tag (`Flash`), Khớp vùng & On-Device Audit | 4 | ⏳ Chưa bắt đầu | Tích hợp biên soạn hướng dẫn 3 bước |
 | **Phase 4** | Tính năng "Wow": Reference Match ("Chụp giống ảnh mẫu") & Pose Pack JSON | 3 | ⏳ Chưa bắt đầu | Hội tụ toàn bộ sức mạnh Hybrid AI |
 | **Phase 5** | Tổng kiểm tra, Deploy Worker & Xuất IPA nghiệm thu trên iPhone 14 Pro Max | 2 | ⏳ Chưa bắt đầu | Chỉ xuất IPA khi có lệnh của user |
@@ -117,11 +117,11 @@
 
 ### Phase 2 — Tách gọn `App.tsx` thành Custom Hooks dễ bảo trì
 
-- [ ] **`CP-2.1` — Tách hook `src/hooks/useHandsFreeCapture.ts`**
+- [x] **`CP-2.1` — Tách hook `src/hooks/useHandsFreeCapture.ts`**
   - **File:** `src/hooks/useHandsFreeCapture.ts`, `App.tsx`.
   - **Nội dung:** Di chuyển toàn bộ state, refs và vòng lặp `150ms` của Tự chụp rảnh tay (`handsFreeEnabled`, `handsFreeBanner`, `poseOverlayAccentColor`, đếm khoá `1.1s`, kiểm tra `!eyesClosed`, giọng báo `"Đã chụp"`, cooldown `3.8s`) sang hook độc lập.
   - **Kiểm chứng:** `npx tsc --noEmit` & `npm test` pass; hành vi giữ nguyên 100%.
-  - **Commit / Ghi chú:** `_chưa thực hiện_`
+  - **Commit / Ghi chú:** `2fb979f` — Tách `useHandsFreeCapture` + helper `toggleHandsFree`.
 
 - [ ] **`CP-2.2` — Tách hook `src/hooks/useStageGestures.ts`**
   - **File:** `src/hooks/useStageGestures.ts`, `App.tsx`.
