@@ -37,8 +37,8 @@
 
 | Phase | Hạng mục chính | Số CP | Trạng thái | Ghi chú / Commit gần nhất |
 | :--- | :--- | :---: | :---: | :--- |
-| **Phase 0** | Gộp nhánh `main`, Rate-limit Worker & Khung Unit Test | 3 | 🔄 Đang chạy | Hoàn thành `CP-0.1`, `CP-0.2` (`b1b8092`) |
-| **Phase 1** | Nối `Custom Pose + #tag` với AI, Luồng `ShotRecipe` liên tục & Auto Face AF/AE | 4 | ⏳ Chưa bắt đầu | Ưu tiên tác động thực chiến cao nhất |
+| **Phase 0** | Gộp nhánh `main`, Rate-limit Worker & Khung Unit Test | 3 | ✅ Hoàn thành | `CP-0.1` (`15b7b75`), `CP-0.2` (`b1b8092`), `CP-0.3` (`12de620`) |
+| **Phase 1** | Nối `Custom Pose + #tag` với AI, Luồng `ShotRecipe` liên tục & Auto Face AF/AE | 4 | 🔄 Đang chạy | Bắt đầu từ `CP-1.1` |
 | **Phase 2** | Tách gọn `App.tsx` (~3.000 dòng) thành 3 Custom Hooks | 3 | ⏳ Chưa bắt đầu | Giữ nền code sạch trước khi mở rộng |
 | **Phase 3** | Auto-category 0ms, AI tạo `steps[]` & Tag (`Flash`), Khớp vùng & On-Device Audit | 4 | ⏳ Chưa bắt đầu | Tích hợp biên soạn hướng dẫn 3 bước |
 | **Phase 4** | Tính năng "Wow": Reference Match ("Chụp giống ảnh mẫu") & Pose Pack JSON | 3 | ⏳ Chưa bắt đầu | Hội tụ toàn bộ sức mạnh Hybrid AI |
@@ -63,13 +63,13 @@
   - **Kiểm chứng:** `npx tsc --noEmit` pass; ghi chú nhắc deploy Worker (`npx wrangler deploy`).
   - **Commit / Ghi chú:** `b1b8092` — Thêm `guardAiEndpoint` (25 req/phút/IP + soft `x-app-key` tương thích ngược), nhắc chạy `npx wrangler deploy`.
 
-- [ ] **`CP-0.3` — Thiết lập khung Unit Test nhẹ (`node --test`) cho các hàm lõi**
+- [x] **`CP-0.3` — Thiết lập khung Unit Test nhẹ (`node --test`) cho các hàm lõi**
   - **File:** `package.json` (script `"test"`), `src/services/__tests__/poseMatcher.test.ts`, `src/services/__tests__/scoringAndNormalize.test.ts`.
   - **Nội dung:** Dùng trình chạy test tích hợp sẵn của Node 22 (không cài thêm thư viện nặng làm phình `node_modules`) để kiểm thử:
     1. `computeWeightedScore` theo trọng số từng `PhotographerProfile`.
     2. `evaluateLivePoseMatch` (trường hợp khớp dáng + mở mắt, trường hợp khớp dáng nhưng `eyesClosed: true` phải chặn `isReadyToLock`, trường hợp xoay ngang `landscapeLeft`/`landscapeRight` và `poseScale`).
   - **Kiểm chứng:** `npm test` và `npx tsc --noEmit` pass 100%.
-  - **Commit / Ghi chú:** `_chưa thực hiện_`
+  - **Commit / Ghi chú:** `12de620` — 13/13 unit tests pass trên Node 22 không cài thêm package ngoài.
 
 ---
 
