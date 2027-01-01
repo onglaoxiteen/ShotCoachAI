@@ -38,7 +38,7 @@
 | Phase | Hạng mục chính | Số CP | Trạng thái | Ghi chú / Commit gần nhất |
 | :--- | :--- | :---: | :---: | :--- |
 | **Phase 0** | Gộp nhánh `main`, Rate-limit Worker & Khung Unit Test | 3 | ✅ Hoàn thành | `CP-0.1` (`15b7b75`), `CP-0.2` (`b1b8092`), `CP-0.3` (`12de620`) |
-| **Phase 1** | Nối `Custom Pose + #tag` với AI, Luồng `ShotRecipe` liên tục & Auto Face AF/AE | 4 | 🔄 Đang chạy | Bắt đầu từ `CP-1.1` |
+| **Phase 1** | Nối `Custom Pose + #tag` với AI, Luồng `ShotRecipe` liên tục & Auto Face AF/AE | 4 | 🔄 Đang chạy | Hoàn thành `CP-1.1` (`54130c9`) |
 | **Phase 2** | Tách gọn `App.tsx` (~3.000 dòng) thành 3 Custom Hooks | 3 | ⏳ Chưa bắt đầu | Giữ nền code sạch trước khi mở rộng |
 | **Phase 3** | Auto-category 0ms, AI tạo `steps[]` & Tag (`Flash`), Khớp vùng & On-Device Audit | 4 | ⏳ Chưa bắt đầu | Tích hợp biên soạn hướng dẫn 3 bước |
 | **Phase 4** | Tính năng "Wow": Reference Match ("Chụp giống ảnh mẫu") & Pose Pack JSON | 3 | ⏳ Chưa bắt đầu | Hội tụ toàn bộ sức mạnh Hybrid AI |
@@ -75,7 +75,7 @@
 
 ### Phase 1 — Nối dây `Pose ↔ Cloud AI ↔ Hands-free` & Auto Face AF/AE
 
-- [ ] **`CP-1.1` — Đưa `customPoses` + `#tag` vào `Pose Index` gửi cho Cloud AI**
+- [x] **`CP-1.1` — Đưa `customPoses` + `#tag` vào `Pose Index` gửi cho Cloud AI**
   - **File:** `src/services/aiCoach.ts`, `App.tsx`, `backend/worker.ts`.
   - **Nội dung:**
     - Truyền danh sách `customPoses` vào `analyzeCameraFrame`.
@@ -83,7 +83,7 @@
     - Tiền lọc ngay trên máy dựa vào số người/mặt từ `onDeviceVision` (ví dụ: cảnh 1 người thì ưu tiên dáng 1 người lên trước) và gửi tối đa ~25–30 ứng viên tốt nhất lên Worker.
     - Mở rộng `validPoseIds` trong `aiCoach.ts` bao gồm cả ID dáng tự thêm (`pose_custom_*`); cập nhật `IncomingPose` và `buildSystemPrompt` trong `backend/worker.ts` để hiển thị `#tag` cho Gemini chọn chính xác.
   - **Kiểm chứng:** `npx tsc --noEmit` & `npm test` pass.
-  - **Commit / Ghi chú:** `_chưa thực hiện_`
+  - **Commit / Ghi chú:** `54130c9` — Thêm `buildPoseCandidatesForAI`, hỗ trợ `pose_custom_*` + `#tag` trên cả Client & Worker.
 
 - [ ] **`CP-1.2` — Lớp `ShotRecipe` mỏng ở Client & Giữ mạch `AI Compose → Khung dáng → Hands-free`**
   - **File:** `src/types.ts`, `src/components/ComposeBottomStrip.tsx`, `src/components/CoachSuggestionSheet.tsx`, `App.tsx`.
