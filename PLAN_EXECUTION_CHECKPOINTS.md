@@ -24,12 +24,12 @@
 - **Chân dung người dùng chính:**
   1. **Ưu tiên số 1:** Cặp đôi / bạn bè chụp hộ nhau (giao diện khung ngắm tối giản, phản hồi thị giác im lặng cho người cầm máy).
   2. **Ưu tiên số 2 (bổ trợ):** Đặt máy tự chụp rảnh tay (`Hands-free Capture`) từ khoảng cách 2–3m.
-- **Chi phí & Tầng Cloud AI:** Giữ **100% trên dòng `flash-lite`** (`gemini-3.5-flash-lite` kèm chuỗi fallback sẵn có trong `backend/worker.ts`). Không dùng model lớn T2 đắt/chậm; giữ `responseSchema` của `/v1/coach` gọn nhẹ để không chạm ngưỡng timeout `18s`.
+- **Chi phí & Tầng Cloud AI:** Lúc chụp live (`/v1/coach`) giữ **100% trên `flash-lite`** (`gemini-3.5-flash-lite` kèm fallback, schema gọn nhẹ tránh timeout `18s`). Riêng tác vụ biên soạn/trích xuất hướng dẫn dáng (`/v1/pose-guide`, chỉ chạy 1 lần lúc tạo pose rồi lưu cứng vào `PoseTemplate.steps`) ưu tiên **`Gemini Flash` bản chuẩn** (`gemini-3.6-flash` / `gemini-2.5-flash`, fallback `flash-lite`) để câu hướng dẫn 3 bước tinh tế, tự nhiên mà không cần tới model lớn Pro.
 - **Bảo mật Worker thực tế:** Bật **Rate Limit theo IP** ngay trên Cloudflare Worker + header `x-app-key` nhẹ chống bot quét ngẫu nhiên (không khoá cứng CORS, không dùng Apple App Attest vì đang cài qua SideStore / tài khoản Apple ID miễn phí).
 - **Không gọi Cloud ngầm sau khi tự chụp:** Giữ chụp lưu Thư viện nháp 0 độ trễ, tuyệt đối không tự động gửi hàng loạt ảnh nháp lên Gemini chấm điểm nền. Thay bằng kiểm định ảnh **100% On-Device miễn phí** (`auditPhotoOnDeviceAsync` trên Apple Vision ANE) để gắn nhãn nhanh ảnh nhắm mắt / mờ rung / thiếu sáng.
-- **Thêm dáng mới (`AddCustomPoseModal`):** Mặc định giữ tách dáng 100% On-Device (~0.3s, offline) + tự suy luận `category` 0ms từ khớp xương ANE. Chỉ thêm **1 nút bấm tuỳ chọn `"✨ Gợi ý tag AI"`** (dùng `flash-lite` khi user chủ động bấm).
+- **Thêm & Biên soạn dáng mới (`AddCustomPoseModal` & Admin):** Mặc định giữ tách dáng 100% On-Device (~0.3s, offline) + tự suy luận `category` 0ms từ khớp xương ANE. Thêm nút tuỳ chọn **`"✨ AI Tạo hướng dẫn & Tag"`** (dùng `Gemini Flash`, gửi kèm khớp xương ANE) tự sinh tên dáng, `#tag` và **3 bước tạo dáng ngắn (`steps[]`: Thân/Chân → Tay/Đạo cụ → Mặt/Ánh nhìn)** cho phép sửa tay trước khi lưu; hiển thị `steps[]` trong modal xem nhanh ảnh mẫu kèm nút loa đọc 1 chạm.
 - **Phản hồi khớp dáng (`Live Coach`):** Không phát giọng nói TTS nhắc sửa từng khớp mỗi 2 giây ở nơi đông người, không nhồi luật góc 2D cứng (`maxDeltaDeg`) vào Skills JSON. Thay bằng **phản hồi màu sắc trực quan theo vùng (Đầu vs Thân/Tay)** trên `PoseOverlay`.
-- **Pose Pack & Học gu:** Pose Pack do Admin biên soạn hoặc nhập/xuất file `.json` (không cần hệ thống tài khoản user). Học gu (`tasteProfile.ts`) lưu **100% cục bộ trên máy**, không thu thập telemetry về server.
+- **Pose Pack & Học gu:** Pose Pack do Admin biên soạn hoặc nhập/xuất file `.json` (gồm cả `steps[]`, không cần hệ thống tài khoản user). Học gu (`tasteProfile.ts`) lưu **100% cục bộ trên máy**, không thu thập telemetry về server.
 
 ---
 
@@ -37,10 +37,10 @@
 
 | Phase | Hạng mục chính | Số CP | Trạng thái | Ghi chú / Commit gần nhất |
 | :--- | :--- | :---: | :---: | :--- |
-| **Phase 0** | Gộp nhánh `main`, Rate-limit Worker & Khung Unit Test | 3 | ⏳ Chưa bắt đầu | Đang ở `49ca4cb` (`feat/hybrid-ondevice-ipa`) |
+| **Phase 0** | Gộp nhánh `main`, Rate-limit Worker & Khung Unit Test | 3 | 🔄 Đang chạy | Bắt đầu từ `CP-0.1` |
 | **Phase 1** | Nối `Custom Pose + #tag` với AI, Luồng `ShotRecipe` liên tục & Auto Face AF/AE | 4 | ⏳ Chưa bắt đầu | Ưu tiên tác động thực chiến cao nhất |
 | **Phase 2** | Tách gọn `App.tsx` (~3.000 dòng) thành 3 Custom Hooks | 3 | ⏳ Chưa bắt đầu | Giữ nền code sạch trước khi mở rộng |
-| **Phase 3** | Auto-category 0ms, Nút `Gợi ý tag AI`, Khớp dáng theo vùng & On-Device Audit | 4 | ⏳ Chưa bắt đầu | Thực thi bộ giải pháp tối ưu Mục II |
+| **Phase 3** | Auto-category 0ms, AI tạo `steps[]` & Tag (`Flash`), Khớp vùng & On-Device Audit | 4 | ⏳ Chưa bắt đầu | Tích hợp biên soạn hướng dẫn 3 bước |
 | **Phase 4** | Tính năng "Wow": Reference Match ("Chụp giống ảnh mẫu") & Pose Pack JSON | 3 | ⏳ Chưa bắt đầu | Hội tụ toàn bộ sức mạnh Hybrid AI |
 | **Phase 5** | Tổng kiểm tra, Deploy Worker & Xuất IPA nghiệm thu trên iPhone 14 Pro Max | 2 | ⏳ Chưa bắt đầu | Chỉ xuất IPA khi có lệnh của user |
 
@@ -145,12 +145,14 @@
   - **Kiểm chứng:** Rà kỹ Swift types, `npx tsc --noEmit` pass.
   - **Commit / Ghi chú:** `_chưa thực hiện_`
 
-- [ ] **`CP-3.2` — Nút tuỳ chọn `"✨ Gợi ý tag AI"` dùng `flash-lite` trong `AddCustomPoseModal`**
-  - **File:** `backend/worker.ts`, `src/services/aiCoach.ts`, `src/components/AddCustomPoseModal.tsx`.
+- [ ] **`CP-3.2` — Nút tuỳ chọn `"✨ AI Tạo hướng dẫn & Tag"` dùng `Gemini Flash` (sinh 3 bước `steps[]` + `#tag`)**
+  - **File:** `src/types.ts`, `src/services/customPoseStore.ts`, `backend/worker.ts`, `src/services/aiCoach.ts`, `src/components/AddCustomPoseModal.tsx`, `src/components/PoseOverlay.tsx`.
   - **Nội dung:**
-    - Thêm route nhẹ `POST /v1/pose-tags` trên `worker.ts` (dùng `gemini-3.5-flash-lite`, schema siêu gọn `{ suggestedName, category, tags[], shortTip }` phản hồi ~1.5s).
-    - Trên `AddCustomPoseModal`, thêm nút nhỏ `"✨ Gợi ý tag AI"` cạnh ô nhập tag (chỉ gọi khi user chủ động bấm và tôn trọng `aiConsentAccepted`). Khi trả về sẽ tự gắn các chip `#tag` và gợi ý tên/mẹo ngắn nếu ô đang trống.
-  - **Kiểm chứng:** `npx tsc --noEmit` pass.
+    - Thêm trường `steps?: string[]` (3 bước ngắn: *1. Thân/Chân → 2. Tay/Đạo cụ → 3. Mặt/Ánh nhìn*) vào `PoseTemplate` và lưu bền vững trong `customPoseStore.ts`.
+    - Thêm route `POST /v1/pose-guide` trên `worker.ts`: ưu tiên model **`Gemini Flash` bản chuẩn** (`gemini-3.6-flash` / `gemini-2.5-flash`, fallback `gemini-3.5-flash-lite`), nhận ảnh nén kèm tóm tắt khớp xương/số người từ ANE, trả JSON gọn `{ suggestedName, category, tags[], shortTip, steps: [bước 1, bước 2, bước 3] }`.
+    - Trên `AddCustomPoseModal`: thêm nút `"✨ AI Tạo hướng dẫn & Tag"` (chỉ gọi khi bấm, tôn trọng `aiConsentAccepted`) tự điền tên, gắn `#tag`, mẹo ngắn và hiển thị 3 ô `steps[]` cho phép user/Admin chỉnh sửa câu chữ trước khi Lưu.
+    - Trên `PoseOverlay` (modal xem nhanh ảnh demo khi đi chụp): hiển thị rõ danh sách 3 bước `1 - 2 - 3` kèm nút loa đọc nhanh 1 chạm (`expo-speech` tiếng Việt).
+  - **Kiểm chứng:** `npx tsc --noEmit` & `npm test` pass.
   - **Commit / Ghi chú:** `_chưa thực hiện_`
 
 - [ ] **`CP-3.3` — Phản hồi khớp dáng im lặng theo vùng (Đầu vs Thân/Tay) trên `PoseOverlay`**
@@ -189,9 +191,9 @@
   - **Kiểm chứng:** `npx tsc --noEmit` pass.
   - **Commit / Ghi chú:** `_chưa thực hiện_`
 
-- [ ] **`CP-4.3` — Nhập / Xuất Gói Khung Dáng (`Pose Pack .json`)**
-  - **File:** `src/services/customPoseStore.ts`, `src/components/ProfileSettingsScreen.tsx` (hoặc `PosePickerModal.tsx`).
-  - **Nội dung:** Hỗ trợ xuất các dáng tự thêm (vector ANE + `#tag` + metadata) ra file `.json` và nhập gói `Pose Pack .json` do Admin biên soạn vào máy chỉ bằng 1 chạm chọn file (tương tự tính năng nhập file JSON Skills).
+- [ ] **`CP-4.3` — Nhập / Xuất Gói Khung Dáng (`Pose Pack .json`) kèm `steps[]`**
+  - **File:** `src/services/customPoseStore.ts`, `src/components/ProfileSettingsScreen.tsx` (hoặc `PosePickerModal.tsx`), `backend/adminHtml.ts` (công cụ hỗ trợ Admin biên soạn nhanh nếu cần).
+  - **Nội dung:** Hỗ trợ xuất các dáng tự thêm (vector ANE + `#tag` + 3 bước hướng dẫn `steps[]` + metadata) ra file `.json` và nhập gói `Pose Pack .json` do Admin biên soạn vào máy chỉ bằng 1 chạm chọn file (tương tự tính năng nhập file JSON Skills).
   - **Kiểm chứng:** `npx tsc --noEmit` & `npm test` pass.
   - **Commit / Ghi chú:** `_chưa thực hiện_`
 
