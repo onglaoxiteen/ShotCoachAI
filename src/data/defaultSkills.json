@@ -1,7 +1,7 @@
 {
-  "version": "2026.12.4",
-  "updatedAt": "2026-12-30T09:25:00Z",
-  "updatedBy": "hybrid-ondevice-v1.1",
+  "version": "2026.12.5",
+  "updatedAt": "2027-01-01T15:30:00Z",
+  "updatedBy": "hybrid-ondevice-v1.4",
   "trendNote": "Ưu tiên ánh sáng mềm tự nhiên, khoảnh khắc chân thực có cảm xúc, nền thoáng sạch tối giản, giữ chất liệu thật và tránh HDR gắt hoặc cắt cụt chủ thể.",
   "globalRubricRules": "Mỗi trục chấm thang 0–25. KHÔNG cho điểm cảm tính quanh 75. Phân hóa dứt khoát theo lỗi thực tế: 40–57 Cần chỉnh | 58–72 Khá ổn | 73–84 Khá đẹp | 85–96 Xuất sắc.",
   "profiles": [
@@ -35,7 +35,9 @@
         "background_clean": 25,
         "lighting": 25,
         "angle_pose": 25
-      }
+      },
+      "preferredPoseTags": ["đứng 1/3", "nghiêng mặt", "dạo phố"],
+      "preferredPoseIds": ["portrait_3_4_angle", "full_leg_extension", "seated_table_prop"]
     },
     {
       "id": "linh_portrait",
@@ -67,7 +69,9 @@
         "background_clean": 25,
         "lighting": 30,
         "angle_pose": 20
-      }
+      },
+      "preferredPoseTags": ["áo dài", "nghiêng mặt", "cầm hoa", "nắng", "quay lưng"],
+      "preferredPoseIds": ["portrait_3_4_angle", "portrait_chin_rest", "portrait_over_shoulder"]
     },
     {
       "id": "minh_fullbody",
@@ -99,7 +103,9 @@
         "background_clean": 15,
         "lighting": 25,
         "angle_pose": 35
-      }
+      },
+      "preferredPoseTags": ["áo dài", "dạo phố", "đứng 1/3", "biển", "nắng"],
+      "preferredPoseIds": ["full_leg_extension", "full_lean_wall", "dynamic_walk_candid"]
     },
     {
       "id": "nam_landscape",
@@ -131,7 +137,9 @@
         "background_clean": 15,
         "lighting": 30,
         "angle_pose": 20
-      }
+      },
+      "preferredPoseTags": ["biển", "du lịch", "quay lưng", "đứng 1/3"],
+      "preferredPoseIds": ["full_wide_scenery", "dynamic_walk_candid"]
     },
     {
       "id": "vy_cafe",
@@ -163,7 +171,9 @@
         "background_clean": 35,
         "lighting": 25,
         "angle_pose": 15
-      }
+      },
+      "preferredPoseTags": ["cafe", "ngồi ghế", "cầm ly"],
+      "preferredPoseIds": ["seated_table_prop", "seated_relaxed_cross", "portrait_chin_rest"]
     },
     {
       "id": "khoa_group",
@@ -195,7 +205,9 @@
         "background_clean": 15,
         "lighting": 25,
         "angle_pose": 30
-      }
+      },
+      "preferredPoseTags": ["cặp đôi", "nhóm", "biển", "dạo phố"],
+      "preferredPoseIds": ["couple_side_lean", "group_triangle_3", "group_row_4"]
     }
   ],
   "styles": [

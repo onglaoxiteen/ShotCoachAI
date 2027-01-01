@@ -168,5 +168,32 @@ describe('Normalization & Header Helpers', () => {
     });
     assert.equal(coupleCandidates[0]?.id, 'pose_custom_couple_beach');
     assert.equal(coupleCandidates[0]?.people, '2 người');
+
+    // Soft Skills <-> Pose link (CP-1.4): Vy Cafe profile boosts #cafe / #cầm ly poses over non-cafe custom poses
+    assert.equal(DEFAULT_SKILLS_BUNDLE.version, '2026.12.5');
+    const vyCafe = findProfileById(DEFAULT_SKILLS_BUNDLE, 'vy_cafe');
+    assert.ok(vyCafe.preferredPoseTags?.includes('cafe'));
+
+    const customStreetPose: PoseTemplate = {
+      id: 'pose_custom_street_walk',
+      name: 'Dạo phố cuối tuần',
+      shortTip: 'Bước nhẹ nhìn ngang',
+      category: 'travel',
+      peopleCount: '1 người',
+      recommendedLens: '1x',
+      recommendedAngle: 'eye_level',
+      shapes: [],
+      isCustom: true,
+      personCount: 1,
+      tags: ['dạo phố'],
+    };
+
+    const cafeProfileCandidates = buildPoseCandidatesForAI({
+      customPoses: [customStreetPose, customCafePose],
+      profile: vyCafe,
+      onDeviceVision: { face_count: 1 },
+      maxCandidates: 15,
+    });
+    assert.equal(cafeProfileCandidates[0]?.id, 'pose_custom_aodai_cafe');
   });
 });

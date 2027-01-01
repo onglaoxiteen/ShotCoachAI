@@ -137,6 +137,8 @@ export interface PhotographerProfile {
   aiCriteria: string;
   hardPenalties: string;
   rubricWeights: RubricBreakdown;
+  preferredPoseTags?: string[];
+  preferredPoseIds?: string[];
 }
 
 export interface StyleFilterParams {

@@ -216,6 +216,17 @@ export function renderAdminHtml(): string {
         <div style="margin-top:8px;"><label>Tiêu chí AI chấm & dẫn đường (aiCriteria)</label><textarea id="p_aiCriteria" oninput="updateField('aiCriteria', this.value)"></textarea></div>
         <div style="margin-top:8px;"><label>Luật trừ điểm cứng (hardPenalties)</label><textarea id="p_hardPenalties" oninput="updateField('hardPenalties', this.value)"></textarea></div>
 
+        <div class="grid2" style="margin-top:10px;">
+          <div>
+            <label>Tag dáng ưu tiên (preferredPoseTags, cách dấu phẩy)</label>
+            <input id="p_preferredPoseTags" placeholder="vd: cafe, ngồi ghế, cầm ly" oninput="updateCsvList('preferredPoseTags', this.value)" />
+          </div>
+          <div>
+            <label>ID dáng ưu tiên (preferredPoseIds, cách dấu phẩy)</label>
+            <input id="p_preferredPoseIds" placeholder="vd: seated_table_prop, portrait_chin_rest" oninput="updateCsvList('preferredPoseIds', this.value)" />
+          </div>
+        </div>
+
         <div style="margin-top:12px;">
           <label>Trọng số Rubric 4 trục (nên cộng đúng = 100): <strong id="weightSum" style="color:var(--teal);">100</strong></label>
           <div class="grid4">
@@ -321,6 +332,8 @@ function renderEditor() {
     if (el) el.value = p[k] ?? '';
   });
   document.getElementById('p_rules').value = (p.rules || []).join('\\n');
+  document.getElementById('p_preferredPoseTags').value = (p.preferredPoseTags || []).join(', ');
+  document.getElementById('p_preferredPoseIds').value = (p.preferredPoseIds || []).join(', ');
   const w = p.rubricWeights || { composition: 25, background_clean: 25, lighting: 25, angle_pose: 25 };
   document.getElementById('w_composition').value = w.composition;
   document.getElementById('w_background_clean').value = w.background_clean;
@@ -339,6 +352,9 @@ function refreshWeightSum() {
 
 function updateField(k, v) { bundle.profiles[activeIdx][k] = v; if (k === 'name' || k === 'role' || k === 'badgeColor') renderProfiles(); }
 function updateRules(v) { bundle.profiles[activeIdx].rules = v.split('\\n').map(s => s.trim()).filter(Boolean); }
+function updateCsvList(k, v) {
+  bundle.profiles[activeIdx][k] = v.split(',').map(s => s.trim().replace(/^#+/, '')).filter(Boolean);
+}
 function updateWeight(k, v) {
   bundle.profiles[activeIdx].rubricWeights[k] = Math.max(0, Math.min(100, parseInt(v || '0', 10)));
   refreshWeightSum();
@@ -367,7 +383,9 @@ function addProfile() {
     avoid: 'Lỗi cần tránh',
     aiCriteria: 'Tiêu chí đánh giá cho AI',
     hardPenalties: 'Luật trừ điểm cứng',
-    rubricWeights: { composition: 25, background_clean: 25, lighting: 25, angle_pose: 25 }
+    rubricWeights: { composition: 25, background_clean: 25, lighting: 25, angle_pose: 25 },
+    preferredPoseTags: [],
+    preferredPoseIds: []
   });
   activeIdx = bundle.profiles.length - 1;
   renderProfiles(); renderEditor();

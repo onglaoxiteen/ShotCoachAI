@@ -65,6 +65,8 @@ interface PhotographerProfile {
   aiCriteria: string;
   hardPenalties: string;
   rubricWeights: RubricWeights;
+  preferredPoseTags?: string[];
+  preferredPoseIds?: string[];
 }
 
 interface StyleFilterParams {
@@ -378,18 +380,39 @@ function buildSystemPrompt(
   bundle: SkillsBundle,
   profile: PhotographerProfile,
 ): string {
+  const prefTags = (profile.preferredPoseTags ?? [])
+    .map((t) => String(t).trim().replace(/^#+/, ''))
+    .filter(Boolean);
+  const prefTagLowerSet = new Set(prefTags.map((t) => t.toLowerCase()));
+  const prefIdSet = new Set(
+    (profile.preferredPoseIds ?? []).map((id) => String(id).trim()).filter(Boolean),
+  );
+
   const poseList = (body.available_poses ?? [])
     .slice(0, 30)
     .map((p) => {
+      const cleanTags = Array.isArray(p.tags)
+        ? p.tags.map((t) => String(t).trim().replace(/^#+/, '')).filter(Boolean)
+        : [];
       const tagsStr =
-        Array.isArray(p.tags) && p.tags.length > 0
-          ? ` [${p.tags.map((t) => `#${String(t).replace(/^#+/, '')}`).join(' ')}]`
-          : '';
+        cleanTags.length > 0 ? ` [${cleanTags.map((t) => `#${t}`).join(' ')}]` : '';
       const opticsStr = p.lens || p.angle ? ` · ${[p.lens, p.angle].filter(Boolean).join('/')}` : '';
+      const matchesProfilePref =
+        prefIdSet.has(p.id) || cleanTags.some((t) => prefTagLowerSet.has(t.toLowerCase()));
       const customBadge = p.is_custom ? ' ★Dáng user tự lưu' : '';
-      return `- ${p.id}: ${p.name} (${p.category}, ${p.people}${opticsStr})${tagsStr}${customBadge}`;
+      const profBadge = matchesProfilePref ? ` ★Ưu tiên của ${profile.name}` : '';
+      return `- ${p.id}: ${p.name} (${p.category}, ${p.people}${opticsStr})${tagsStr}${customBadge}${profBadge}`;
     })
     .join('\n');
+
+  const profilePosePrefLine =
+    prefTags.length > 0 || prefIdSet.size > 0
+      ? `\n- Gu khung dáng ưu tiên của ${profile.name}: ${
+          prefTags.length > 0 ? `tag [${prefTags.map((t) => `#${t}`).join(', ')}]` : ''
+        }${prefTags.length > 0 && prefIdSet.size > 0 ? ' · ' : ''}${
+          prefIdSet.size > 0 ? `ID (${Array.from(prefIdSet).join(', ')})` : ''
+        } (hãy ưu tiên chọn các dáng có gắn ★Ưu tiên của ${profile.name} hoặc ★Dáng user tự lưu nếu khớp số người & bối cảnh thực tế).`
+      : '';
 
   const roll = body.sensors?.roll_deg ?? 0;
   const pitch = body.sensors?.pitch_deg ?? 0;
@@ -467,7 +490,7 @@ ${rulesBlock}
 - Điều cần tránh: ${profile.avoid}
 - Tiêu chí chấm & dẫn đường chuyên biệt: ${profile.aiCriteria}
 - LUẬT TRỪ ĐIỂM CỨNG (bắt buộc tuân thủ): ${profile.hardPenalties}
-- ${topTopicsNote}
+- ${topTopicsNote}${profilePosePrefLine}
 
 === RUBRIC CHẤM ĐIỂM 4 TRỤC (mỗi trục 0–25 điểm, server sẽ tự tính tổng theo trọng số của ${profile.name}) ===
 ${bundle.globalRubricRules}

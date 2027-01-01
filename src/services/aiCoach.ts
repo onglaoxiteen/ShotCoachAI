@@ -92,6 +92,7 @@ export function buildPoseCandidatesForAI(params: {
   customPoses?: PoseTemplate[];
   onDeviceVision?: OnDeviceVisionSnapshot | null;
   contextHint?: ContextHint;
+  profile?: PhotographerProfile;
   activePoseId?: string | null;
   favoritePoseIds?: string[];
   maxCandidates?: number;
@@ -100,6 +101,7 @@ export function buildPoseCandidatesForAI(params: {
     customPoses = [],
     onDeviceVision,
     contextHint = 'auto',
+    profile,
     activePoseId,
     favoritePoseIds = [],
     maxCandidates = 28,
@@ -114,6 +116,15 @@ export function buildPoseCandidatesForAI(params: {
   }
 
   const favoriteSet = new Set(favoritePoseIds);
+  const preferredIdSet = new Set(
+    (profile?.preferredPoseIds ?? []).map((id) => id.trim()).filter(Boolean),
+  );
+  const preferredTagSet = new Set(
+    (profile?.preferredPoseTags ?? [])
+      .map((t) => t.trim().replace(/^#+/, '').toLowerCase())
+      .filter(Boolean),
+  );
+
   const faceCount = onDeviceVision?.face_count;
   const hasAnkles = (onDeviceVision?.pose_joints ?? []).some(
     (j) => j.name === 'leftAnkle' || j.name === 'rightAnkle',
@@ -168,6 +179,23 @@ export function buildPoseCandidatesForAI(params: {
     } else if (preferPortraitOrCafe) {
       if (pose.category === 'portrait' || pose.category === 'cafe' || pose.category === 'seated') {
         score += 13;
+      }
+    }
+
+    // Soft Skills <-> Pose link: boost poses matching active PhotographerProfile's preferredPoseIds / preferredPoseTags
+    if (preferredIdSet.has(pose.id)) {
+      score += 18;
+    }
+    if (preferredTagSet.size > 0 && pose.tags && pose.tags.length > 0) {
+      let tagMatches = 0;
+      for (const rawTag of pose.tags) {
+        const key = rawTag.trim().replace(/^#+/, '').toLowerCase();
+        if (preferredTagSet.has(key)) {
+          tagMatches += 1;
+        }
+      }
+      if (tagMatches > 0) {
+        score += Math.min(28, tagMatches * 14);
       }
     }
 
@@ -565,6 +593,7 @@ export async function analyzeCameraFrame(input: AnalyzeFrameInput): Promise<AICo
           customPoses: input.customPoses,
           onDeviceVision: input.onDeviceVision,
           contextHint: input.contextHint,
+          profile,
           activePoseId: input.activePoseId,
           favoritePoseIds: input.favoritePoseIds,
           maxCandidates: 28,
