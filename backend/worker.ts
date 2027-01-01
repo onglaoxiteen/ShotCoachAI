@@ -270,6 +270,76 @@ function guardAiEndpoint(request: Request, env: Env, corsOrigin: string): Respon
   return null;
 }
 
+async function callGeminiJson(params: {
+  apiKey: string;
+  requestBody: string;
+  models: string[];
+  timeoutMs?: number;
+}): Promise<
+  | { ok: true; modelUsed: string; rawText: string }
+  | { ok: false; status: number; detail: string }
+> {
+  const { apiKey, requestBody, models, timeoutMs = 18000 } = params;
+  let lastStatus = 502;
+  let lastDetail = '';
+
+  for (const candidate of models) {
+    const candidateUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+      candidate,
+    )}:generateContent`;
+
+    let upstream: Response;
+    try {
+      upstream = await fetch(candidateUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey.trim(),
+        },
+        body: requestBody,
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+    } catch (err) {
+      const isTimeout =
+        err instanceof Error &&
+        (err.name === 'TimeoutError' ||
+          err.name === 'AbortError' ||
+          /timeout|aborted/i.test(err.message));
+      lastStatus = isTimeout ? 504 : 502;
+      lastDetail = isTimeout
+        ? `Model ${candidate} phản hồi quá thời gian (${Math.round(timeoutMs / 1000)}s).`
+        : err instanceof Error
+          ? err.message
+          : 'Lỗi kết nối tới Gemini API.';
+      continue;
+    }
+
+    if (upstream.ok) {
+      const payload = (await upstream.json()) as {
+        candidates?: Array<{
+          content?: { parts?: Array<{ text?: string; thought?: boolean }> };
+        }>;
+      };
+      const parts = payload.candidates?.[0]?.content?.parts ?? [];
+      const rawText = parts.find((p) => typeof p.text === 'string' && !p.thought)?.text;
+      if (rawText) {
+        return { ok: true, modelUsed: candidate, rawText };
+      }
+      lastStatus = 502;
+      lastDetail = 'Empty AI response';
+      continue;
+    }
+
+    lastStatus = upstream.status;
+    lastDetail = (await upstream.text().catch(() => '')).slice(0, 300);
+    if (upstream.status !== 503 && upstream.status !== 429 && upstream.status !== 404) {
+      break;
+    }
+  }
+
+  return { ok: false, status: lastStatus, detail: lastDetail };
+}
+
 function isValidSkillsBundle(raw: unknown): raw is SkillsBundle {
   if (!raw || typeof raw !== 'object') return false;
   const b = raw as Partial<SkillsBundle>;
@@ -660,6 +730,157 @@ export default {
       await env.SKILLS_KV.put(KV_ACTIVE_KEY, JSON.stringify(target));
       cachedBundle = { data: target, loadedAt: Date.now() };
       return jsonResponse({ ok: true, version: target.version }, 200, corsOrigin);
+    }
+
+    // AI Pose Guide authoring endpoint (uses standard Gemini Flash for nuanced 3-step Vietnamese wording)
+    if (request.method === 'POST' && url.pathname === '/v1/pose-guide') {
+      const guardResponse = guardAiEndpoint(request, env, corsOrigin);
+      if (guardResponse) return guardResponse;
+
+      if (!env.GEMINI_API_KEY) {
+        return jsonResponse({ error: 'Server missing GEMINI_API_KEY secret' }, 500, corsOrigin);
+      }
+
+      let guideBody: {
+        image_base64?: string;
+        mime_type?: string;
+        person_count?: number;
+        suggested_category?: string;
+        existing_tags?: string[];
+      };
+      try {
+        guideBody = (await request.json()) as typeof guideBody;
+      } catch {
+        return jsonResponse({ error: 'Invalid JSON body' }, 400, corsOrigin);
+      }
+
+      if (!guideBody.image_base64 || typeof guideBody.image_base64 !== 'string') {
+        return jsonResponse({ error: 'image_base64 is required' }, 400, corsOrigin);
+      }
+      if (guideBody.image_base64.length > 2_500_000) {
+        return jsonResponse({ error: 'Image payload too large' }, 413, corsOrigin);
+      }
+
+      const personCount = clampInt(guideBody.person_count, 0, 12, 1);
+      const existingTags = Array.isArray(guideBody.existing_tags)
+        ? guideBody.existing_tags.slice(0, 20).map((t) => String(t).replace(/^#+/, '').trim()).filter(Boolean)
+        : [];
+      const catHint = typeof guideBody.suggested_category === 'string' ? guideBody.suggested_category : '';
+
+      const prompt = `Bạn là đạo diễn tạo dáng (Pose Director) chuyên nghiệp cho ứng dụng chụp ảnh smartphone ShotCoach AI.
+Nhiệm vụ: Quan sát ảnh mẫu này và biên soạn hướng dẫn tạo dáng tiếng Việt ngắn gọn, tự nhiên, dễ làm theo ngay ngoài quán cafe / đi chơi.
+
+Thông tin On-Device Apple Vision (nếu có):
+- Số người phát hiện: ${personCount} người
+${catHint ? `- Gợi ý nhóm dáng từ ANE: ${catHint}` : ''}
+${existingTags.length > 0 ? `- Thẻ tag sẵn có trong thư viện (ưu tiên tái sử dụng nếu khớp): ${existingTags.join(', ')}` : ''}
+
+Quy tắc trả lời:
+1. suggestedName: Tên dáng ngắn gọn, giàu hình ảnh (3–6 chữ).
+2. category: Chọn đúng 1 trong 8 giá trị: portrait, full_body, seated, cafe, travel, couple, group, dynamic.
+3. tags: 3 đến 5 thẻ tag tiếng Việt viết thường, không có dấu # (vd: ["áo dài", "cafe", "ngồi ghế", "cầm ly"]).
+4. shortTip: 1 câu mẹo nhanh tối đa 16 chữ.
+5. steps: ĐÚNG 3 bước ngắn gọn (mỗi bước tối đa 14–18 chữ, viết trực tiếp kiểu hướng dẫn mẫu dễ đọc thành tiếng):
+   - Bước 1: Tư thế Thân / Chân / Góc xoay vai
+   - Bước 2: Vị trí Tay / Đạo cụ
+   - Bước 3: Góc Mặt / Ánh nhìn / Biểu cảm`;
+
+      const guideSchema = {
+        type: 'OBJECT',
+        required: ['suggestedName', 'category', 'tags', 'shortTip', 'steps'],
+        properties: {
+          suggestedName: { type: 'STRING' },
+          category: {
+            type: 'STRING',
+            enum: ['portrait', 'full_body', 'seated', 'cafe', 'travel', 'couple', 'group', 'dynamic'],
+          },
+          tags: {
+            type: 'ARRAY',
+            minItems: 2,
+            maxItems: 6,
+            items: { type: 'STRING' },
+          },
+          shortTip: { type: 'STRING' },
+          steps: {
+            type: 'ARRAY',
+            minItems: 3,
+            maxItems: 3,
+            items: { type: 'STRING' },
+          },
+        },
+      };
+
+      const guideModels = Array.from(
+        new Set([
+          'gemini-3.6-flash',
+          'gemini-2.5-flash',
+          env.AI_MODEL || 'gemini-3.5-flash-lite',
+          'gemini-3.1-flash-lite',
+        ]),
+      );
+
+      const guideResult = await callGeminiJson({
+        apiKey: env.GEMINI_API_KEY,
+        models: guideModels,
+        timeoutMs: 18000,
+        requestBody: JSON.stringify({
+          contents: [
+            {
+              role: 'user',
+              parts: [
+                { text: prompt },
+                {
+                  inlineData: {
+                    mimeType: guideBody.mime_type || 'image/jpeg',
+                    data: guideBody.image_base64,
+                  },
+                },
+              ],
+            },
+          ],
+          generationConfig: {
+            responseMimeType: 'application/json',
+            responseSchema: guideSchema,
+          },
+        }),
+      });
+
+      if (!guideResult.ok) {
+        return jsonResponse(
+          { error: 'Upstream AI error', status: guideResult.status, detail: guideResult.detail },
+          502,
+          corsOrigin,
+        );
+      }
+
+      try {
+        const parsed = JSON.parse(guideResult.rawText) as Record<string, unknown>;
+        return jsonResponse(
+          {
+            suggestedName: typeof parsed.suggestedName === 'string' ? parsed.suggestedName.trim() : '',
+            category: typeof parsed.category === 'string' ? parsed.category : catHint || 'portrait',
+            tags: Array.isArray(parsed.tags)
+              ? parsed.tags
+                  .map((t) => String(t).replace(/^#+/, '').trim())
+                  .filter(Boolean)
+                  .slice(0, 6)
+              : [],
+            shortTip: typeof parsed.shortTip === 'string' ? parsed.shortTip.trim() : '',
+            steps: Array.isArray(parsed.steps)
+              ? parsed.steps.map((s) => String(s).trim()).filter(Boolean).slice(0, 3)
+              : [],
+            model_used: guideResult.modelUsed,
+          },
+          200,
+          corsOrigin,
+        );
+      } catch {
+        return jsonResponse(
+          { error: 'AI returned non-JSON text', preview: guideResult.rawText.slice(0, 200) },
+          502,
+          corsOrigin,
+        );
+      }
     }
 
     // Main AI Coach endpoint

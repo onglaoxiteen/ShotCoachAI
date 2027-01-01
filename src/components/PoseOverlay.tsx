@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import Svg, { Circle, Line, Path, Rect } from 'react-native-svg';
 import { Ionicons } from '@expo/vector-icons';
+import * as Speech from 'expo-speech';
 import { PoseJointPath, PoseRenderMode, PoseTemplate } from '../types';
 import { resolveEffectiveRenderMode } from '../services/customPoseStore';
 import { PhysicalOrientation } from '../hooks/useCameraSensors';
@@ -573,10 +574,41 @@ export const PoseOverlay: React.FC<PoseOverlayProps> = ({
                     {pose.shortTip}
                   </Text>
                 </View>
+                {(pose.steps && pose.steps.length > 0) || pose.shortTip ? (
+                  <Pressable
+                    style={styles.peekSpeak}
+                    onPress={(e) => {
+                      e.stopPropagation?.();
+                      const text =
+                        pose.steps && pose.steps.length > 0
+                          ? pose.steps.map((s, i) => `Bước ${i + 1}: ${s}`).join('. ')
+                          : pose.shortTip;
+                      Speech.stop()
+                        .catch(() => {})
+                        .finally(() => {
+                          Speech.speak(text, { language: 'vi-VN', rate: 0.96 });
+                        });
+                    }}
+                  >
+                    <Ionicons name="volume-high-outline" size={17} color="#F5C451" />
+                  </Pressable>
+                ) : null}
                 <Pressable style={styles.peekClose} onPress={() => setPeekVisible(false)}>
                   <Ionicons name="close" size={18} color="#FFFFFF" />
                 </Pressable>
               </View>
+              {pose.steps && pose.steps.length > 0 && (
+                <View style={styles.peekStepsBox}>
+                  {pose.steps.slice(0, 3).map((step, idx) => (
+                    <View key={idx} style={styles.peekStepRow}>
+                      <View style={styles.peekStepBadge}>
+                        <Text style={styles.peekStepNum}>{idx + 1}</Text>
+                      </View>
+                      <Text style={styles.peekStepText}>{step}</Text>
+                    </View>
+                  ))}
+                </View>
+              )}
             </Animated.View>
           </Pressable>
         </Modal>
@@ -675,6 +707,16 @@ const styles = StyleSheet.create({
     marginTop: 2,
     lineHeight: 16,
   },
+  peekSpeak: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: 'rgba(245,196,81,0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(245,196,81,0.45)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   peekClose: {
     width: 32,
     height: 32,
@@ -682,5 +724,40 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255,255,255,0.12)',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  peekStepsBox: {
+    paddingHorizontal: 14,
+    paddingBottom: 12,
+    gap: 6,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: 'rgba(255,255,255,0.1)',
+    paddingTop: 9,
+  },
+  peekStepRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+  },
+  peekStepBadge: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: 'rgba(94,234,212,0.2)',
+    borderWidth: 1,
+    borderColor: 'rgba(94,234,212,0.45)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 1,
+  },
+  peekStepNum: {
+    color: '#5EEAD4',
+    fontSize: 10.5,
+    fontWeight: '800',
+  },
+  peekStepText: {
+    flex: 1,
+    color: 'rgba(255,255,255,0.88)',
+    fontSize: 12.5,
+    lineHeight: 17,
   },
 });

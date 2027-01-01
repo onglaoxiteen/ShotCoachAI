@@ -167,6 +167,7 @@ export async function saveCustomPose(params: {
   previewViewBoxH?: number;
   defaultRenderMode: PoseRenderMode;
   tags?: string[];
+  steps?: string[];
 }): Promise<PoseTemplate> {
   const id = `pose_custom_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
   const [demoUri, cutoutUri, silhouetteUri, sketchUri] = await Promise.all([
@@ -188,6 +189,10 @@ export async function saveCustomPose(params: {
         : params.formationShapes;
 
   const cleanTags = mergeUniqueTags(params.tags);
+  const cleanSteps = (params.steps ?? [])
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0)
+    .slice(0, 5);
 
   const newPose: PoseTemplate = {
     id,
@@ -197,6 +202,7 @@ export async function saveCustomPose(params: {
     peopleCount: peopleLabel,
     personCount: count,
     tags: cleanTags,
+    steps: cleanSteps.length > 0 ? cleanSteps : undefined,
     recommendedLens: params.category === 'portrait' || params.category === 'cafe' ? '2x' : '1x',
     recommendedAngle: params.category === 'full_body' ? 'low_angle' : 'eye_level',
     shapes: fallbackShapes,

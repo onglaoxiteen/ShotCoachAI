@@ -98,6 +98,8 @@ export interface PoseTemplate {
   defaultRenderMode?: PoseRenderMode;
   personCount?: number;
   tags?: string[];
+  /** Optional 3-step pose instructions (1. Thân/Chân -> 2. Tay/Đạo cụ -> 3. Mặt/Ánh nhìn) */
+  steps?: string[];
   createdAt?: string;
 }
 

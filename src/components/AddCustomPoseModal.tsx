@@ -23,6 +23,7 @@ import {
   IS_NATIVE_VISION_AVAILABLE,
 } from '../../modules/shotcoach-vision/src';
 import { POSE_CATEGORIES } from '../data/poseCatalog';
+import { generatePoseGuideWithAI } from '../services/aiCoach';
 import {
   mergeUniqueTags,
   normalizeTag,
@@ -34,6 +35,8 @@ import { PoseCategory, PoseRenderMode, PoseTemplate } from '../types';
 interface AddCustomPoseModalProps {
   visible: boolean;
   availableTags: string[];
+  proxyUrl?: string;
+  aiConsentAccepted?: boolean | null;
   onClose: () => void;
   onSaved: (pose: PoseTemplate) => void;
 }
@@ -47,6 +50,8 @@ const RENDER_MODE_ORDER: PoseRenderMode[] = ['silhouette', 'sketch', 'angles', '
 export const AddCustomPoseModal: React.FC<AddCustomPoseModalProps> = ({
   visible,
   availableTags,
+  proxyUrl = '',
+  aiConsentAccepted = null,
   onClose,
   onSaved,
 }) => {
@@ -56,6 +61,8 @@ export const AddCustomPoseModal: React.FC<AddCustomPoseModalProps> = ({
   const [previewMode, setPreviewMode] = useState<PoseRenderMode>('silhouette');
   const [name, setName] = useState('');
   const [shortTip, setShortTip] = useState('');
+  const [steps, setSteps] = useState<[string, string, string]>(['', '', '']);
+  const [generatingGuide, setGeneratingGuide] = useState(false);
   const [category, setCategory] = useState<Exclude<PoseCategory, 'all'>>('cafe');
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [tagInput, setTagInput] = useState('');
@@ -105,6 +112,8 @@ export const AddCustomPoseModal: React.FC<AddCustomPoseModalProps> = ({
     setExtracted(null);
     setName('');
     setShortTip('');
+    setSteps(['', '', '']);
+    setGeneratingGuide(false);
     setCategory('cafe');
     setSelectedTags([]);
     setTagInput('');
@@ -116,6 +125,55 @@ export const AddCustomPoseModal: React.FC<AddCustomPoseModalProps> = ({
   const handleClose = () => {
     resetForm();
     onClose();
+  };
+
+  const handleGeneratePoseGuide = async () => {
+    if (!sourceUri) {
+      Alert.alert('Chưa có ảnh mẫu', 'Hãy chọn 1 tấm ảnh mẫu trước nhé.');
+      return;
+    }
+    if (aiConsentAccepted === false) {
+      Alert.alert(
+        'Đang ở chế độ offline',
+        'Bạn đã tắt quyền gửi ảnh lên AI bên thứ ba. Mở tab "Tôi" để bật lại nếu muốn dùng tính năng tạo hướng dẫn tự động.',
+      );
+      return;
+    }
+    if (!proxyUrl.trim()) {
+      Alert.alert('Chưa cấu hình AI Proxy', 'Hãy kiểm tra URL Cloudflare Worker trong tab "Tôi".');
+      return;
+    }
+    setGeneratingGuide(true);
+    try {
+      const guide = await generatePoseGuideWithAI({
+        imageUri: extracted?.demoUri ?? sourceUri,
+        proxyUrl,
+        personCount: extracted?.personCount ?? 1,
+        suggestedCategory: extracted?.suggestedCategory ?? category,
+        existingTags: availableTags,
+      });
+      if (guide.suggestedName) setName(guide.suggestedName);
+      if (guide.category) setCategory(guide.category);
+      if (guide.tags.length > 0) {
+        setSelectedTags((prev) => mergeUniqueTags(guide.tags, prev));
+      }
+      if (guide.shortTip) setShortTip(guide.shortTip);
+      if (guide.steps.length > 0) {
+        setSteps([
+          guide.steps[0] ?? '',
+          guide.steps[1] ?? '',
+          guide.steps[2] ?? '',
+        ]);
+      }
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+    } catch (err) {
+      Alert.alert(
+        'Không tạo được hướng dẫn AI',
+        err instanceof Error ? err.message : 'Vui lòng thử lại hoặc tự nhập tay.',
+      );
+    } finally {
+      setGeneratingGuide(false);
+    }
   };
 
   const pickPhotoAndExtract = async () => {
@@ -181,6 +239,7 @@ export const AddCustomPoseModal: React.FC<AddCustomPoseModalProps> = ({
 
       const pendingTag = normalizeTag(tagInput);
       const finalTags = mergeUniqueTags(selectedTags, pendingTag ? [pendingTag] : []);
+      const cleanSteps = steps.map((s) => s.trim()).filter((s) => s.length > 0);
 
       const saved = await saveCustomPose({
         name: name.trim() || 'Dáng tự thêm',
@@ -200,6 +259,7 @@ export const AddCustomPoseModal: React.FC<AddCustomPoseModalProps> = ({
         previewViewBoxH: extracted?.previewViewBoxH,
         defaultRenderMode: effectiveMode,
         tags: finalTags,
+        steps: cleanSteps.length > 0 ? cleanSteps : undefined,
       });
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       resetForm();
@@ -391,6 +451,27 @@ export const AddCustomPoseModal: React.FC<AddCustomPoseModalProps> = ({
               </View>
             )}
 
+            {/* AI Authoring Button (Gemini Flash standard) */}
+            {sourceUri && (
+              <Pressable
+                style={[styles.aiGuideBtn, (generatingGuide || extracting) && { opacity: 0.65 }]}
+                disabled={generatingGuide || extracting}
+                onPress={handleGeneratePoseGuide}
+              >
+                {generatingGuide ? (
+                  <>
+                    <ActivityIndicator size="small" color="#F5C451" />
+                    <Text style={styles.aiGuideBtnText}>Đang tạo hướng dẫn 3 bước...</Text>
+                  </>
+                ) : (
+                  <>
+                    <Ionicons name="sparkles" size={16} color="#F5C451" />
+                    <Text style={styles.aiGuideBtnText}>✨ AI Tạo hướng dẫn & Tag</Text>
+                  </>
+                )}
+              </Pressable>
+            )}
+
             {/* Name */}
             <View style={styles.section}>
               <Text style={styles.label}>Tên khung dáng</Text>
@@ -475,6 +556,32 @@ export const AddCustomPoseModal: React.FC<AddCustomPoseModalProps> = ({
                   );
                 })}
               </View>
+            </View>
+
+            {/* 3-step Pose Guide (editable) */}
+            <View style={styles.section}>
+              <Text style={styles.label}>Hướng dẫn 3 bước tạo dáng (tuỳ chọn)</Text>
+              {[
+                { idx: 0, placeholder: '1. Thân / Chân (vd: Xoay vai 45°, dồn trọng tâm chân sau)' },
+                { idx: 1, placeholder: '2. Tay / Đạo cụ (vd: Một tay chạm nhẹ tóc hoặc cầm ly)' },
+                { idx: 2, placeholder: '3. Mặt / Ánh nhìn (vd: Nghiêng mặt đón sáng, cười nhẹ)' },
+              ].map(({ idx, placeholder }) => (
+                <TextInput
+                  key={idx}
+                  value={steps[idx]}
+                  onChangeText={(txt) => {
+                    setSteps((prev) => {
+                      const next: [string, string, string] = [prev[0], prev[1], prev[2]];
+                      next[idx] = txt;
+                      return next;
+                    });
+                  }}
+                  placeholder={placeholder}
+                  placeholderTextColor="rgba(255,255,255,0.32)"
+                  style={[styles.input, { marginBottom: idx < 2 ? 6 : 0 }]}
+                  maxLength={100}
+                />
+              ))}
             </View>
 
             {/* Optional tip */}
@@ -822,6 +929,24 @@ const styles = StyleSheet.create({
   },
   tagChipTextActive: {
     color: '#111114',
+    fontWeight: '700',
+  },
+  aiGuideBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    marginTop: 12,
+    paddingVertical: 11,
+    paddingHorizontal: 14,
+    borderRadius: 13,
+    backgroundColor: 'rgba(245,196,81,0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(245,196,81,0.48)',
+  },
+  aiGuideBtnText: {
+    color: '#FDE68A',
+    fontSize: 13.5,
     fontWeight: '700',
   },
 });

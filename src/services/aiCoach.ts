@@ -778,3 +778,126 @@ export async function analyzeCameraFrame(input: AnalyzeFrameInput): Promise<AICo
     clearTimeout(timeout);
   }
 }
+
+export interface GeneratedPoseGuide {
+  suggestedName: string;
+  category:
+    | 'portrait'
+    | 'full_body'
+    | 'seated'
+    | 'cafe'
+    | 'travel'
+    | 'couple'
+    | 'group'
+    | 'dynamic';
+  tags: string[];
+  shortTip: string;
+  steps: string[];
+  modelUsed?: string;
+}
+
+const VALID_POSE_CATEGORIES = new Set<GeneratedPoseGuide['category']>([
+  'portrait',
+  'full_body',
+  'seated',
+  'cafe',
+  'travel',
+  'couple',
+  'group',
+  'dynamic',
+]);
+
+/**
+ * Calls POST /v1/pose-guide (Gemini Flash standard) once during pose authoring
+ * to generate a natural pose name, category, #tags, shortTip, and 3-step instructions.
+ */
+export async function generatePoseGuideWithAI(params: {
+  imageUri: string;
+  proxyUrl: string;
+  personCount: number;
+  suggestedCategory?: string;
+  existingTags?: string[];
+  appKey?: string;
+}): Promise<GeneratedPoseGuide> {
+  const trimmedUrl = params.proxyUrl.trim().replace(/\/+$/, '');
+  if (!trimmedUrl) {
+    throw new Error('Chưa cấu hình URL Cloudflare Worker trong tab "Tôi".');
+  }
+
+  const imageBase64 = await compressFrameForAI(params.imageUri);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 28000);
+
+  try {
+    const response = await fetch(`${trimmedUrl}/v1/pose-guide`, {
+      method: 'POST',
+      headers: buildAiRequestHeaders(params.appKey),
+      body: JSON.stringify({
+        image_base64: imageBase64,
+        mime_type: 'image/jpeg',
+        person_count: params.personCount,
+        suggested_category: params.suggestedCategory,
+        existing_tags: (params.existingTags ?? []).slice(0, 20),
+      }),
+      signal: controller.signal,
+    });
+
+    if (!response.ok) {
+      const errorText = await response.text().catch(() => '');
+      let parsedError = '';
+      if (errorText.trim().startsWith('{')) {
+        try {
+          const errObj = JSON.parse(errorText) as { error?: unknown };
+          if (typeof errObj.error === 'string') parsedError = errObj.error;
+        } catch {
+          // ignore
+        }
+      }
+      if (response.status === 404) {
+        throw new Error(
+          'Worker chưa cập nhật endpoint /v1/pose-guide. Vui lòng chạy `npx wrangler deploy`.',
+        );
+      }
+      throw new Error(
+        parsedError || `Máy chủ AI trả lỗi (${response.status}). Vui lòng thử lại.`,
+      );
+    }
+
+    const data = (await response.json()) as Record<string, unknown>;
+    const rawCat = String(data.category ?? '') as GeneratedPoseGuide['category'];
+    const category = VALID_POSE_CATEGORIES.has(rawCat)
+      ? rawCat
+      : VALID_POSE_CATEGORIES.has(params.suggestedCategory as GeneratedPoseGuide['category'])
+        ? (params.suggestedCategory as GeneratedPoseGuide['category'])
+        : 'portrait';
+
+    const steps = Array.isArray(data.steps)
+      ? data.steps.map((s) => String(s).trim()).filter(Boolean).slice(0, 3)
+      : [];
+    const tags = Array.isArray(data.tags)
+      ? data.tags
+          .map((t) => String(t).replace(/^#+/, '').trim())
+          .filter(Boolean)
+          .slice(0, 6)
+      : [];
+
+    return {
+      suggestedName: typeof data.suggestedName === 'string' ? data.suggestedName.trim() : '',
+      category,
+      tags,
+      shortTip: typeof data.shortTip === 'string' ? data.shortTip.trim() : '',
+      steps,
+      modelUsed: typeof data.model_used === 'string' ? data.model_used : undefined,
+    };
+  } catch (err) {
+    if (
+      err instanceof Error &&
+      (err.name === 'AbortError' || err.message.toLowerCase().includes('cancel'))
+    ) {
+      throw new Error('Kết nối AI quá 28 giây. Vui lòng thử lại.');
+    }
+    throw err;
+  } finally {
+    clearTimeout(timeout);
+  }
+}

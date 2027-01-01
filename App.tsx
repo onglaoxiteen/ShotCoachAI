@@ -1785,6 +1785,8 @@ function ShotCoachMainApp() {
       <AddCustomPoseModal
         visible={showAddPoseModal}
         availableTags={savedPoseTags}
+        proxyUrl={settings.proxyUrl}
+        aiConsentAccepted={settings.aiConsentAccepted}
         onClose={() => setShowAddPoseModal(false)}
         onSaved={(newPose) => {
           setCustomPoses((prev) => [newPose, ...prev]);
