@@ -30,6 +30,8 @@ export interface UseHandsFreeCaptureResult {
   toggleHandsFree: () => void;
   handsFreeBanner: HandsFreeBannerState | null;
   poseOverlayAccentColor: string;
+  poseOverlayHeadAccentColor: string;
+  poseOverlayBodyAccentColor: string;
 }
 
 const LOCK_DURATION_MS = 1100;
@@ -101,6 +103,8 @@ export function useHandsFreeCapture({
         handsFreeLastTickRef.current = now;
         setHandsFreeBanner({
           score: 100,
+          headMatched: true,
+          bodyMatched: true,
           lockProgress: 1,
           cooldownActive: true,
           tone: 'locked',
@@ -166,6 +170,8 @@ export function useHandsFreeCapture({
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
         setHandsFreeBanner({
           score: 100,
+          headMatched: true,
+          bodyMatched: true,
           lockProgress: 1,
           cooldownActive: true,
           tone: 'locked',
@@ -186,6 +192,8 @@ export function useHandsFreeCapture({
 
       setHandsFreeBanner({
         score: evalRes.score,
+        headMatched: evalRes.headMatched,
+        bodyMatched: evalRes.bodyMatched,
         lockProgress,
         cooldownActive: false,
         tone: evalRes.tone,
@@ -223,6 +231,23 @@ export function useHandsFreeCapture({
     return '#FFFFFF';
   }, [handsFreeBanner, handsFreeEnabled]);
 
+  const poseOverlayHeadAccentColor = useMemo(() => {
+    if (!handsFreeEnabled || !handsFreeBanner) return '#FFFFFF';
+    if (handsFreeBanner.cooldownActive || handsFreeBanner.tone === 'locked') return '#34D399';
+    if (handsFreeBanner.tone === 'eyes_closed') return '#FB7185';
+    if (handsFreeBanner.headMatched) return '#34D399';
+    if (handsFreeBanner.tone === 'warm') return '#F5C451';
+    return '#FFFFFF';
+  }, [handsFreeBanner, handsFreeEnabled]);
+
+  const poseOverlayBodyAccentColor = useMemo(() => {
+    if (!handsFreeEnabled || !handsFreeBanner) return '#FFFFFF';
+    if (handsFreeBanner.cooldownActive || handsFreeBanner.tone === 'locked') return '#34D399';
+    if (handsFreeBanner.bodyMatched) return '#34D399';
+    if (handsFreeBanner.tone === 'warm' || handsFreeBanner.tone === 'eyes_closed') return '#F5C451';
+    return '#FFFFFF';
+  }, [handsFreeBanner, handsFreeEnabled]);
+
   const toggleHandsFree = useCallback(() => {
     setHandsFreeEnabled((prev) => {
       const next = !prev;
@@ -244,5 +269,7 @@ export function useHandsFreeCapture({
     toggleHandsFree,
     handsFreeBanner,
     poseOverlayAccentColor,
+    poseOverlayHeadAccentColor,
+    poseOverlayBodyAccentColor,
   };
 }

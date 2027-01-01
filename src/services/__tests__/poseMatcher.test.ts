@@ -244,6 +244,51 @@ describe('evaluateLivePoseMatch (Hands-free Pose Alignment)', () => {
     });
 
     assert.equal(res.isReadyToLock, false);
+    assert.equal(res.headMatched, false);
+    assert.equal(res.bodyMatched, false);
     assert.ok(res.score <= 48);
+  });
+
+  it('reports headMatched and bodyMatched independently for silent region feedback', () => {
+    // 1. Fully aligned => both matched
+    const aligned = evaluateLivePoseMatch({
+      pose: portraitPose,
+      telemetry: buildAlignedTelemetry({ eyesClosed: false }),
+      stageWidth: STAGE_W,
+      stageHeight: STAGE_H,
+    });
+    assert.equal(aligned.headMatched, true);
+    assert.equal(aligned.bodyMatched, true);
+
+    // 2. Head aligned at (48,36), body pushed far off to the right => headMatched true, bodyMatched false
+    const headOnly = buildAlignedTelemetry({ eyesClosed: false });
+    const shiftedJoints = (headOnly.poseJoints ?? []).map((j) =>
+      j.name === 'nose'
+        ? j
+        : { ...j, x: 960, y: 920 },
+    );
+    const partial = evaluateLivePoseMatch({
+      pose: portraitPose,
+      telemetry: {
+        ...headOnly,
+        poseJoints: shiftedJoints,
+        poseSkeletons: [shiftedJoints],
+      },
+      stageWidth: STAGE_W,
+      stageHeight: STAGE_H,
+    });
+    assert.equal(partial.headMatched, true);
+    assert.equal(partial.bodyMatched, false);
+    assert.equal(partial.isReadyToLock, false);
+
+    // 3. No telemetry => both false
+    const empty = evaluateLivePoseMatch({
+      pose: portraitPose,
+      telemetry: null,
+      stageWidth: STAGE_W,
+      stageHeight: STAGE_H,
+    });
+    assert.equal(empty.headMatched, false);
+    assert.equal(empty.bodyMatched, false);
   });
 });

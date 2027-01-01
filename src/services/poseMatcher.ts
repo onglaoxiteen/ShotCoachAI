@@ -8,11 +8,14 @@ import { PoseJointPath, PoseRenderMode, PoseTemplate } from '../types';
 import { resolveEffectiveRenderMode } from './customPoseStore';
 
 export const HANDS_FREE_MATCH_THRESHOLD = 75;
+export const REGION_MATCH_THRESHOLD = 72;
 
 export type PoseMatchTone = 'idle' | 'warm' | 'eyes_closed' | 'locked';
 
 export interface PoseMatchEvaluation {
   score: number;
+  headMatched: boolean;
+  bodyMatched: boolean;
   eyesClosed: boolean;
   isSteady: boolean;
   isReadyToLock: boolean;
@@ -233,6 +236,8 @@ export function evaluateLivePoseMatch(params: {
   if (!pose || !telemetry || stageWidth <= 0 || stageHeight <= 0) {
     return {
       score: 0,
+      headMatched: false,
+      bodyMatched: false,
       eyesClosed: false,
       isSteady: true,
       isReadyToLock: false,
@@ -317,6 +322,8 @@ export function evaluateLivePoseMatch(params: {
   if (detectedPeople === 0 || (liveHeads.length === 0 && liveBodyPoints.length < 3)) {
     return {
       score: 0,
+      headMatched: false,
+      bodyMatched: false,
       eyesClosed,
       isSteady: true,
       isReadyToLock: false,
@@ -394,6 +401,8 @@ export function evaluateLivePoseMatch(params: {
           : 'Căn chủ thể vào giữa khung';
     return {
       score,
+      headMatched: score >= REGION_MATCH_THRESHOLD,
+      bodyMatched: score >= REGION_MATCH_THRESHOLD,
       eyesClosed,
       isSteady,
       isReadyToLock,
@@ -500,6 +509,8 @@ export function evaluateLivePoseMatch(params: {
   if (expectedPeople >= 2 && detectedPeople < Math.min(expectedPeople, 2)) {
     return {
       score: Math.min(48, detectedPeople * 24),
+      headMatched: false,
+      bodyMatched: false,
       eyesClosed,
       isSteady,
       isReadyToLock: false,
@@ -589,6 +600,8 @@ export function evaluateLivePoseMatch(params: {
       ? headScore * 0.42 + bodyScore * 0.58
       : headScore * 0.92;
   const score = Math.max(0, Math.min(100, Math.round(rawCombined)));
+  const headMatched = headScore >= REGION_MATCH_THRESHOLD;
+  const bodyMatched = bodyScore >= REGION_MATCH_THRESHOLD;
   const isReadyToLock = score >= HANDS_FREE_MATCH_THRESHOLD && !eyesClosed && isSteady;
 
   let tone: PoseMatchTone = 'idle';
@@ -607,16 +620,18 @@ export function evaluateLivePoseMatch(params: {
     hint = 'Giữ yên dáng...';
   } else if (isReadyToLock) {
     hint = 'Đúng dáng! Giữ yên...';
-  } else if (scaleHint && headScore < 72) {
+  } else if (scaleHint && !headMatched) {
     hint = scaleHint;
   } else if (headOffsetDist > 95) {
     hint = 'Căn đầu khớp vòng khung';
-  } else if (bodyScore < 72) {
+  } else if (!bodyMatched) {
     hint = 'Chỉnh vai & tay khớp nét khung';
   }
 
   return {
     score,
+    headMatched,
+    bodyMatched,
     eyesClosed,
     isSteady,
     isReadyToLock,

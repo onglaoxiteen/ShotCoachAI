@@ -12,6 +12,8 @@ import { PoseMatchTone } from '../services/poseMatcher';
 
 export interface HandsFreeBannerState {
   score: number;
+  headMatched?: boolean;
+  bodyMatched?: boolean;
   lockProgress: number; // 0..1
   cooldownActive: boolean;
   tone: PoseMatchTone;

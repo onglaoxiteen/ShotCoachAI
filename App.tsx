@@ -774,6 +774,8 @@ function ShotCoachMainApp() {
     toggleHandsFree,
     handsFreeBanner,
     poseOverlayAccentColor,
+    poseOverlayHeadAccentColor,
+    poseOverlayBodyAccentColor,
   } = useHandsFreeCapture({
     activePose,
     activePoseRenderMode,
@@ -1031,6 +1033,8 @@ function ShotCoachMainApp() {
                 renderModeOverride={activePoseRenderMode}
                 deviceOrientation={sensors.deviceOrientation}
                 accentColor={poseOverlayAccentColor}
+                headAccentColor={poseOverlayHeadAccentColor}
+                bodyAccentColor={poseOverlayBodyAccentColor}
               />
 
               {IS_NATIVE_VISION_AVAILABLE && (

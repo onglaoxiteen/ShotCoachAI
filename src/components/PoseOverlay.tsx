@@ -28,6 +28,8 @@ interface PoseOverlayProps {
   deviceOrientation?: PhysicalOrientation;
   showDemoThumb?: boolean;
   accentColor?: string;
+  headAccentColor?: string;
+  bodyAccentColor?: string;
 }
 
 interface ScaledPathResult {
@@ -134,6 +136,8 @@ export const AnePoseSvgShapes: React.FC<{
   pixelStrokeWidth?: number;
   showJointDots?: boolean;
   accentColor?: string;
+  headAccentColor?: string;
+  bodyAccentColor?: string;
 }> = ({
   shapes,
   renderWidth,
@@ -143,30 +147,35 @@ export const AnePoseSvgShapes: React.FC<{
   pixelStrokeWidth = 2.0,
   showJointDots = true,
   accentColor = '#FFFFFF',
+  headAccentColor,
+  bodyAccentColor,
 }) => {
   const sx = renderWidth / Math.max(1, viewBoxW);
   const sy = renderHeight / Math.max(1, viewBoxH);
   const boneWidth = Math.max(1.3, Math.min(4.2, pixelStrokeWidth));
 
   // Match the sleek Apple Vision ANE palette (golden rounded face frame + mint-teal bones + emerald joint dots)
-  const isCustomTone = accentColor !== '#FFFFFF';
-  const boneStroke = !isCustomTone
+  const effectiveHeadAccent = headAccentColor ?? accentColor;
+  const effectiveBodyAccent = bodyAccentColor ?? accentColor;
+  const isCustomHeadTone = effectiveHeadAccent !== '#FFFFFF';
+  const isCustomBodyTone = effectiveBodyAccent !== '#FFFFFF';
+  const boneStroke = !isCustomBodyTone
     ? 'rgba(94,234,212,0.88)'
-    : accentColor === '#34D399'
+    : effectiveBodyAccent === '#34D399'
       ? 'rgba(52,211,153,0.96)'
-      : accentColor === '#FB7185'
+      : effectiveBodyAccent === '#FB7185'
         ? 'rgba(251,113,133,0.92)'
         : 'rgba(245,196,81,0.92)';
-  const jointFill = !isCustomTone
+  const jointFill = !isCustomBodyTone
     ? '#34D399'
-    : accentColor === '#34D399'
+    : effectiveBodyAccent === '#34D399'
       ? '#6EE7B7'
-      : accentColor;
-  const headStroke = !isCustomTone ? '#F5C451' : accentColor;
+      : effectiveBodyAccent;
+  const headStroke = !isCustomHeadTone ? '#F5C451' : effectiveHeadAccent;
   const headFill =
-    accentColor === '#34D399'
+    effectiveHeadAccent === '#34D399'
       ? 'rgba(52,211,153,0.09)'
-      : accentColor === '#FB7185'
+      : effectiveHeadAccent === '#FB7185'
         ? 'rgba(251,113,133,0.10)'
         : 'rgba(245,196,81,0.06)';
 
@@ -334,6 +343,8 @@ export const PoseOverlay: React.FC<PoseOverlayProps> = ({
   deviceOrientation = 'portrait',
   showDemoThumb = true,
   accentColor = '#FFFFFF',
+  headAccentColor,
+  bodyAccentColor,
 }) => {
   const [peekVisible, setPeekVisible] = useState(false);
   const { width: winW, height: winH } = useWindowDimensions();
@@ -512,6 +523,8 @@ export const PoseOverlay: React.FC<PoseOverlayProps> = ({
                 pixelStrokeWidth={strokeWidth}
                 showJointDots={effectiveMode !== 'formation'}
                 accentColor={accentColor}
+                headAccentColor={headAccentColor}
+                bodyAccentColor={bodyAccentColor}
               />
             </Animated.View>
           )}
