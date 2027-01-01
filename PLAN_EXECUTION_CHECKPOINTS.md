@@ -38,8 +38,8 @@
 | Phase | Hạng mục chính | Số CP | Trạng thái | Ghi chú / Commit gần nhất |
 | :--- | :--- | :---: | :---: | :--- |
 | **Phase 0** | Gộp nhánh `main`, Rate-limit Worker & Khung Unit Test | 3 | ✅ Hoàn thành | `CP-0.1` (`15b7b75`), `CP-0.2` (`b1b8092`), `CP-0.3` (`12de620`) |
-| **Phase 1** | Nối `Custom Pose + #tag` với AI, Luồng `ShotRecipe` liên tục & Auto Face AF/AE | 4 | 🔄 Đang chạy | Hoàn thành `CP-1.1`..`CP-1.3` (`8fe11e4`) |
-| **Phase 2** | Tách gọn `App.tsx` (~3.000 dòng) thành 3 Custom Hooks | 3 | ⏳ Chưa bắt đầu | Giữ nền code sạch trước khi mở rộng |
+| **Phase 1** | Nối `Custom Pose + #tag` với AI, Luồng `ShotRecipe` liên tục & Auto Face AF/AE | 4 | ✅ Hoàn thành | `CP-1.1` (`54130c9`), `CP-1.2` (`d0563a5`), `CP-1.3` (`8fe11e4`), `CP-1.4` (`47f6453`) |
+| **Phase 2** | Tách gọn `App.tsx` (~3.000 dòng) thành 3 Custom Hooks | 3 | 🔄 Đang chạy | Bắt đầu từ `CP-2.1` |
 | **Phase 3** | Auto-category 0ms, AI tạo `steps[]` & Tag (`Flash`), Khớp vùng & On-Device Audit | 4 | ⏳ Chưa bắt đầu | Tích hợp biên soạn hướng dẫn 3 bước |
 | **Phase 4** | Tính năng "Wow": Reference Match ("Chụp giống ảnh mẫu") & Pose Pack JSON | 3 | ⏳ Chưa bắt đầu | Hội tụ toàn bộ sức mạnh Hybrid AI |
 | **Phase 5** | Tổng kiểm tra, Deploy Worker & Xuất IPA nghiệm thu trên iPhone 14 Pro Max | 2 | ⏳ Chưa bắt đầu | Chỉ xuất IPA khi có lệnh của user |
@@ -104,14 +104,14 @@
   - **Kiểm chứng:** Rà kỹ cú pháp Swift, kiểu `CGPoint`/thread-safety trên `sessionQueue`, `npx tsc --noEmit` pass.
   - **Commit / Ghi chú:** `8fe11e4` — Auto Face AF/AE mượt vào tầm mắt mặt chính (`>6%` dịch chuyển, `>=0.65s` debounce, `4.5s` nhường chạm tay).
 
-- [ ] **`CP-1.4` — Liên kết mềm `Skills ↔ Pose` qua `preferredPoseTags` trong Hồ sơ Nhiếp ảnh gia**
+- [x] **`CP-1.4` — Liên kết mềm `Skills ↔ Pose` qua `preferredPoseTags` trong Hồ sơ Nhiếp ảnh gia**
   - **File:** `src/types.ts`, `src/data/defaultSkills.json`, `src/services/aiCoach.ts`, `backend/worker.ts`, `backend/adminHtml.ts`.
   - **Nội dung:**
     - Thêm trường tuỳ chọn `preferredPoseTags?: string[]` và `preferredPoseIds?: string[]` vào `PhotographerProfile`.
     - Cập nhật 6 profile mặc định trong `defaultSkills.json` (bản `2026.12.5`) với các `preferredPoseTags` hợp ngữ cảnh (vd: profile Cafe ưu tiên `["cafe", "ngồi ghế", "cầm ly"]`).
     - Khi lọc danh sách ứng viên gửi lên AI ở `aiCoach.ts` và trong prompt của `worker.ts`, cộng điểm ưu tiên cho các dáng (cả dáng sẵn lẫn dáng tự thêm của user) có khớp `preferredPoseTags`. Hỗ trợ hiển thị/chỉnh sửa trường này trong `adminHtml.ts`.
   - **Kiểm chứng:** `npx tsc --noEmit` & `npm test` pass; JSON `defaultSkills.json` hợp lệ.
-  - **Commit / Ghi chú:** `_chưa thực hiện_`
+  - **Commit / Ghi chú:** `47f6453` — Nâng `defaultSkills.json` lên `2026.12.5`, nối mềm `preferredPoseTags`/`preferredPoseIds` trên Client, Worker & Admin UI.
 
 ---
 
