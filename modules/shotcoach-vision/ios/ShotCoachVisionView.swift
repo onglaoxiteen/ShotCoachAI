@@ -1,4 +1,5 @@
 import UIKit
+import QuartzCore
 import AudioToolbox
 import CoreImage
 import ImageIO
@@ -218,6 +219,12 @@ public final class ShotCoachVisionView: ExpoView {
   private var teleOpticalDisplayZoom: Double? = nil
   private var isAeAfLocked = false
 
+  // Auto Face AF/AE hysteresis state (accessed exclusively on sessionQueue)
+  private var lastManualFocusTime: CFTimeInterval = 0
+  private var lastAutoFacePoint: CGPoint? = nil
+  private var lastAutoFaceUpdateTime: CFTimeInterval = 0
+  private var lastFaceSeenTime: CFTimeInterval = 0
+
   // MARK: - Props
 
   var facingPosition: AVCaptureDevice.Position = .back {
@@ -290,7 +297,7 @@ public final class ShotCoachVisionView: ExpoView {
 
     analyzer.onTelemetry = { [weak self] payload in
       DispatchQueue.main.async {
-        self?.onVisionTelemetry(payload)
+        self?.handleVisionTelemetryOnMain(payload)
       }
     }
 
@@ -534,6 +541,9 @@ public final class ShotCoachVisionView: ExpoView {
     session.commitConfiguration()
 
     isAeAfLocked = false
+    lastManualFocusTime = 0
+    lastAutoFacePoint = nil
+    lastAutoFaceUpdateTime = 0
     analyzer.reset()
     updateDeviceMetricsAndNotify(device)
     applyHardwareZoom(smooth: false)
@@ -709,6 +719,8 @@ public final class ShotCoachVisionView: ExpoView {
         self.focusResetWorkItem?.cancel()
         self.focusResetWorkItem = nil
         self.isAeAfLocked = lock
+        self.lastManualFocusTime = CACurrentMediaTime()
+        self.lastAutoFacePoint = nil
 
         do {
           try device.lockForConfiguration()
@@ -741,6 +753,7 @@ public final class ShotCoachVisionView: ExpoView {
         if !lock {
           let work = DispatchWorkItem { [weak self] in
             guard let self, !self.isAeAfLocked, let dev = self.currentInput?.device else { return }
+            self.lastAutoFacePoint = nil
             let center = CGPoint(x: 0.5, y: 0.5)
             do {
               try dev.lockForConfiguration()
@@ -779,6 +792,7 @@ public final class ShotCoachVisionView: ExpoView {
       self.focusResetWorkItem?.cancel()
       self.focusResetWorkItem = nil
       self.isAeAfLocked = false
+      self.lastAutoFacePoint = nil
       let center = CGPoint(x: 0.5, y: 0.5)
       do {
         try device.lockForConfiguration()
@@ -798,6 +812,119 @@ public final class ShotCoachVisionView: ExpoView {
         device.setExposureTargetBias(0, completionHandler: nil)
       } catch {}
     }
+  }
+
+  // MARK: - Auto Face AF/AE (Apple Vision Primary Face -> Continuous AF/AE)
+
+  private func handleVisionTelemetryOnMain(_ payload: [String: Any]) {
+    onVisionTelemetry(payload)
+
+    // Skip 25fps object-tracker-only frames; evaluate Auto Face AF/AE on full Vision scans
+    if (payload["trackingOnly"] as? Bool) == true {
+      return
+    }
+
+    let b = previewLayer.bounds
+    guard b.width > 0, b.height > 0 else { return }
+
+    if let faces = payload["faces"] as? [[String: Any]],
+       let primary = faces.first,
+       let xmin = primary["xmin"] as? Double,
+       let ymin = primary["ymin"] as? Double,
+       let xmax = primary["xmax"] as? Double,
+       let ymax = primary["ymax"] as? Double,
+       xmax > xmin,
+       ymax > ymin {
+      // Target eye-bridge (~44% from top of face box) for crisp eye focus & balanced skin exposure
+      let normX = CGFloat(max(0.04, min(0.96, ((xmin + xmax) * 0.5) / 1000.0)))
+      let normY = CGFloat(max(0.04, min(0.96, (ymin + (ymax - ymin) * 0.44) / 1000.0)))
+      let normViewPt = CGPoint(x: normX, y: normY)
+      let layerPt = CGPoint(x: normX * b.width, y: normY * b.height)
+      let devicePt = previewLayer.captureDevicePointConverted(fromLayerPoint: layerPt)
+
+      sessionQueue.async { [weak self] in
+        self?.applyAutoFaceAfAeIfEligible(normViewPoint: normViewPt, devicePoint: devicePt)
+      }
+    } else {
+      sessionQueue.async { [weak self] in
+        self?.clearAutoFaceAfAeIfStale()
+      }
+    }
+  }
+
+  private func applyAutoFaceAfAeIfEligible(normViewPoint: CGPoint, devicePoint: CGPoint) {
+    let now = CACurrentMediaTime()
+    lastFaceSeenTime = now
+
+    guard isConfigured,
+          session.isRunning,
+          !isAeAfLocked,
+          (now - lastManualFocusTime) >= 4.5,
+          (now - lastAutoFaceUpdateTime) >= 0.65,
+          let device = currentInput?.device else {
+      return
+    }
+
+    if let prev = lastAutoFacePoint {
+      let moved = hypot(Double(normViewPoint.x - prev.x), Double(normViewPoint.y - prev.y))
+      if moved <= 0.06 {
+        return
+      }
+    }
+
+    do {
+      try device.lockForConfiguration()
+      defer { device.unlockForConfiguration() }
+
+      if device.isFocusPointOfInterestSupported {
+        device.focusPointOfInterest = devicePoint
+      }
+      if device.isFocusModeSupported(.continuousAutoFocus) {
+        device.focusMode = .continuousAutoFocus
+      }
+      if device.isExposurePointOfInterestSupported {
+        device.exposurePointOfInterest = devicePoint
+      }
+      if device.isExposureModeSupported(.continuousAutoExposure) {
+        device.exposureMode = .continuousAutoExposure
+      }
+      lastAutoFacePoint = normViewPoint
+      lastAutoFaceUpdateTime = now
+    } catch {
+      // Ignore transient lock failure during zoom/capture
+    }
+  }
+
+  private func clearAutoFaceAfAeIfStale() {
+    guard lastAutoFacePoint != nil else { return }
+    let now = CACurrentMediaTime()
+    guard !isAeAfLocked,
+          (now - lastManualFocusTime) >= 4.5,
+          (now - lastFaceSeenTime) >= 2.2,
+          let device = currentInput?.device else {
+      return
+    }
+
+    let center = CGPoint(x: 0.5, y: 0.5)
+    do {
+      try device.lockForConfiguration()
+      defer { device.unlockForConfiguration() }
+
+      if device.isFocusPointOfInterestSupported {
+        device.focusPointOfInterest = center
+      }
+      if device.isFocusModeSupported(.continuousAutoFocus) {
+        device.focusMode = .continuousAutoFocus
+      }
+      if device.isExposurePointOfInterestSupported {
+        device.exposurePointOfInterest = center
+      }
+      if device.isExposureModeSupported(.continuousAutoExposure) {
+        device.exposureMode = .continuousAutoExposure
+      }
+      lastAutoFacePoint = nil
+      lastAutoFaceUpdateTime = now
+    } catch {}
   }
 
   func setTrackingTarget(box: [String: Double]?) {
