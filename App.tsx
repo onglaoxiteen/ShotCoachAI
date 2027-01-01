@@ -86,7 +86,8 @@ import {
 import { useCameraSensors } from './src/hooks/useCameraSensors';
 import { useHandsFreeCapture } from './src/hooks/useHandsFreeCapture';
 import { useStageGestures } from './src/hooks/useStageGestures';
-import { analyzeCameraFrame, OnDeviceVisionSnapshot } from './src/services/aiCoach';
+import { useAICompose } from './src/hooks/useAICompose';
+import { analyzeCameraFrame } from './src/services/aiCoach';
 import {
   deleteDraftsFromStore,
   loadDrafts,
@@ -216,19 +217,6 @@ function ShotCoachMainApp() {
   const latestTelemetryRef = useRef<VisionTelemetryPayload | null>(null);
   const latestTelemetryTimestampRef = useRef<number>(0);
   const [zoomMultiplier, setZoomMultiplier] = useState<number>(1.0);
-  const preComposeStateRef = useRef<{
-    zoom: number;
-    poseId: string | null;
-    poseRenderMode: PoseRenderMode | null;
-    aperture: AperturePreset;
-    grid: GridMode;
-  }>({
-    zoom: 1.0,
-    poseId: null,
-    poseRenderMode: null,
-    aperture: 'off',
-    grid: 'thirds',
-  });
   const [autofocusMode, setAutofocusMode] = useState<FocusMode>('off');
   const [timerSec, setTimerSec] = useState<0 | 3 | 5>(0);
   const [countdown, setCountdown] = useState<number | null>(null);
@@ -241,10 +229,8 @@ function ShotCoachMainApp() {
   // Subtle dark shutter blink
   const shutterBlink = useRef(new Animated.Value(0)).current;
 
-  // Focused 4-step AI Compose state & ActiveShotRecipe
+  // Focused 4-step AI Compose phase
   const [composePhase, setComposePhase] = useState<AIComposePhase>('idle');
-  const [activeShotRecipe, setActiveShotRecipe] = useState<ActiveShotRecipe | null>(null);
-  const zoomAnimTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const [activePoseId, setActivePoseId] = useState<string | null>(null);
   const [activePoseRenderMode, setActivePoseRenderMode] = useState<PoseRenderMode | null>(null);
@@ -257,8 +243,6 @@ function ShotCoachMainApp() {
   const [viewportSize, setViewportSize] = useState({ width: 0, height: 0 });
   const [viewSize, setViewSize] = useState({ width: 0, height: 0 });
 
-  const [isSpeaking, setIsSpeaking] = useState(false);
-  const [aiResult, setAiResult] = useState<AICoachResult | null>(null);
   const [showCoachSheet, setShowCoachSheet] = useState(false);
   const [showPosePicker, setShowPosePicker] = useState(false);
   const [showConsentModal, setShowConsentModal] = useState(false);
@@ -356,7 +340,6 @@ function ShotCoachMainApp() {
 
   useEffect(() => {
     return () => {
-      if (zoomAnimTimerRef.current) clearInterval(zoomAnimTimerRef.current);
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     };
   }, []);
@@ -596,285 +579,55 @@ function ShotCoachMainApp() {
     setAutofocusMode,
   });
 
-  const stopComposeTransientEffects = useCallback(() => {
-    if (zoomAnimTimerRef.current) {
-      clearInterval(zoomAnimTimerRef.current);
-      zoomAnimTimerRef.current = null;
-    }
-    Speech.stop().catch(() => {});
-    setIsSpeaking(false);
-  }, []);
-
-  /**
-   * Apply Recipe: exits AR scan overlay while preserving activePoseId, zoomMultiplier,
-   * aperture, and gridMode so user can shoot immediately or toggle Hands-free Capture.
-   */
-  const handleApplyComposeRecipe = useCallback(() => {
-    stopComposeTransientEffects();
-    if (aiResult) {
-      const nextAperture = aiResult.recommended_aperture ?? aperture;
-      if (aiResult.recommended_aperture) {
-        setAperture(aiResult.recommended_aperture);
-      }
-      setActiveShotRecipe({
-        source: 'ai_compose',
-        sceneName: aiResult.scene_detected,
-        profileId: aiResult.profile_id ?? activeProfile.id,
-        poseId: activePoseId,
-        poseLabel: activePose?.name,
-        recommendedLens: aiResult.recommended_lens,
-        recommendedZoom: zoomMultiplier,
-        recommendedAperture: nextAperture,
-        recommendedGrid: gridMode,
-        targetPitchDeg: aiResult.target_pitch_deg,
-        lightingTip: aiResult.lighting_note,
-        poseTip: aiResult.pose_tip,
-        filterRecommendation: aiResult.recommended_filter,
-        createdAt: new Date().toISOString(),
-      });
-    }
-    setShowCoachSheet(false);
-    setComposePhase('idle');
-    setAiResult(null);
-    setTrackedSubject(null);
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-  }, [
-    activePose?.name,
-    activePoseId,
-    activeProfile.id,
+  const {
     aiResult,
-    aperture,
-    gridMode,
-    stopComposeTransientEffects,
+    activeShotRecipe,
+    isSpeaking,
+    speakVietnamese,
+    handleAimLocked,
+    handleZoomFrameDone,
+    runLiveCompose,
+    handleApplyComposeRecipe,
+    handleCancelCompose,
+  } = useAICompose({
+    composePhase,
+    setComposePhase,
+    isNativeVisionAvailable: IS_NATIVE_VISION_AVAILABLE,
+    visionCameraRef,
+    cameraRef,
+    latestTelemetryRef,
+    nativeHardware,
+    minZoom: hardwareZoom.minZoom,
+    maxZoom: hardwareZoom.maxZoom,
     zoomMultiplier,
-  ]);
-
-  /**
-   * Cancel Compose: discards temporary AI adjustments and restores pre-compose zoom/pose/aperture/grid.
-   */
-  const handleCancelCompose = useCallback(() => {
-    stopComposeTransientEffects();
-    const prev = preComposeStateRef.current;
-    setShowCoachSheet(false);
-    setComposePhase('idle');
-    setAiResult(null);
-    setTrackedSubject(null);
-    setActiveShotRecipe(null);
-    setZoomMultiplier(prev.zoom);
-    setActivePoseId(prev.poseId);
-    setActivePoseRenderMode(prev.poseRenderMode);
-    setAperture(prev.aperture);
-    setGridMode(prev.grid);
-    Haptics.selectionAsync().catch(() => {});
-  }, [stopComposeTransientEffects]);
-
-  const smoothZoomToMultiplier = useCallback(
-    (targetMult: number) => {
-      if (zoomAnimTimerRef.current) clearInterval(zoomAnimTimerRef.current);
-      const start = zoomMultiplier;
-      const end = Math.max(
-        hardwareZoom.minZoom,
-        Math.min(hardwareZoom.maxZoom, Number(targetMult.toFixed(2))),
-      );
-      if (Math.abs(end - start) < 0.03) {
-        setZoomMultiplier(end);
-        return;
-      }
-      let step = 0;
-      const totalSteps = 18;
-      zoomAnimTimerRef.current = setInterval(() => {
-        step += 1;
-        const t = step / totalSteps;
-        const eased = 1 - (1 - t) * (1 - t);
-        setZoomMultiplier(Number((start + (end - start) * eased).toFixed(2)));
-        if (step >= totalSteps && zoomAnimTimerRef.current) {
-          clearInterval(zoomAnimTimerRef.current);
-          zoomAnimTimerRef.current = null;
-        }
-      }, 28);
-    },
-    [hardwareZoom.maxZoom, hardwareZoom.minZoom, zoomMultiplier],
-  );
-
-  const handleAimLocked = useCallback(() => {
-    setComposePhase('zoom_frame');
-    if (aiResult) {
-      setGridMode(aiResult.recommended_grid);
-      if (aiResult.recommended_aperture) {
-        setAperture(aiResult.recommended_aperture);
-      }
-      // Respect exact continuous zoom recommended by AI (e.g. 0.8x, 1.0x, 1.4x, 2.3x, 2.5x)
-      smoothZoomToMultiplier(aiResult.recommended_zoom);
-    }
-  }, [aiResult, smoothZoomToMultiplier]);
-
-  const handleZoomFrameDone = useCallback(() => {
-    setComposePhase('ready');
-    if (aiResult && settings.voiceEnabled && aiResult.has_person && aiResult.subject_voice_prompt) {
-      Speech.speak(aiResult.subject_voice_prompt, {
-        language: 'vi-VN',
-        rate: 0.96,
-        onStart: () => setIsSpeaking(true),
-        onDone: () => setIsSpeaking(false),
-        onStopped: () => setIsSpeaking(false),
-        onError: () => setIsSpeaking(false),
-      });
-    }
-  }, [aiResult, settings.voiceEnabled]);
-
-  const speakVietnamese = useCallback(async (text: string) => {
-    try {
-      const speaking = await Speech.isSpeakingAsync();
-      if (speaking) {
-        await Speech.stop();
-        setIsSpeaking(false);
-        return;
-      }
-      setIsSpeaking(true);
-      Speech.speak(text, {
-        language: 'vi-VN',
-        rate: 0.96,
-        onDone: () => setIsSpeaking(false),
-        onStopped: () => setIsSpeaking(false),
-        onError: () => setIsSpeaking(false),
-      });
-    } catch {
-      setIsSpeaking(false);
-    }
-  }, []);
-
-  const runLiveCompose = useCallback(async () => {
-    if (!isComposeMode) {
-      preComposeStateRef.current = {
-        zoom: zoomMultiplier,
-        poseId: activePoseId,
-        poseRenderMode: activePoseRenderMode,
-        aperture,
-        grid: gridMode,
-      };
-    }
-    setComposePhase('scanning');
-    setFocusVisible(false);
-    try {
-      let frameUri: string | undefined;
-      if (IS_NATIVE_VISION_AVAILABLE) {
-        if (!visionCameraRef.current) {
-          setComposePhase('idle');
-          Alert.alert('Chưa sẵn sàng', 'Hãy mở camera để AI quét khung cảnh.');
-          return;
-        }
-        try {
-          const fast = await visionCameraRef.current.captureFastFrame();
-          frameUri = fast?.uri;
-        } catch {
-          const fallbackShot = await visionCameraRef.current.capturePhoto(0.65, true);
-          frameUri = fallbackShot?.uri;
-        }
-      } else {
-        if (!cameraRef.current) {
-          setComposePhase('idle');
-          Alert.alert('Chưa sẵn sàng', 'Hãy mở camera để AI quét khung cảnh.');
-          return;
-        }
-        const frame = await cameraRef.current.takePictureAsync({
-          quality: 0.5,
-          skipProcessing: true,
-        });
-        frameUri = frame?.uri;
-      }
-
-      if (!frameUri) throw new Error('Không lấy được khung hình từ camera.');
-
-      const tele = latestTelemetryRef.current;
-      const onDeviceVision: OnDeviceVisionSnapshot | null = tele
-        ? {
-            face_count: tele.faceCount ?? 0,
-            faces: (tele.faces ?? []).map((f) => ({
-              xmin: f.xmin,
-              ymin: f.ymin,
-              xmax: f.xmax,
-              ymax: f.ymax,
-              eyes_closed: f.eyesClosed,
-            })),
-            eye_line_y: tele.eyeLineY,
-            eyes_closed: tele.eyesClosed,
-            pose_joints: (tele.poseJoints ?? []).map((j) => ({
-              name: j.name,
-              x: j.x,
-              y: j.y,
-            })),
-            salient_box: tele.salientBox ?? null,
-            warnings: tele.warnings,
-            iso: tele.iso,
-            exposure_ms: tele.exposureMs,
-            is_low_light: tele.isLowLight,
-            active_physical_lens: tele.activePhysicalLens,
-            available_optical_zooms: nativeHardware?.opticalPresets,
-          }
-        : null;
-
-      const activeSubjectBox: NormalizedBox | null = manualSubjectBox
-        ? IS_NATIVE_VISION_AVAILABLE && trackedSubject?.box
-          ? trackedSubject.box
-          : manualSubjectBox
-        : null;
-      const effectiveFocusPoint: NormalizedPoint | null = activeSubjectBox
-        ? {
-            x: Math.round((activeSubjectBox.xmin + activeSubjectBox.xmax) / 2),
-            y: Math.round((activeSubjectBox.ymin + activeSubjectBox.ymax) / 2),
-          }
-        : focusNormalized;
-
-      const result = await analyzeCameraFrame({
-        imageUri: frameUri,
-        contextHint,
-        photographerProfileId: activeProfile.id,
-        skillsBundle,
-        aspectRatio,
-        desiredAperture: aperture,
-        tasteProfile,
-        rollDeg: sensors.rollDeg,
-        pitchDeg: sensors.pitchDeg,
-        proxyUrl: settings.proxyUrl,
-        focusPoint: effectiveFocusPoint,
-        focusBox: activeSubjectBox,
-        activePoseId,
-        customPoses,
-        favoritePoseIds,
-        onDeviceVision,
-      });
-
-      setAiResult(result);
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-      setComposePhase('aim_ring');
-    } catch (err) {
-      setComposePhase('idle');
-      const message =
-        err instanceof Error ? err.message : 'Không thể phân tích khung hình lúc này.';
-      Alert.alert('Lỗi AI gợi ý', message);
-    }
-  }, [
-    activePoseId,
-    activePoseRenderMode,
-    activeProfile.id,
+    setZoomMultiplier,
     aperture,
+    setAperture,
+    gridMode,
+    setGridMode,
     aspectRatio,
     contextHint,
-    customPoses,
-    favoritePoseIds,
-    focusNormalized,
-    gridMode,
-    isComposeMode,
-    manualSubjectBox,
-    nativeHardware?.opticalPresets,
-    sensors.pitchDeg,
-    sensors.rollDeg,
-    settings.proxyUrl,
+    activeProfile,
     skillsBundle,
     tasteProfile,
+    proxyUrl: settings.proxyUrl,
+    voiceEnabled: settings.voiceEnabled,
+    rollDeg: sensors.rollDeg,
+    pitchDeg: sensors.pitchDeg,
+    focusNormalized,
+    manualSubjectBox,
     trackedSubject,
-    zoomMultiplier,
-  ]);
+    setTrackedSubject,
+    setFocusVisible,
+    setShowCoachSheet,
+    activePoseId,
+    activePose,
+    activePoseRenderMode,
+    setActivePoseId,
+    setActivePoseRenderMode,
+    customPoses,
+    favoritePoseIds,
+  });
 
   const runDraftAnalysis = useCallback(
     async (draft: DraftPhoto) => {
