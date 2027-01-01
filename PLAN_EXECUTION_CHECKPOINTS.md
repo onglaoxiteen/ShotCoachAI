@@ -41,7 +41,7 @@
 | **Phase 1** | Nối `Custom Pose + #tag` với AI, Luồng `ShotRecipe` liên tục & Auto Face AF/AE | 4 | ✅ Hoàn thành | `CP-1.1` (`54130c9`), `CP-1.2` (`d0563a5`), `CP-1.3` (`8fe11e4`), `CP-1.4` (`47f6453`) |
 | **Phase 2** | Tách gọn `App.tsx` (~3.000 dòng) thành 3 Custom Hooks | 3 | ✅ Hoàn thành | `CP-2.1` (`2fb979f`), `CP-2.2` (`60013f1`), `CP-2.3` (`f939eb0`) |
 | **Phase 3** | Auto-category 0ms, AI tạo `steps[]` & Tag (`Flash`), Khớp vùng & On-Device Audit | 4 | ✅ Hoàn thành | `CP-3.1` (`3f1eb5e`), `CP-3.2` (`4a9057c`), `CP-3.3` (`0aeeba1`), `CP-3.4` (`c1336ac`) |
-| **Phase 4** | Tính năng "Wow": Reference Match ("Chụp giống ảnh mẫu") & Pose Pack JSON | 3 | ⏳ Chưa bắt đầu | Hội tụ toàn bộ sức mạnh Hybrid AI |
+| **Phase 4** | Tính năng "Wow": Reference Match ("Chụp giống ảnh mẫu") & Pose Pack JSON | 3 | 🔄 Đang chạy | Hoàn thành `CP-4.1` (`8e25adf`) |
 | **Phase 5** | Tổng kiểm tra, Deploy Worker & Xuất IPA nghiệm thu trên iPhone 14 Pro Max | 2 | ⏳ Chưa bắt đầu | Chỉ xuất IPA khi có lệnh của user |
 
 ---
@@ -176,13 +176,13 @@
 
 ### Phase 4 — Tính năng "Wow": Reference Match ("Chụp giống ảnh mẫu") & Pose Pack JSON
 
-- [ ] **`CP-4.1` — Backend & Service phân tích Công thức từ Ảnh mẫu (`Reference Match`)**
+- [x] **`CP-4.1` — Backend & Service phân tích Công thức từ Ảnh mẫu (`Reference Match`)**
   - **File:** `backend/worker.ts`, `src/services/aiCoach.ts`, `src/types.ts`.
   - **Nội dung:**
     - Thêm route gọn `POST /v1/reference-recipe` trên `worker.ts` (dùng `flash-lite`): từ 1 tấm ảnh mẫu user thích, trích xuất `{ sceneName, recommendedLens, recommendedAperture, targetPitchDeg, subjectBox, lightingTip, poseTip, filterParams }`.
     - Ở Client, kết hợp song song kết quả Cloud trên với `extractPoseFromPhotoOnDeviceAsync` (ANE tách viền dáng/khung xương 1:1) để tạo thành một `ActiveShotRecipe` hoàn chỉnh + tuỳ chọn lưu luôn vào Thư viện dáng.
-  - **Kiểm chứng:** `npx tsc --noEmit` pass.
-  - **Commit / Ghi chú:** `_chưa thực hiện_`
+  - **Kiểm chứng:** `npx tsc --noEmit` & `npm test` pass (`15/15`).
+  - **Commit / Ghi chú:** `8e25adf` — Thêm `POST /v1/reference-recipe` (flash-lite + `callGeminiJson` + `guardAiEndpoint`), `ReferenceRecipeResult` trong `src/types.ts`, `lensToZoomMultiplier`, `analyzeReferencePhotoRecipe` & `buildRecipeFromReference` trong `src/services/aiCoach.ts`.
 
 - [ ] **`CP-4.2` — Giao diện & Trải nghiệm `"Chụp giống ảnh mẫu"` trên Camera**
   - **File:** `src/components/PosePickerModal.tsx` (hoặc nút vào nhanh), `src/hooks/useAICompose.ts`, `App.tsx`.
