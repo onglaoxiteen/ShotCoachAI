@@ -40,7 +40,7 @@
 | **Phase 0** | Gộp nhánh `main`, Rate-limit Worker & Khung Unit Test | 3 | ✅ Hoàn thành | `CP-0.1` (`15b7b75`), `CP-0.2` (`b1b8092`), `CP-0.3` (`12de620`) |
 | **Phase 1** | Nối `Custom Pose + #tag` với AI, Luồng `ShotRecipe` liên tục & Auto Face AF/AE | 4 | ✅ Hoàn thành | `CP-1.1` (`54130c9`), `CP-1.2` (`d0563a5`), `CP-1.3` (`8fe11e4`), `CP-1.4` (`47f6453`) |
 | **Phase 2** | Tách gọn `App.tsx` (~3.000 dòng) thành 3 Custom Hooks | 3 | ✅ Hoàn thành | `CP-2.1` (`2fb979f`), `CP-2.2` (`60013f1`), `CP-2.3` (`f939eb0`) |
-| **Phase 3** | Auto-category 0ms, AI tạo `steps[]` & Tag (`Flash`), Khớp vùng & On-Device Audit | 4 | 🔄 Đang chạy | Bắt đầu từ `CP-3.1` |
+| **Phase 3** | Auto-category 0ms, AI tạo `steps[]` & Tag (`Flash`), Khớp vùng & On-Device Audit | 4 | 🔄 Đang chạy | Hoàn thành `CP-3.1` (`3f1eb5e`) |
 | **Phase 4** | Tính năng "Wow": Reference Match ("Chụp giống ảnh mẫu") & Pose Pack JSON | 3 | ⏳ Chưa bắt đầu | Hội tụ toàn bộ sức mạnh Hybrid AI |
 | **Phase 5** | Tổng kiểm tra, Deploy Worker & Xuất IPA nghiệm thu trên iPhone 14 Pro Max | 2 | ⏳ Chưa bắt đầu | Chỉ xuất IPA khi có lệnh của user |
 
@@ -139,11 +139,11 @@
 
 ### Phase 3 — Thông minh hoá Thêm Dáng, Khớp Dáng Theo Vùng & Kiểm định Nháp On-Device
 
-- [ ] **`CP-3.1` — Tự suy luận `category` 0ms ngay trên máy khi tách dáng (`PoseExtractor`)**
+- [x] **`CP-3.1` — Tự suy luận `category` 0ms ngay trên máy khi tách dáng (`PoseExtractor`)**
   - **File:** `modules/shotcoach-vision/ios/PoseExtractor.swift`, `modules/shotcoach-vision/src/index.ts`, `src/components/AddCustomPoseModal.tsx`.
   - **Nội dung:** Từ kết quả nhận diện khớp xương và số người ngay trên ANE, tự động suy luận `suggestedCategory` (`group` nếu `>=3` người, `couple` nếu `2` người, `seated` nếu tỷ lệ gấp hông–gối rõ, `full_body` nếu thấy rõ cổ chân & chiều cao cơ thể dài, mặc định `portrait`/`cafe`) và điền sẵn trên `AddCustomPoseModal` với tốc độ **0ms, 100% offline**.
   - **Kiểm chứng:** Rà kỹ Swift types, `npx tsc --noEmit` pass.
-  - **Commit / Ghi chú:** `_chưa thực hiện_`
+  - **Commit / Ghi chú:** `3f1eb5e` — Thêm `inferSuggestedCategory` 0ms offline trên ANE (`group`/`couple`/`seated`/`dynamic`/`full_body`/`portrait`).
 
 - [ ] **`CP-3.2` — Nút tuỳ chọn `"✨ AI Tạo hướng dẫn & Tag"` dùng `Gemini Flash` (sinh 3 bước `steps[]` + `#tag`)**
   - **File:** `src/types.ts`, `src/services/customPoseStore.ts`, `backend/worker.ts`, `src/services/aiCoach.ts`, `src/components/AddCustomPoseModal.tsx`, `src/components/PoseOverlay.tsx`.
