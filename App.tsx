@@ -38,11 +38,9 @@ import { PoseOverlay } from './src/components/PoseOverlay';
 import { DotScanOverlay } from './src/components/DotScanOverlay';
 import { ARComposeOverlay } from './src/components/ARComposeOverlay';
 import {
-  HandsFreeBannerState,
   LiveVisionOverlay,
   VisionStatusPill,
 } from './src/components/LiveVisionOverlay';
-import { evaluateLivePoseMatch } from './src/services/poseMatcher';
 import { SubjectDrawOverlay, SubjectSelectIcon } from './src/components/SubjectDrawOverlay';
 import { FocusReticle } from './src/components/FocusReticle';
 import { ComposeBottomStrip } from './src/components/ComposeBottomStrip';
@@ -86,6 +84,7 @@ import {
   saveFavoritePoseIds,
 } from './src/services/customPoseStore';
 import { useCameraSensors } from './src/hooks/useCameraSensors';
+import { useHandsFreeCapture } from './src/hooks/useHandsFreeCapture';
 import { analyzeCameraFrame, OnDeviceVisionSnapshot } from './src/services/aiCoach';
 import {
   deleteDraftsFromStore,
@@ -264,14 +263,6 @@ function ShotCoachMainApp() {
   const [showAddPoseModal, setShowAddPoseModal] = useState(false);
   const [poseMirrored, setPoseMirrored] = useState(false);
   const [poseScale, setPoseScale] = useState(1.0);
-  const [handsFreeEnabled, setHandsFreeEnabled] = useState(false);
-  const [handsFreeBanner, setHandsFreeBanner] = useState<HandsFreeBannerState | null>(null);
-  const handsFreeAnchorRef = useRef<{ x: number; y: number } | null>(null);
-  const handsFreeLockMsRef = useRef(0);
-  const handsFreeLastTickRef = useRef(0);
-  const handsFreeCooldownUntilRef = useRef(0);
-  const handsFreeShootingRef = useRef(false);
-  const handsFreeHalfTickedRef = useRef(false);
   const [viewportSize, setViewportSize] = useState({ width: 0, height: 0 });
   const [viewSize, setViewSize] = useState({ width: 0, height: 0 });
 
@@ -1307,163 +1298,28 @@ function ShotCoachMainApp() {
     setPoseScale(1.0);
   }, [activePoseId]);
 
-  // Turn off Hands-free automatically when user clears the active pose
-  useEffect(() => {
-    if (!activePose && handsFreeEnabled) {
-      setHandsFreeEnabled(false);
-    }
-    handsFreeLockMsRef.current = 0;
-    handsFreeHalfTickedRef.current = false;
-    handsFreeAnchorRef.current = null;
-  }, [activePose, handsFreeEnabled]);
-
-  // Real-time Hands-free Capture loop: matches live ANE skeleton to active pose + requires !eyesClosed
-  useEffect(() => {
-    if (
-      !handsFreeEnabled ||
-      !activePose ||
-      !cameraActive ||
-      isComposeMode ||
-      !IS_NATIVE_VISION_AVAILABLE
-    ) {
-      handsFreeLockMsRef.current = 0;
-      handsFreeLastTickRef.current = 0;
-      handsFreeHalfTickedRef.current = false;
-      setHandsFreeBanner(null);
-      return;
-    }
-
-    const LOCK_DURATION_MS = 1100;
-    const COOLDOWN_MS = 3800;
-
-    const tick = () => {
-      const now = Date.now();
-      if (countdown !== null || handsFreeShootingRef.current) return;
-
-      if (now < handsFreeCooldownUntilRef.current) {
-        handsFreeLockMsRef.current = 0;
-        handsFreeHalfTickedRef.current = false;
-        handsFreeLastTickRef.current = now;
-        setHandsFreeBanner({
-          score: 100,
-          lockProgress: 1,
-          cooldownActive: true,
-          tone: 'locked',
-          hint: 'Đã tự chụp',
-        });
-        return;
-      }
-
-      const freshTelemetry =
-        now - latestTelemetryTimestampRef.current <= 1600
-          ? latestTelemetryRef.current
-          : null;
-
-      const evalRes = evaluateLivePoseMatch({
-        pose: activePose,
-        telemetry: freshTelemetry,
-        stageWidth: viewSize.width,
-        stageHeight: viewSize.height,
-        poseScale,
-        mirrored: poseMirrored,
-        renderModeOverride: activePoseRenderMode,
-        deviceOrientation: sensors.deviceOrientation,
-        prevAnchor: handsFreeAnchorRef.current,
-      });
-      handsFreeAnchorRef.current = evalRes.anchor;
-
-      const dt =
-        handsFreeLastTickRef.current > 0
-          ? Math.min(280, Math.max(40, now - handsFreeLastTickRef.current))
-          : 150;
-      handsFreeLastTickRef.current = now;
-
-      if (evalRes.isReadyToLock) {
-        handsFreeLockMsRef.current = Math.min(
-          LOCK_DURATION_MS,
-          handsFreeLockMsRef.current + dt,
-        );
-        if (
-          handsFreeLockMsRef.current >= LOCK_DURATION_MS * 0.5 &&
-          !handsFreeHalfTickedRef.current
-        ) {
-          handsFreeHalfTickedRef.current = true;
-          Haptics.selectionAsync().catch(() => {});
-        }
-      } else if (evalRes.eyesClosed) {
-        // Gentle decay during a natural blink — never triggers shutter while eyes are closed
-        handsFreeLockMsRef.current = Math.max(0, handsFreeLockMsRef.current - dt * 0.5);
-      } else {
-        handsFreeLockMsRef.current = Math.max(0, handsFreeLockMsRef.current - dt * 1.35);
-        if (handsFreeLockMsRef.current < 260) {
-          handsFreeHalfTickedRef.current = false;
-        }
-      }
-
-      const lockProgress = Math.min(1, handsFreeLockMsRef.current / LOCK_DURATION_MS);
-
-      if (handsFreeLockMsRef.current >= LOCK_DURATION_MS && !evalRes.eyesClosed) {
-        handsFreeLockMsRef.current = 0;
-        handsFreeHalfTickedRef.current = false;
-        handsFreeCooldownUntilRef.current = now + COOLDOWN_MS;
-        handsFreeShootingRef.current = true;
-
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-        setHandsFreeBanner({
-          score: 100,
-          lockProgress: 1,
-          cooldownActive: true,
-          tone: 'locked',
-          hint: 'Đã tự chụp',
-        });
-
-        takePhotoNow()
-          .then(() => {
-            if (settings.voiceEnabled) {
-              Speech.speak('Đã chụp', { language: 'vi-VN', rate: 1.06 });
-            }
-          })
-          .finally(() => {
-            handsFreeShootingRef.current = false;
-          });
-        return;
-      }
-
-      setHandsFreeBanner({
-        score: evalRes.score,
-        lockProgress,
-        cooldownActive: false,
-        tone: evalRes.tone,
-        hint: evalRes.hint,
-      });
-    };
-
-    tick();
-    const timer = setInterval(tick, 150);
-    return () => clearInterval(timer);
-  }, [
+  const {
+    handsFreeEnabled,
+    setHandsFreeEnabled,
+    toggleHandsFree,
+    handsFreeBanner,
+    poseOverlayAccentColor,
+  } = useHandsFreeCapture({
     activePose,
     activePoseRenderMode,
     cameraActive,
-    countdown,
-    handsFreeEnabled,
     isComposeMode,
-    poseMirrored,
+    isNativeVisionAvailable: IS_NATIVE_VISION_AVAILABLE,
+    countdown,
+    viewSize,
     poseScale,
-    sensors.deviceOrientation,
-    settings.voiceEnabled,
-    takePhotoNow,
-    viewSize.height,
-    viewSize.width,
-  ]);
-
-  const poseOverlayAccentColor = useMemo(() => {
-    if (!handsFreeEnabled || !handsFreeBanner) return '#FFFFFF';
-    if (handsFreeBanner.cooldownActive || handsFreeBanner.tone === 'locked') return '#34D399';
-    if (handsFreeBanner.tone === 'eyes_closed') return '#FB7185';
-    if (handsFreeBanner.tone === 'warm') return '#F5C451';
-    return '#FFFFFF';
-  }, [handsFreeBanner, handsFreeEnabled]);
+    poseMirrored,
+    deviceOrientation: sensors.deviceOrientation,
+    voiceEnabled: settings.voiceEnabled,
+    latestTelemetryRef,
+    latestTelemetryTimestampRef,
+    onCapturePhoto: takePhotoNow,
+  });
 
   const handleShutterPress = () => {
     if (countdown !== null || composePhase === 'scanning') return;
@@ -1937,20 +1793,7 @@ function ShotCoachMainApp() {
                             );
                             return;
                           }
-                          setHandsFreeEnabled((prev) => {
-                            const next = !prev;
-                            handsFreeCooldownUntilRef.current = 0;
-                            handsFreeLockMsRef.current = 0;
-                            handsFreeHalfTickedRef.current = false;
-                            if (next) {
-                              Haptics.notificationAsync(
-                                Haptics.NotificationFeedbackType.Success,
-                              ).catch(() => {});
-                            } else {
-                              Haptics.selectionAsync().catch(() => {});
-                            }
-                            return next;
-                          });
+                          toggleHandsFree();
                         }}
                       >
                         <Ionicons
