@@ -6,8 +6,11 @@ import { AICoachResult, RubricBreakdown } from '../types';
 
 interface ComposeBottomStripProps {
   result: AICoachResult;
+  activePoseId: string | null;
   isSpeaking: boolean;
   onSpeakPrompt: () => void;
+  onQuickSelectPose: (poseId: string | null) => void;
+  onCancelCompose: () => void;
   onOpenDetails: () => void;
 }
 
@@ -149,8 +152,11 @@ function buildDiagnoses(result: AICoachResult): AxisDiagnosis[] {
  */
 export const ComposeBottomStrip: React.FC<ComposeBottomStripProps> = ({
   result,
+  activePoseId,
   isSpeaking,
   onSpeakPrompt,
+  onQuickSelectPose,
+  onCancelCompose,
   onOpenDetails,
 }) => {
   const diagnoses = useMemo(() => buildDiagnoses(result), [result]);
@@ -171,72 +177,114 @@ export const ComposeBottomStrip: React.FC<ComposeBottomStripProps> = ({
           ? '#F5C451'
           : '#FB7185';
 
+  const topPose = result.has_person ? result.suggested_poses[0] : undefined;
+  const activeSuggestedPose =
+    result.has_person && activePoseId
+      ? result.suggested_poses.find((p) => p.pose_id === activePoseId)
+      : undefined;
+  const chipPose = activeSuggestedPose ?? topPose;
+  const isChipPoseActive = Boolean(chipPose && activePoseId === chipPose.pose_id);
+
   return (
     <View style={styles.row}>
-      <Pressable
-        style={[styles.coachCard, { borderColor: `${active.color}55` }]}
-        onPress={() => {
-          if (hasMultiple) {
-            setDiagIdx((prev) => (prev + 1) % diagnoses.length);
-            Haptics.selectionAsync().catch(() => {});
-          } else {
-            onOpenDetails();
-          }
-        }}
-      >
-        <View style={styles.headerRow}>
-          <View style={styles.headerLeft}>
-            <View
-              style={[
-                styles.totalScorePill,
-                { borderColor: totalTierColor, backgroundColor: `${totalTierColor}20` },
-              ]}
-            >
-              <Text style={[styles.totalScoreText, { color: totalTierColor }]}>
-                {result.composition_score}
-              </Text>
+      <View style={[styles.coachCard, { borderColor: `${active.color}55` }]}>
+        <Pressable
+          onPress={() => {
+            if (hasMultiple) {
+              setDiagIdx((prev) => (prev + 1) % diagnoses.length);
+              Haptics.selectionAsync().catch(() => {});
+            } else {
+              onOpenDetails();
+            }
+          }}
+        >
+          <View style={styles.headerRow}>
+            <View style={styles.headerLeft}>
+              <View
+                style={[
+                  styles.totalScorePill,
+                  { borderColor: totalTierColor, backgroundColor: `${totalTierColor}20` },
+                ]}
+              >
+                <Text style={[styles.totalScoreText, { color: totalTierColor }]}>
+                  {result.composition_score}
+                </Text>
+              </View>
+              <View style={[styles.axisBadge, { backgroundColor: `${active.color}22` }]}>
+                <Ionicons
+                  name={active.isWeak ? 'alert-circle' : 'sparkles'}
+                  size={11}
+                  color={active.color}
+                />
+                <Text style={[styles.axisBadgeText, { color: active.color }]} numberOfLines={1}>
+                  {active.label} {active.score}/25
+                </Text>
+              </View>
             </View>
-            <View style={[styles.axisBadge, { backgroundColor: `${active.color}22` }]}>
-              <Ionicons
-                name={active.isWeak ? 'alert-circle' : 'sparkles'}
-                size={11}
-                color={active.color}
-              />
-              <Text style={[styles.axisBadgeText, { color: active.color }]} numberOfLines={1}>
-                {active.label} {active.score}/25
-              </Text>
-            </View>
+
+            <Text style={styles.metaHint} numberOfLines={1}>
+              {hasMultiple
+                ? `${(diagIdx % diagnoses.length) + 1}/${diagnoses.length} ↻`
+                : result.recommended_angle_label}
+            </Text>
           </View>
 
-          <Text style={styles.metaHint} numberOfLines={1}>
-            {hasMultiple ? `${(diagIdx % diagnoses.length) + 1}/${diagnoses.length} ↻` : result.recommended_angle_label}
+          <Text style={styles.whyText} numberOfLines={1}>
+            <Text style={styles.whyLabel}>Vì sao: </Text>
+            {active.why}
           </Text>
-        </View>
 
-        <Text style={styles.whyText} numberOfLines={1}>
-          <Text style={styles.whyLabel}>Vì sao: </Text>
-          {active.why}
-        </Text>
+          <Text style={styles.fixText} numberOfLines={2}>
+            <Text style={styles.fixLabel}>→ Cải thiện: </Text>
+            {active.fix}
+          </Text>
+        </Pressable>
 
-        <Text style={styles.fixText} numberOfLines={2}>
-          <Text style={styles.fixLabel}>→ Cải thiện: </Text>
-          {active.fix}
-        </Text>
-      </Pressable>
+        {chipPose && (
+          <View style={styles.quickChipRow}>
+            <Pressable
+              style={[styles.quickPoseChip, isChipPoseActive && styles.quickPoseChipActive]}
+              onPress={() => {
+                Haptics.selectionAsync().catch(() => {});
+                onQuickSelectPose(isChipPoseActive ? null : chipPose.pose_id);
+              }}
+            >
+              <Ionicons
+                name={isChipPoseActive ? 'checkmark-circle' : 'body-outline'}
+                size={13}
+                color={isChipPoseActive ? '#34D399' : '#F5C451'}
+              />
+              <Text
+                numberOfLines={1}
+                style={[
+                  styles.quickPoseChipText,
+                  isChipPoseActive && styles.quickPoseChipTextActive,
+                ]}
+              >
+                {isChipPoseActive ? `Đã gắn: ${chipPose.label}` : `Gắn dáng: ${chipPose.label}`}
+              </Text>
+            </Pressable>
+          </View>
+        )}
+      </View>
 
       <View style={styles.rightBtns}>
         {result.has_person && Boolean(result.subject_voice_prompt) && (
           <Pressable style={styles.iconBtnVoice} onPress={onSpeakPrompt}>
             <Ionicons
               name={isSpeaking ? 'volume-high' : 'mic-outline'}
-              size={18}
+              size={17}
               color="#F5C451"
             />
           </Pressable>
         )}
 
         <Pressable style={styles.iconBtnDetail} onPress={onOpenDetails}>
-          <Ionicons name="options-outline" size={20} color="#FFFFFF" />
+          <Ionicons name="options-outline" size={18} color="#FFFFFF" />
+        </Pressable>
+
+        <Pressable style={styles.iconBtnCancel} onPress={onCancelCompose}>
+          <Ionicons name="close" size={17} color="#FB7185" />
         </Pressable>
       </View>
     </View>
@@ -261,7 +309,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 7,
     borderWidth: 1,
-    gap: 2,
+    gap: 4,
   },
   headerRow: {
     flexDirection: 'row',
@@ -327,15 +375,46 @@ const styles = StyleSheet.create({
     color: '#5EEAD4',
     fontWeight: '700',
   },
+  quickChipRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingTop: 2,
+  },
+  quickPoseChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    alignSelf: 'flex-start',
+    maxWidth: '100%',
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 999,
+    backgroundColor: 'rgba(245,196,81,0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(245,196,81,0.45)',
+  },
+  quickPoseChipActive: {
+    backgroundColor: 'rgba(52,211,153,0.16)',
+    borderColor: 'rgba(52,211,153,0.55)',
+  },
+  quickPoseChipText: {
+    color: '#FDE68A',
+    fontSize: 11,
+    fontWeight: '700',
+    flexShrink: 1,
+  },
+  quickPoseChipTextActive: {
+    color: '#6EE7B7',
+  },
   rightBtns: {
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
+    gap: 5,
   },
   iconBtnVoice: {
-    width: 36,
-    height: 36,
-    borderRadius: 12,
+    width: 34,
+    height: 34,
+    borderRadius: 11,
     backgroundColor: 'rgba(245,196,81,0.14)',
     borderWidth: 1,
     borderColor: 'rgba(245,196,81,0.45)',
@@ -343,12 +422,22 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   iconBtnDetail: {
-    width: 38,
-    height: 38,
-    borderRadius: 13,
+    width: 34,
+    height: 34,
+    borderRadius: 11,
     backgroundColor: 'rgba(255,255,255,0.1)',
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.2)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  iconBtnCancel: {
+    width: 34,
+    height: 34,
+    borderRadius: 11,
+    backgroundColor: 'rgba(251,113,133,0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(251,113,133,0.4)',
     alignItems: 'center',
     justifyContent: 'center',
   },

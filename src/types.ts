@@ -242,6 +242,23 @@ export interface AICoachResult {
   analyzed_at: string;
 }
 
+export interface ActiveShotRecipe {
+  source: 'ai_compose' | 'reference_match';
+  sceneName?: string;
+  profileId?: string;
+  poseId: string | null;
+  poseLabel?: string;
+  recommendedLens: RecommendedLens;
+  recommendedZoom: number;
+  recommendedAperture: AperturePreset;
+  recommendedGrid: GridMode;
+  targetPitchDeg: number;
+  lightingTip?: string;
+  poseTip?: string;
+  filterRecommendation?: AIFilterRecommendation;
+  createdAt: string;
+}
+
 export interface TasteProfile {
   shotCounts: Partial<Record<ContextHint, number>>;
   savedCounts: Partial<Record<ContextHint, number>>;

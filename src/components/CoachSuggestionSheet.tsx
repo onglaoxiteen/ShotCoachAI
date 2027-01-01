@@ -22,6 +22,8 @@ interface CoachSuggestionSheetProps {
   onSelectPose: (poseId: string) => void;
   onApplyLensAndGrid: (lens: RecommendedLens, grid: GridMode) => void;
   onSpeakPrompt: (text: string) => void;
+  onApplyRecipe?: () => void;
+  onCancelCompose?: () => void;
 }
 
 export const CoachSuggestionSheet: React.FC<CoachSuggestionSheetProps> = ({
@@ -33,6 +35,8 @@ export const CoachSuggestionSheet: React.FC<CoachSuggestionSheetProps> = ({
   onSelectPose,
   onApplyLensAndGrid,
   onSpeakPrompt,
+  onApplyRecipe,
+  onCancelCompose,
 }) => {
   if (!result) return null;
 
@@ -203,9 +207,27 @@ export const CoachSuggestionSheet: React.FC<CoachSuggestionSheetProps> = ({
             <AIDebugCard result={result} />
           </ScrollView>
 
-          <Pressable style={styles.closeBtn} onPress={onClose}>
-            <Text style={styles.closeBtnText}>Đóng & Chụp ngay</Text>
-          </Pressable>
+          {onApplyRecipe ? (
+            <View style={styles.footerActions}>
+              <Pressable
+                style={styles.cancelComposeBtn}
+                onPress={() => {
+                  if (onCancelCompose) onCancelCompose();
+                  else onClose();
+                }}
+              >
+                <Text style={styles.cancelComposeText}>Huỷ AI</Text>
+              </Pressable>
+              <Pressable style={styles.applyRecipeBtn} onPress={onApplyRecipe}>
+                <Ionicons name="checkmark-circle" size={18} color="#09090B" />
+                <Text style={styles.applyRecipeText}>Áp dụng & Chụp</Text>
+              </Pressable>
+            </View>
+          ) : (
+            <Pressable style={styles.closeBtn} onPress={onClose}>
+              <Text style={styles.closeBtnText}>Đóng & Chụp ngay</Text>
+            </Pressable>
+          )}
         </View>
       </View>
     </Modal>
@@ -426,5 +448,41 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 15,
     fontWeight: '600',
+  },
+  footerActions: {
+    marginTop: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  cancelComposeBtn: {
+    paddingHorizontal: 18,
+    paddingVertical: 13,
+    borderRadius: 14,
+    backgroundColor: 'rgba(251,113,133,0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(251,113,133,0.42)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cancelComposeText: {
+    color: '#FDA4AF',
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  applyRecipeBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: '#34D399',
+    borderRadius: 14,
+    paddingVertical: 13,
+  },
+  applyRecipeText: {
+    color: '#09090B',
+    fontSize: 15,
+    fontWeight: '800',
   },
 });

@@ -104,6 +104,7 @@ import {
   updateTastePreferences,
 } from './src/services/tasteProfile';
 import {
+  ActiveShotRecipe,
   AICoachResult,
   AIComposePhase,
   AperturePreset,
@@ -215,7 +216,19 @@ function ShotCoachMainApp() {
   const latestTelemetryRef = useRef<VisionTelemetryPayload | null>(null);
   const latestTelemetryTimestampRef = useRef<number>(0);
   const [zoomMultiplier, setZoomMultiplier] = useState<number>(1.0);
-  const preComposeZoomRef = useRef<number>(1.0);
+  const preComposeStateRef = useRef<{
+    zoom: number;
+    poseId: string | null;
+    poseRenderMode: PoseRenderMode | null;
+    aperture: AperturePreset;
+    grid: GridMode;
+  }>({
+    zoom: 1.0,
+    poseId: null,
+    poseRenderMode: null,
+    aperture: 'off',
+    grid: 'thirds',
+  });
   const [autofocusMode, setAutofocusMode] = useState<FocusMode>('off');
   const [timerSec, setTimerSec] = useState<0 | 3 | 5>(0);
   const [countdown, setCountdown] = useState<number | null>(null);
@@ -238,8 +251,9 @@ function ShotCoachMainApp() {
   // Subtle dark shutter blink
   const shutterBlink = useRef(new Animated.Value(0)).current;
 
-  // Focused 4-step AI Compose state
+  // Focused 4-step AI Compose state & ActiveShotRecipe
   const [composePhase, setComposePhase] = useState<AIComposePhase>('idle');
+  const [activeShotRecipe, setActiveShotRecipe] = useState<ActiveShotRecipe | null>(null);
   const zoomAnimTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const [activePoseId, setActivePoseId] = useState<string | null>(null);
@@ -874,20 +888,77 @@ function ShotCoachMainApp() {
     }),
   ).current;
 
-  const handleExitCompose = useCallback(() => {
+  const stopComposeTransientEffects = useCallback(() => {
     if (zoomAnimTimerRef.current) {
       clearInterval(zoomAnimTimerRef.current);
       zoomAnimTimerRef.current = null;
     }
+    Speech.stop().catch(() => {});
+    setIsSpeaking(false);
+  }, []);
+
+  /**
+   * Apply Recipe: exits AR scan overlay while preserving activePoseId, zoomMultiplier,
+   * aperture, and gridMode so user can shoot immediately or toggle Hands-free Capture.
+   */
+  const handleApplyComposeRecipe = useCallback(() => {
+    stopComposeTransientEffects();
+    if (aiResult) {
+      const nextAperture = aiResult.recommended_aperture ?? aperture;
+      if (aiResult.recommended_aperture) {
+        setAperture(aiResult.recommended_aperture);
+      }
+      setActiveShotRecipe({
+        source: 'ai_compose',
+        sceneName: aiResult.scene_detected,
+        profileId: aiResult.profile_id ?? activeProfile.id,
+        poseId: activePoseId,
+        poseLabel: activePose?.name,
+        recommendedLens: aiResult.recommended_lens,
+        recommendedZoom: zoomMultiplier,
+        recommendedAperture: nextAperture,
+        recommendedGrid: gridMode,
+        targetPitchDeg: aiResult.target_pitch_deg,
+        lightingTip: aiResult.lighting_note,
+        poseTip: aiResult.pose_tip,
+        filterRecommendation: aiResult.recommended_filter,
+        createdAt: new Date().toISOString(),
+      });
+    }
+    setShowCoachSheet(false);
     setComposePhase('idle');
     setAiResult(null);
     setTrackedSubject(null);
-    setActivePoseId(null);
-    setZoomMultiplier(preComposeZoomRef.current);
-    Speech.stop().catch(() => {});
-    setIsSpeaking(false);
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+  }, [
+    activePose?.name,
+    activePoseId,
+    activeProfile.id,
+    aiResult,
+    aperture,
+    gridMode,
+    stopComposeTransientEffects,
+    zoomMultiplier,
+  ]);
+
+  /**
+   * Cancel Compose: discards temporary AI adjustments and restores pre-compose zoom/pose/aperture/grid.
+   */
+  const handleCancelCompose = useCallback(() => {
+    stopComposeTransientEffects();
+    const prev = preComposeStateRef.current;
+    setShowCoachSheet(false);
+    setComposePhase('idle');
+    setAiResult(null);
+    setTrackedSubject(null);
+    setActiveShotRecipe(null);
+    setZoomMultiplier(prev.zoom);
+    setActivePoseId(prev.poseId);
+    setActivePoseRenderMode(prev.poseRenderMode);
+    setAperture(prev.aperture);
+    setGridMode(prev.grid);
     Haptics.selectionAsync().catch(() => {});
-  }, []);
+  }, [stopComposeTransientEffects]);
 
   const smoothZoomToMultiplier = useCallback(
     (targetMult: number) => {
@@ -921,6 +992,9 @@ function ShotCoachMainApp() {
     setComposePhase('zoom_frame');
     if (aiResult) {
       setGridMode(aiResult.recommended_grid);
+      if (aiResult.recommended_aperture) {
+        setAperture(aiResult.recommended_aperture);
+      }
       // Respect exact continuous zoom recommended by AI (e.g. 0.8x, 1.0x, 1.4x, 2.3x, 2.5x)
       smoothZoomToMultiplier(aiResult.recommended_zoom);
     }
@@ -962,7 +1036,15 @@ function ShotCoachMainApp() {
   }, []);
 
   const runLiveCompose = useCallback(async () => {
-    preComposeZoomRef.current = zoomMultiplier;
+    if (!isComposeMode) {
+      preComposeStateRef.current = {
+        zoom: zoomMultiplier,
+        poseId: activePoseId,
+        poseRenderMode: activePoseRenderMode,
+        aperture,
+        grid: gridMode,
+      };
+    }
     setComposePhase('scanning');
     setFocusVisible(false);
     try {
@@ -1065,6 +1147,7 @@ function ShotCoachMainApp() {
     }
   }, [
     activePoseId,
+    activePoseRenderMode,
     activeProfile.id,
     aperture,
     aspectRatio,
@@ -1072,6 +1155,8 @@ function ShotCoachMainApp() {
     customPoses,
     favoritePoseIds,
     focusNormalized,
+    gridMode,
+    isComposeMode,
     manualSubjectBox,
     nativeHardware?.opticalPresets,
     sensors.pitchDeg,
@@ -1152,7 +1237,11 @@ function ShotCoachMainApp() {
 
   const handleComposeButton = () => {
     if (isComposeMode) {
-      handleExitCompose();
+      if (composePhase === 'ready') {
+        handleApplyComposeRecipe();
+      } else {
+        handleCancelCompose();
+      }
       return;
     }
     ensureConsentThenRun({ kind: 'compose' });
@@ -1184,7 +1273,7 @@ function ShotCoachMainApp() {
         const draft = await saveDraftFromTempUri({
           tempUri: croppedUri,
           contextHint,
-          profileId: activeProfile.id,
+          profileId: activeShotRecipe?.profileId ?? activeProfile.id,
           aspectRatio,
           aperture,
           source: 'camera',
@@ -1205,6 +1294,7 @@ function ShotCoachMainApp() {
     }
   }, [
     activeProfile.id,
+    activeShotRecipe?.profileId,
     aperture,
     aspectRatio,
     contextHint,
@@ -2090,8 +2180,14 @@ function ShotCoachMainApp() {
                 {!isComposeMode ? null : composePhase === 'ready' && aiResult ? (
                   <ComposeBottomStrip
                     result={aiResult}
+                    activePoseId={activePoseId}
                     isSpeaking={isSpeaking}
                     onSpeakPrompt={() => speakVietnamese(aiResult.subject_voice_prompt)}
+                    onQuickSelectPose={(nextPoseId) => {
+                      setActivePoseId(nextPoseId);
+                      setActivePoseRenderMode(null);
+                    }}
+                    onCancelCompose={handleCancelCompose}
                     onOpenDetails={() => setShowCoachSheet(true)}
                   />
                 ) : (
@@ -2154,26 +2250,48 @@ function ShotCoachMainApp() {
                     <View
                       style={[
                         styles.sideIconCircle,
-                        !isComposeMode ? styles.aiIconCircle : styles.exitAiCircle,
+                        !isComposeMode
+                          ? styles.aiIconCircle
+                          : composePhase === 'ready'
+                            ? styles.applyAiCircle
+                            : styles.exitAiCircle,
                       ]}
                     >
                       {composePhase === 'scanning' ? (
                         <ActivityIndicator size="small" color="#FFFFFF" />
                       ) : (
                         <Ionicons
-                          name={!isComposeMode ? 'scan-outline' : 'close'}
+                          name={
+                            !isComposeMode
+                              ? 'scan-outline'
+                              : composePhase === 'ready'
+                                ? 'checkmark'
+                                : 'close'
+                          }
                           size={23}
-                          color={!isComposeMode ? '#111114' : '#FFFFFF'}
+                          color={
+                            !isComposeMode || composePhase === 'ready' ? '#111114' : '#FFFFFF'
+                          }
                         />
                       )}
                     </View>
                     <Text
                       style={[
                         styles.sideLabel,
-                        { color: !isComposeMode ? '#F5C451' : 'rgba(255,255,255,0.9)' },
+                        {
+                          color: !isComposeMode
+                            ? '#F5C451'
+                            : composePhase === 'ready'
+                              ? '#34D399'
+                              : 'rgba(255,255,255,0.9)',
+                        },
                       ]}
                     >
-                      {!isComposeMode ? 'AI Compose' : 'Thoát AI'}
+                      {!isComposeMode
+                        ? 'AI Compose'
+                        : composePhase === 'ready'
+                          ? 'Áp dụng'
+                          : 'Huỷ AI'}
                     </Text>
                   </Pressable>
                 </View>
@@ -2384,6 +2502,8 @@ function ShotCoachMainApp() {
           setShowCoachSheet(false);
         }}
         onSpeakPrompt={speakVietnamese}
+        onApplyRecipe={handleApplyComposeRecipe}
+        onCancelCompose={handleCancelCompose}
       />
 
       <AIConsentModal
@@ -2913,6 +3033,9 @@ const styles = StyleSheet.create({
   },
   aiIconCircle: {
     backgroundColor: '#F5C451',
+  },
+  applyAiCircle: {
+    backgroundColor: '#34D399',
   },
   exitAiCircle: {
     backgroundColor: 'rgba(251,113,133,0.28)',
