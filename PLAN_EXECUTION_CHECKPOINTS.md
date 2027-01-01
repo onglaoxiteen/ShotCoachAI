@@ -50,10 +50,10 @@
 
 ### Phase 0 — Dọn nền, Gộp vào `main` & Bảo vệ Worker
 
-- [ ] **`CP-0.1` — Fast-forward gộp `feat/hybrid-ondevice-ipa` vào nhánh `main`**
+- [x] **`CP-0.1` — Fast-forward gộp `feat/hybrid-ondevice-ipa` vào nhánh `main`**
   - **Thao tác:** Kiểm tra trạng thái sạch trên `feat/hybrid-ondevice-ipa`, checkout `main`, chạy `git merge --ff-only feat/hybrid-ondevice-ipa` và `git push origin main`. Chuyển nhánh làm việc hiện tại sang `main`.
   - **Kiểm chứng:** `git log -n 1 main` trùng commit mới nhất; workflow `.github/workflows/build-ios-unsigned-ipa.yml` có mặt trên `main` (vẫn chỉ chạy khi `workflow_dispatch` hoặc push tag `v*`).
-  - **Commit / Ghi chú:** `_chưa thực hiện_`
+  - **Commit / Ghi chú:** Hoàn thành fast-forward `8c089a0..fc74aac` sang `main`.
 
 - [ ] **`CP-0.2` — Bảo vệ `backend/worker.ts` bằng Rate Limit theo IP + Soft `x-app-key`**
   - **File:** `backend/worker.ts`, `backend/wrangler.toml` (comment hướng dẫn), `src/services/aiCoach.ts`.
