@@ -140,10 +140,16 @@ enum PoseExtractor {
       recommendedMode = "formation"
     }
 
+    let suggestedCategory = inferSuggestedCategory(
+      bodies: sortedBodies,
+      personCount: personCount
+    )
+
     var result: [String: Any] = [
       "personCount": personCount,
       "hasMaskSupport": hasMaskSupport,
       "recommendedMode": recommendedMode,
+      "suggestedCategory": suggestedCategory,
       "imageAspect": maskAspect,
       "anglesShapes": anglesShapes,
       "formationShapes": formationShapes,
@@ -157,6 +163,66 @@ enum PoseExtractor {
     if let silhouetteUri { result["silhouetteUri"] = silhouetteUri }
     if let sketchUri { result["sketchUri"] = sketchUri }
     return result
+  }
+
+  /// Infers pose category in 0ms offline directly from Apple Vision body joints & person count.
+  private static func inferSuggestedCategory(
+    bodies: [VNHumanBodyPoseObservation],
+    personCount: Int
+  ) -> String {
+    if personCount >= 3 {
+      return "group"
+    }
+    if personCount == 2 {
+      return "couple"
+    }
+    guard let primary = bodies.first,
+          let pts = try? primary.recognizedPoints(.all) else {
+      return "portrait"
+    }
+
+    func validPoint(_ name: VNHumanBodyPoseObservation.JointName, minConf: VNConfidence = 0.25) -> CGPoint? {
+      guard let p = pts[name], p.confidence >= minConf else { return nil }
+      return p.location
+    }
+
+    let shoulder = validPoint(.neck) ?? validPoint(.leftShoulder) ?? validPoint(.rightShoulder)
+    let hip = validPoint(.root) ?? validPoint(.leftHip) ?? validPoint(.rightHip)
+    let leftKnee = validPoint(.leftKnee)
+    let rightKnee = validPoint(.rightKnee)
+    let leftAnkle = validPoint(.leftAnkle)
+    let rightAnkle = validPoint(.rightAnkle)
+
+    if let s = shoulder, let h = hip {
+      let torsoLen = max(0.05, hypot(s.x - h.x, s.y - h.y))
+      // Seated detection: knees visible with clear horizontal fold (small vertical hip->knee drop relative to torso)
+      let knees = [leftKnee, rightKnee].compactMap { $0 }
+      if !knees.isEmpty {
+        let avgKneeY = knees.map { $0.y }.reduce(0, +) / CGFloat(knees.count)
+        let avgKneeX = knees.map { $0.x }.reduce(0, +) / CGFloat(knees.count)
+        let hipToKneeVert = h.y - avgKneeY // positive when standing (hip above knee in Vision coords)
+        let hipToKneeHoriz = abs(avgKneeX - h.x)
+        if hipToKneeVert < torsoLen * 0.52 || (hipToKneeHoriz > torsoLen * 0.42 && hipToKneeVert < torsoLen * 0.72) {
+          return "seated"
+        }
+      }
+
+      // Full-body detection: at least one ankle visible with tall vertical body span
+      let ankles = [leftAnkle, rightAnkle].compactMap { $0 }
+      if !ankles.isEmpty {
+        let lowestAnkleY = ankles.map { $0.y }.min() ?? 0
+        let totalSpanY = max(0, s.y - lowestAnkleY)
+        if totalSpanY >= 0.42 {
+          // Stride / dynamic detection: wide ankle horizontal separation relative to torso
+          if let la = leftAnkle, let ra = rightAnkle, abs(la.x - ra.x) > torsoLen * 0.85 {
+            return "dynamic"
+          }
+          return "full_body"
+        }
+      }
+    }
+
+    return "portrait"
   }
 
   // MARK: - iOS 17+ Foreground Mask -> Cutout Sticker + Silhouette + Inner White Sketch

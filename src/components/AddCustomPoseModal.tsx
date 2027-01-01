@@ -147,7 +147,9 @@ export const AddCustomPoseModal: React.FC<AddCustomPoseModalProps> = ({
       if (res) {
         setExtracted(res);
         setPreviewMode(res.recommendedMode);
-        if (res.personCount >= 3) {
+        if (res.suggestedCategory) {
+          setCategory(res.suggestedCategory);
+        } else if (res.personCount >= 3) {
           setCategory('group');
         } else if (res.personCount === 2) {
           setCategory('couple');

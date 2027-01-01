@@ -119,6 +119,7 @@ export interface ExtractedPoseResult {
   personCount: number;
   hasMaskSupport: boolean;
   recommendedMode: 'silhouette' | 'sketch' | 'angles' | 'formation';
+  suggestedCategory?: 'portrait' | 'full_body' | 'seated' | 'cafe' | 'travel' | 'couple' | 'group' | 'dynamic';
   imageAspect: number;
   demoUri?: string;
   cutoutUri?: string;
