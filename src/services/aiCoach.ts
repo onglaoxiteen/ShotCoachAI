@@ -17,6 +17,7 @@ import {
   NormalizedBox,
   NormalizedPoint,
   PhotographerProfile,
+  PoseTemplate,
   RubricBreakdown,
   ScoringDebugInfo,
   SkillsBundle,
@@ -61,6 +62,149 @@ export function buildAiRequestHeaders(appKey?: string): Record<string, string> {
   return headers;
 }
 
+export interface PoseIndexCandidate {
+  id: string;
+  name: string;
+  category: string;
+  people: string;
+  tags?: string[];
+  lens?: string;
+  angle?: string;
+  is_custom?: boolean;
+}
+
+function estimatePosePeopleBucket(pose: PoseTemplate): 'single' | 'couple' | 'group' {
+  if ((pose.personCount ?? 0) >= 3 || pose.category === 'group' || pose.peopleCount.includes('3')) {
+    return 'group';
+  }
+  if ((pose.personCount ?? 0) === 2 || pose.category === 'couple' || pose.peopleCount.includes('2')) {
+    return 'couple';
+  }
+  return 'single';
+}
+
+/**
+ * Merges POSE_CATALOG + user customPoses into a compact Pose Index with #tags,
+ * pre-ranked on-device using Apple Vision face/ankle telemetry & context so Gemini
+ * receives the ~28 highest-relevance candidates (including custom poses like `pose_custom_*`).
+ */
+export function buildPoseCandidatesForAI(params: {
+  customPoses?: PoseTemplate[];
+  onDeviceVision?: OnDeviceVisionSnapshot | null;
+  contextHint?: ContextHint;
+  activePoseId?: string | null;
+  favoritePoseIds?: string[];
+  maxCandidates?: number;
+}): PoseIndexCandidate[] {
+  const {
+    customPoses = [],
+    onDeviceVision,
+    contextHint = 'auto',
+    activePoseId,
+    favoritePoseIds = [],
+    maxCandidates = 28,
+  } = params;
+
+  const seen = new Set<string>();
+  const combined: PoseTemplate[] = [];
+  for (const p of [...customPoses, ...POSE_CATALOG]) {
+    if (!p?.id || seen.has(p.id)) continue;
+    seen.add(p.id);
+    combined.push(p);
+  }
+
+  const favoriteSet = new Set(favoritePoseIds);
+  const faceCount = onDeviceVision?.face_count;
+  const hasAnkles = (onDeviceVision?.pose_joints ?? []).some(
+    (j) => j.name === 'leftAnkle' || j.name === 'rightAnkle',
+  );
+
+  let targetBucket: 'single' | 'couple' | 'group' | null = null;
+  if (typeof faceCount === 'number' && faceCount >= 3) {
+    targetBucket = 'group';
+  } else if (typeof faceCount === 'number' && faceCount === 2) {
+    targetBucket = 'couple';
+  } else if (contextHint === 'group') {
+    targetBucket = 'couple';
+  } else if (
+    (typeof faceCount === 'number' && faceCount === 1) ||
+    contextHint === 'portrait' ||
+    contextHint === 'full_body'
+  ) {
+    targetBucket = 'single';
+  }
+
+  const preferFullBody =
+    contextHint === 'full_body' || (targetBucket === 'single' && hasAnkles);
+  const preferPortraitOrCafe =
+    contextHint === 'portrait' ||
+    (targetBucket === 'single' && !hasAnkles && typeof faceCount === 'number' && faceCount === 1);
+
+  const scored = combined.map((pose, index) => {
+    let score = 0;
+    const bucket = estimatePosePeopleBucket(pose);
+
+    if (activePoseId && pose.id === activePoseId) {
+      score += 60;
+    }
+
+    if (targetBucket === 'group') {
+      if (bucket === 'group') score += 36;
+      else if (bucket === 'couple') score += 16;
+      else score -= 14;
+    } else if (targetBucket === 'couple') {
+      if (bucket === 'couple') score += 34;
+      else if (bucket === 'group') score += 18;
+      else score -= 12;
+    } else if (targetBucket === 'single') {
+      if (bucket === 'single') score += 24;
+      else score -= 15;
+    }
+
+    if (preferFullBody) {
+      if (pose.category === 'full_body' || pose.category === 'travel' || pose.category === 'dynamic') {
+        score += 14;
+      }
+    } else if (preferPortraitOrCafe) {
+      if (pose.category === 'portrait' || pose.category === 'cafe' || pose.category === 'seated') {
+        score += 13;
+      }
+    }
+
+    if (pose.isCustom) {
+      score += 11;
+    }
+    if (favoriteSet.has(pose.id)) {
+      score += 8;
+    }
+    if (pose.tags && pose.tags.length > 0) {
+      score += 3;
+    }
+
+    return { pose, score, index };
+  });
+
+  scored.sort((a, b) => (b.score !== a.score ? b.score - a.score : a.index - b.index));
+
+  return scored.slice(0, Math.max(5, maxCandidates)).map(({ pose }) => {
+    const candidate: PoseIndexCandidate = {
+      id: pose.id,
+      name: pose.name,
+      category: pose.category,
+      people: pose.peopleCount,
+      lens: pose.recommendedLens,
+      angle: pose.recommendedAngle,
+    };
+    if (pose.tags && pose.tags.length > 0) {
+      candidate.tags = pose.tags.slice(0, 8);
+    }
+    if (pose.isCustom) {
+      candidate.is_custom = true;
+    }
+    return candidate;
+  });
+}
+
 export interface AnalyzeFrameInput {
   imageUri: string;
   contextHint: ContextHint;
@@ -76,6 +220,8 @@ export interface AnalyzeFrameInput {
   focusPoint?: NormalizedPoint | null;
   focusBox?: NormalizedBox | null;
   activePoseId?: string | null;
+  customPoses?: PoseTemplate[];
+  favoritePoseIds?: string[];
   onDeviceVision?: OnDeviceVisionSnapshot | null;
 }
 
@@ -415,12 +561,14 @@ export async function analyzeCameraFrame(input: AnalyzeFrameInput): Promise<AICo
         focus_box: input.focusBox ?? null,
         active_pose_id: input.activePoseId ?? null,
         on_device_vision: input.onDeviceVision ?? null,
-        available_poses: POSE_CATALOG.map((p) => ({
-          id: p.id,
-          name: p.name,
-          category: p.category,
-          people: p.peopleCount,
-        })),
+        available_poses: buildPoseCandidatesForAI({
+          customPoses: input.customPoses,
+          onDeviceVision: input.onDeviceVision,
+          contextHint: input.contextHint,
+          activePoseId: input.activePoseId,
+          favoritePoseIds: input.favoritePoseIds,
+          maxCandidates: 28,
+        }),
       }),
       signal: controller.signal,
     });
@@ -449,7 +597,8 @@ export async function analyzeCameraFrame(input: AnalyzeFrameInput): Promise<AICo
     }
 
     const data = (await response.json()) as Record<string, unknown>;
-    const validPoseIds = new Set(POSE_CATALOG.map((p) => p.id));
+    const allPoses: PoseTemplate[] = [...(input.customPoses ?? []), ...POSE_CATALOG];
+    const validPoseIds = new Set(allPoses.map((p) => p.id));
     const rawPoses = Array.isArray(data.suggested_poses) ? data.suggested_poses : [];
     const suggestedPoses = rawPoses
       .filter(
@@ -461,7 +610,7 @@ export async function analyzeCameraFrame(input: AnalyzeFrameInput): Promise<AICo
       )
       .slice(0, 3)
       .map((item) => {
-        const match = POSE_CATALOG.find((p) => p.id === item.pose_id);
+        const match = allPoses.find((p) => p.id === item.pose_id);
         return {
           pose_id: item.pose_id,
           label: item.label || match?.name || item.pose_id,

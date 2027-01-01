@@ -100,6 +100,10 @@ interface IncomingPose {
   name: string;
   category: string;
   people: string;
+  tags?: string[];
+  lens?: string;
+  angle?: string;
+  is_custom?: boolean;
 }
 
 interface TastePayload {
@@ -376,7 +380,15 @@ function buildSystemPrompt(
 ): string {
   const poseList = (body.available_poses ?? [])
     .slice(0, 30)
-    .map((p) => `- ${p.id}: ${p.name} (${p.category}, ${p.people})`)
+    .map((p) => {
+      const tagsStr =
+        Array.isArray(p.tags) && p.tags.length > 0
+          ? ` [${p.tags.map((t) => `#${String(t).replace(/^#+/, '')}`).join(' ')}]`
+          : '';
+      const opticsStr = p.lens || p.angle ? ` · ${[p.lens, p.angle].filter(Boolean).join('/')}` : '';
+      const customBadge = p.is_custom ? ' ★Dáng user tự lưu' : '';
+      return `- ${p.id}: ${p.name} (${p.category}, ${p.people}${opticsStr})${tagsStr}${customBadge}`;
+    })
     .join('\n');
 
   const roll = body.sensors?.roll_deg ?? 0;
@@ -464,7 +476,7 @@ ${bundle.globalRubricRules}
 - lighting (0–25): ánh sáng đều/xéo nổi khối, không ngược sáng tối chủ thể / cháy trắng.
 - angle_pose (0–25): góc máy chuẩn & tạo dáng/sắp xếp tự nhiên tôn chủ thể.
 
-Danh sách khung dáng (chỉ chọn pose_id có trong danh sách):
+Danh sách khung dáng (chỉ chọn pose_id có trong danh sách; ưu tiên khớp đúng số người, trang phục/bối cảnh theo [#tag] và ★Dáng user tự lưu nếu hợp cảnh):
 ${poseList || '- portrait_3_4_angle: Nghiêng vai 45°\n- full_leg_extension: Kéo chân góc thấp\n- seated_table_prop: Ngồi bàn cầm đạo cụ'}
 
 Quy tắc tọa độ [0..1000]:

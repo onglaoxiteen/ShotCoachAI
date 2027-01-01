@@ -1049,6 +1049,8 @@ function ShotCoachMainApp() {
         focusPoint: effectiveFocusPoint,
         focusBox: activeSubjectBox,
         activePoseId,
+        customPoses,
+        favoritePoseIds,
         onDeviceVision,
       });
 
@@ -1067,6 +1069,8 @@ function ShotCoachMainApp() {
     aperture,
     aspectRatio,
     contextHint,
+    customPoses,
+    favoritePoseIds,
     focusNormalized,
     manualSubjectBox,
     nativeHardware?.opticalPresets,
@@ -1094,6 +1098,8 @@ function ShotCoachMainApp() {
           rollDeg: 0,
           pitchDeg: 0,
           proxyUrl: settings.proxyUrl,
+          customPoses,
+          favoritePoseIds,
         });
         const updated = await updateDraftInStore(draft.id, { aiResult: result });
         setDrafts(updated);
@@ -1105,7 +1111,16 @@ function ShotCoachMainApp() {
         setAnalyzingDraftId(null);
       }
     },
-    [activeProfile.id, aperture, aspectRatio, settings.proxyUrl, skillsBundle, tasteProfile],
+    [
+      activeProfile.id,
+      aperture,
+      aspectRatio,
+      customPoses,
+      favoritePoseIds,
+      settings.proxyUrl,
+      skillsBundle,
+      tasteProfile,
+    ],
   );
 
   const ensureConsentThenRun = useCallback(
@@ -2359,6 +2374,7 @@ function ShotCoachMainApp() {
         onClose={() => setShowCoachSheet(false)}
         onSelectPose={(id) => {
           setActivePoseId(id);
+          setActivePoseRenderMode(null);
           Haptics.selectionAsync().catch(() => {});
           setShowCoachSheet(false);
         }}

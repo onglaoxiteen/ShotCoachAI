@@ -7,8 +7,12 @@ import {
   findProfileForContext,
   normalizeBlurPresetToWheel,
 } from '../../data/photoSkills';
-import { getScoreTier } from '../../types';
-import { buildAiRequestHeaders, DEFAULT_SOFT_APP_KEY } from '../aiCoach';
+import { getScoreTier, PoseTemplate } from '../../types';
+import {
+  buildAiRequestHeaders,
+  buildPoseCandidatesForAI,
+  DEFAULT_SOFT_APP_KEY,
+} from '../aiCoach';
 import { mergeUniqueTags, normalizeTag } from '../customPoseStore';
 
 describe('computeWeightedScore & PhotographerProfile weights', () => {
@@ -115,5 +119,54 @@ describe('Normalization & Header Helpers', () => {
 
     const customHeaders = buildAiRequestHeaders('my-custom-key');
     assert.equal(customHeaders['x-app-key'], 'my-custom-key');
+  });
+
+  it('pre-filters & ranks customPoses + #tags ahead when matching On-Device person count', () => {
+    const customCafePose: PoseTemplate = {
+      id: 'pose_custom_aodai_cafe',
+      name: 'Áo dài ngồi quán cafe',
+      shortTip: 'Nghiêng vai cầm tách trà',
+      category: 'cafe',
+      peopleCount: '1 người',
+      recommendedLens: '2x',
+      recommendedAngle: 'eye_level',
+      shapes: [],
+      isCustom: true,
+      personCount: 1,
+      tags: ['áo dài', 'cafe', 'ngồi ghế'],
+    };
+
+    const customCouplePose: PoseTemplate = {
+      id: 'pose_custom_couple_beach',
+      name: 'Đôi nắm tay dạo biển',
+      shortTip: 'Đi bộ song song nhìn nhau',
+      category: 'couple',
+      peopleCount: '2 người',
+      recommendedLens: '1x',
+      recommendedAngle: 'eye_level',
+      shapes: [],
+      isCustom: true,
+      personCount: 2,
+      tags: ['biển', 'nắm tay'],
+    };
+
+    // 1-person portrait scene -> 1-person custom pose should rank at top with its #tags
+    const singleCandidates = buildPoseCandidatesForAI({
+      customPoses: [customCafePose, customCouplePose],
+      onDeviceVision: { face_count: 1 },
+      maxCandidates: 15,
+    });
+    assert.equal(singleCandidates[0]?.id, 'pose_custom_aodai_cafe');
+    assert.deepEqual(singleCandidates[0]?.tags, ['áo dài', 'cafe', 'ngồi ghế']);
+    assert.equal(singleCandidates[0]?.is_custom, true);
+
+    // 2-person scene -> couple custom pose should jump ahead of 1-person poses
+    const coupleCandidates = buildPoseCandidatesForAI({
+      customPoses: [customCafePose, customCouplePose],
+      onDeviceVision: { face_count: 2 },
+      maxCandidates: 15,
+    });
+    assert.equal(coupleCandidates[0]?.id, 'pose_custom_couple_beach');
+    assert.equal(coupleCandidates[0]?.people, '2 người');
   });
 });
