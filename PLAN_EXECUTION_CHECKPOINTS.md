@@ -38,7 +38,7 @@
 | Phase | Hạng mục chính | Số CP | Trạng thái | Ghi chú / Commit gần nhất |
 | :--- | :--- | :---: | :---: | :--- |
 | **Phase 0** | Gộp nhánh `main`, Rate-limit Worker & Khung Unit Test | 3 | ✅ Hoàn thành | `CP-0.1` (`15b7b75`), `CP-0.2` (`b1b8092`), `CP-0.3` (`12de620`) |
-| **Phase 1** | Nối `Custom Pose + #tag` với AI, Luồng `ShotRecipe` liên tục & Auto Face AF/AE | 4 | 🔄 Đang chạy | Hoàn thành `CP-1.1` (`54130c9`) |
+| **Phase 1** | Nối `Custom Pose + #tag` với AI, Luồng `ShotRecipe` liên tục & Auto Face AF/AE | 4 | 🔄 Đang chạy | Hoàn thành `CP-1.1` (`54130c9`), `CP-1.2` (`d0563a5`) |
 | **Phase 2** | Tách gọn `App.tsx` (~3.000 dòng) thành 3 Custom Hooks | 3 | ⏳ Chưa bắt đầu | Giữ nền code sạch trước khi mở rộng |
 | **Phase 3** | Auto-category 0ms, AI tạo `steps[]` & Tag (`Flash`), Khớp vùng & On-Device Audit | 4 | ⏳ Chưa bắt đầu | Tích hợp biên soạn hướng dẫn 3 bước |
 | **Phase 4** | Tính năng "Wow": Reference Match ("Chụp giống ảnh mẫu") & Pose Pack JSON | 3 | ⏳ Chưa bắt đầu | Hội tụ toàn bộ sức mạnh Hybrid AI |
@@ -85,7 +85,7 @@
   - **Kiểm chứng:** `npx tsc --noEmit` & `npm test` pass.
   - **Commit / Ghi chú:** `54130c9` — Thêm `buildPoseCandidatesForAI`, hỗ trợ `pose_custom_*` + `#tag` trên cả Client & Worker.
 
-- [ ] **`CP-1.2` — Lớp `ShotRecipe` mỏng ở Client & Giữ mạch `AI Compose → Khung dáng → Hands-free`**
+- [x] **`CP-1.2` — Lớp `ShotRecipe` mỏng ở Client & Giữ mạch `AI Compose → Khung dáng → Hands-free`**
   - **File:** `src/types.ts`, `src/components/ComposeBottomStrip.tsx`, `src/components/CoachSuggestionSheet.tsx`, `App.tsx`.
   - **Nội dung:**
     - Định nghĩa interface `ActiveShotRecipe` gọn ở Client kết hợp gợi ý của `AICoachResult` (`profileId`, `poseId`, `recommendedZoom`, `recommendedAperture`, `targetPitchDeg`).
@@ -94,7 +94,7 @@
       1. **Áp dụng & Chụp (`Apply Recipe`):** Thoát lớp phủ quét AR nhưng **giữ nguyên `activePoseId`, `zoomMultiplier` và `aperture`** mà AI vừa căn, cho phép bấm chụp hoặc bật luôn `Hands-free Capture`.
       2. **Huỷ (`Cancel`):** Mới khôi phục về zoom cũ và xoá trạng thái tạm.
   - **Kiểm chứng:** `npx tsc --noEmit` pass; kiểm tra luồng state không bị mất `activePoseId` khi chuyển từ Compose về màn chụp chính.
-  - **Commit / Ghi chú:** `_chưa thực hiện_`
+  - **Commit / Ghi chú:** `d0563a5` — Bổ sung `ActiveShotRecipe`, chip `Gắn dáng` 1 chạm trên `ComposeBottomStrip` và tách `Áp dụng` / `Huỷ AI`.
 
 - [ ] **`CP-1.3` — Tự động Lấy nét & Đo sáng Bám mặt (Auto Face AF/AE) trên chip iPhone**
   - **File:** `modules/shotcoach-vision/ios/ShotCoachVisionView.swift`, `modules/shotcoach-vision/ios/VisionFrameAnalyzer.swift` (nếu cần truyền toạ độ mặt chuẩn camera).
