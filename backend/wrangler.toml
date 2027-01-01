@@ -11,7 +11,13 @@ region = "gcp:us-east4"
 [vars]
 AI_MODEL = "gemini-3.5-flash-lite"
 ALLOWED_ORIGIN = "*"
+AI_RATE_LIMIT_PER_MIN = "25"
 
+# Optional soft bot protection for AI endpoints (/v1/coach, /v1/pose-guide, /v1/reference-recipe):
+# - Leave unset for full backward compatibility with older installed IPAs.
+# - Or set matching default client key ("shotcoach-ios-v1") via:
+#     npx wrangler secret put APP_KEY
+#
 # Optional (recommended for live Admin Skill editing & rollback without rebuilding the iOS app):
 # 1. Run: npx wrangler kv namespace create SKILLS_KV
 # 2. Uncomment the block below and paste the returned "id":

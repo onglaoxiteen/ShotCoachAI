@@ -25,6 +25,10 @@ export interface Env {
   GEMINI_API_KEY: string;
   /** Optional secret for /v1/admin/* endpoints and /admin Web Dashboard */
   ADMIN_TOKEN?: string;
+  /** Optional soft client key checked via x-app-key header on AI routes when configured */
+  APP_KEY?: string;
+  /** Optional per-IP rate limit per minute for AI endpoints (default: 25) */
+  AI_RATE_LIMIT_PER_MIN?: string;
   /** Optional Cloudflare KV namespace binding for live remote Skill editing & rollback */
   SKILLS_KV?: KVNamespaceLike;
   /** Default: gemini-3.5-flash-lite (fast & cheap) */
@@ -159,11 +163,17 @@ const DEFAULT_BUNDLE = defaultSkillsJson as SkillsBundle;
 // Isolate-level 60s cache so /v1/coach stays ultra-fast while picking up Admin updates within 1 min
 let cachedBundle: { data: SkillsBundle; loadedAt: number } | null = null;
 
+// Isolate-level sliding-window rate limiter per client IP (60s window)
+const RATE_WINDOW_MS = 60_000;
+const DEFAULT_AI_RATE_LIMIT_PER_MIN = 25;
+const MAX_TRACKED_IPS = 2048;
+const ipRequestTimestamps = new Map<string, number[]>();
+
 function buildCorsHeaders(origin: string) {
   return {
     'Access-Control-Allow-Origin': origin,
     'Access-Control-Allow-Methods': 'POST, PUT, OPTIONS, GET',
-    'Access-Control-Allow-Headers': 'Content-Type, Authorization, x-admin-token',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization, x-admin-token, x-app-key',
   };
 }
 
@@ -186,6 +196,72 @@ function jsonResponse(
 function clampInt(val: unknown, min: number, max: number, fallback: number): number {
   if (typeof val !== 'number' || Number.isNaN(val)) return fallback;
   return Math.max(min, Math.min(max, Math.round(val)));
+}
+
+function getClientIp(request: Request): string {
+  const cfIp = request.headers.get('CF-Connecting-IP')?.trim();
+  if (cfIp) return cfIp;
+  const xff = request.headers.get('X-Forwarded-For')?.split(',')[0]?.trim();
+  if (xff) return xff;
+  return 'anonymous';
+}
+
+/**
+ * Protects paid Gemini endpoints against random bots & accidental burst loops:
+ * 1. Optional soft APP_KEY check via `x-app-key` (skipped when `env.APP_KEY` is unset for backward compatibility).
+ * 2. Sliding-window rate limit per IP (~25 AI requests / minute / IP by default).
+ */
+function guardAiEndpoint(request: Request, env: Env, corsOrigin: string): Response | null {
+  const expectedAppKey = env.APP_KEY?.trim();
+  if (expectedAppKey) {
+    const clientKey = request.headers.get('x-app-key')?.trim() ?? '';
+    if (clientKey !== expectedAppKey) {
+      return jsonResponse(
+        {
+          error:
+            'Từ chối truy cập AI: thiếu hoặc không khớp khóa ứng dụng (x-app-key). Vui lòng cập nhật bản IPA mới nhất.',
+        },
+        401,
+        corsOrigin,
+      );
+    }
+  }
+
+  const parsedLimit = env.AI_RATE_LIMIT_PER_MIN ? Number(env.AI_RATE_LIMIT_PER_MIN) : NaN;
+  const limitPerMin = clampInt(parsedLimit, 5, 120, DEFAULT_AI_RATE_LIMIT_PER_MIN);
+  const now = Date.now();
+  const ip = getClientIp(request);
+
+  if (ipRequestTimestamps.size > MAX_TRACKED_IPS && !ipRequestTimestamps.has(ip)) {
+    for (const [trackedIp, stamps] of ipRequestTimestamps) {
+      const latest = stamps[stamps.length - 1] ?? 0;
+      if (now - latest >= RATE_WINDOW_MS) {
+        ipRequestTimestamps.delete(trackedIp);
+      }
+      if (ipRequestTimestamps.size <= MAX_TRACKED_IPS / 2) break;
+    }
+  }
+
+  const prev = ipRequestTimestamps.get(ip) ?? [];
+  const recent = prev.filter((ts) => now - ts < RATE_WINDOW_MS);
+
+  if (recent.length >= limitPerMin) {
+    ipRequestTimestamps.set(ip, recent);
+    const oldest = recent[0] ?? now;
+    const retryAfterSec = Math.max(1, Math.ceil((RATE_WINDOW_MS - (now - oldest)) / 1000));
+    return jsonResponse(
+      {
+        error: `Bạn đang gửi yêu cầu AI hơi nhanh (giới hạn ${limitPerMin} lần/phút). Vui lòng đợi khoảng ${retryAfterSec} giây rồi bấm lại nhé.`,
+      },
+      429,
+      corsOrigin,
+      { 'Retry-After': String(retryAfterSec) },
+    );
+  }
+
+  recent.push(now);
+  ipRequestTimestamps.set(ip, recent);
+  return null;
 }
 
 function isValidSkillsBundle(raw: unknown): raw is SkillsBundle {
@@ -554,6 +630,11 @@ export default {
     // Main AI Coach endpoint
     if (request.method !== 'POST' || url.pathname !== '/v1/coach') {
       return jsonResponse({ error: 'Not found' }, 404, corsOrigin);
+    }
+
+    const guardResponse = guardAiEndpoint(request, env, corsOrigin);
+    if (guardResponse) {
+      return guardResponse;
     }
 
     if (!env.GEMINI_API_KEY) {

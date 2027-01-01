@@ -44,6 +44,23 @@ export interface OnDeviceVisionSnapshot {
   available_optical_zooms?: number[];
 }
 
+export const DEFAULT_SOFT_APP_KEY = 'shotcoach-ios-v1';
+
+export function buildAiRequestHeaders(appKey?: string): Record<string, string> {
+  const envKey =
+    typeof process !== 'undefined' && process.env?.EXPO_PUBLIC_APP_KEY
+      ? process.env.EXPO_PUBLIC_APP_KEY.trim()
+      : '';
+  const resolvedKey = appKey?.trim() || envKey || DEFAULT_SOFT_APP_KEY;
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  };
+  if (resolvedKey) {
+    headers['x-app-key'] = resolvedKey;
+  }
+  return headers;
+}
+
 export interface AnalyzeFrameInput {
   imageUri: string;
   contextHint: ContextHint;
@@ -55,6 +72,7 @@ export interface AnalyzeFrameInput {
   rollDeg: number;
   pitchDeg: number;
   proxyUrl: string;
+  appKey?: string;
   focusPoint?: NormalizedPoint | null;
   focusBox?: NormalizedBox | null;
   activePoseId?: string | null;
@@ -374,9 +392,7 @@ export async function analyzeCameraFrame(input: AnalyzeFrameInput): Promise<AICo
   try {
     const response = await fetch(`${trimmedUrl}/v1/coach`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
+      headers: buildAiRequestHeaders(input.appKey),
       body: JSON.stringify({
         image_base64: imageBase64,
         mime_type: 'image/jpeg',
@@ -412,9 +428,23 @@ export async function analyzeCameraFrame(input: AnalyzeFrameInput): Promise<AICo
     if (!response.ok) {
       const errorText = await response.text().catch(() => '');
       const isHtml = /^\s*<!doctype html|<html/i.test(errorText);
+      let parsedError = '';
+      if (!isHtml && errorText.trim().startsWith('{')) {
+        try {
+          const errObj = JSON.parse(errorText) as { error?: unknown };
+          if (typeof errObj.error === 'string') {
+            parsedError = errObj.error;
+          }
+        } catch {
+          // Keep raw errorText fallback
+        }
+      }
       const cleanMessage = isHtml
         ? 'Máy chủ AI tạm quá tải hoặc phản hồi chậm. Vui lòng thử bấm lại nhé.'
-        : errorText.slice(0, 220) || 'Vui lòng thử lại.';
+        : parsedError || errorText.slice(0, 220) || 'Vui lòng thử lại.';
+      if (response.status === 429 && parsedError) {
+        throw new Error(parsedError);
+      }
       throw new Error(`Máy chủ AI trả lỗi (${response.status}): ${cleanMessage}`);
     }
 
