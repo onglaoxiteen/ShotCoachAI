@@ -39,8 +39,8 @@
 | :--- | :--- | :---: | :---: | :--- |
 | **Phase 0** | Gộp nhánh `main`, Rate-limit Worker & Khung Unit Test | 3 | ✅ Hoàn thành | `CP-0.1` (`15b7b75`), `CP-0.2` (`b1b8092`), `CP-0.3` (`12de620`) |
 | **Phase 1** | Nối `Custom Pose + #tag` với AI, Luồng `ShotRecipe` liên tục & Auto Face AF/AE | 4 | ✅ Hoàn thành | `CP-1.1` (`54130c9`), `CP-1.2` (`d0563a5`), `CP-1.3` (`8fe11e4`), `CP-1.4` (`47f6453`) |
-| **Phase 2** | Tách gọn `App.tsx` (~3.000 dòng) thành 3 Custom Hooks | 3 | 🔄 Đang chạy | Hoàn thành `CP-2.1` (`2fb979f`) |
-| **Phase 3** | Auto-category 0ms, AI tạo `steps[]` & Tag (`Flash`), Khớp vùng & On-Device Audit | 4 | ⏳ Chưa bắt đầu | Tích hợp biên soạn hướng dẫn 3 bước |
+| **Phase 2** | Tách gọn `App.tsx` (~3.000 dòng) thành 3 Custom Hooks | 3 | ✅ Hoàn thành | `CP-2.1` (`2fb979f`), `CP-2.2` (`60013f1`), `CP-2.3` (`f939eb0`) |
+| **Phase 3** | Auto-category 0ms, AI tạo `steps[]` & Tag (`Flash`), Khớp vùng & On-Device Audit | 4 | 🔄 Đang chạy | Bắt đầu từ `CP-3.1` |
 | **Phase 4** | Tính năng "Wow": Reference Match ("Chụp giống ảnh mẫu") & Pose Pack JSON | 3 | ⏳ Chưa bắt đầu | Hội tụ toàn bộ sức mạnh Hybrid AI |
 | **Phase 5** | Tổng kiểm tra, Deploy Worker & Xuất IPA nghiệm thu trên iPhone 14 Pro Max | 2 | ⏳ Chưa bắt đầu | Chỉ xuất IPA khi có lệnh của user |
 
@@ -123,17 +123,17 @@
   - **Kiểm chứng:** `npx tsc --noEmit` & `npm test` pass; hành vi giữ nguyên 100%.
   - **Commit / Ghi chú:** `2fb979f` — Tách `useHandsFreeCapture` + helper `toggleHandsFree`.
 
-- [ ] **`CP-2.2` — Tách hook `src/hooks/useStageGestures.ts`**
+- [x] **`CP-2.2` — Tách hook `src/hooks/useStageGestures.ts`**
   - **File:** `src/hooks/useStageGestures.ts`, `App.tsx`.
   - **Nội dung:** Di chuyển `stagePanResponder` và toàn bộ logic chạm 1 ngón lấy nét, nhấn giữ `460ms` khoá AE/AF, vuốt dọc chỉnh EV mượt 60fps, và giữ 2 ngón kéo pinch-to-resize khung dáng (`poseScale` `0.35x–2.2x`) sang hook riêng.
   - **Kiểm chứng:** `npx tsc --noEmit` pass; không rớt frame khi kéo EV hoặc pinch 2 ngón.
-  - **Commit / Ghi chú:** `_chưa thực hiện_`
+  - **Commit / Ghi chú:** `60013f1` — Tách `useStageGestures` độc lập khỏi `App.tsx`.
 
-- [ ] **`CP-2.3` — Tách hook `src/hooks/useAICompose.ts`**
+- [x] **`CP-2.3` — Tách hook `src/hooks/useAICompose.ts`**
   - **File:** `src/hooks/useAICompose.ts`, `App.tsx`.
   - **Nội dung:** Gom luồng 4 pha `idle → scanning → aim_ring → zoom_frame → ready`, quản lý `aiResult`, `ActiveShotRecipe`, điều khiển mượt `smoothZoomToMultiplier` và áp dụng/huỷ Compose sang hook riêng, giúp `App.tsx` gọn sạch, dễ đọc.
   - **Kiểm chứng:** `npx tsc --noEmit` & `npm test` pass.
-  - **Commit / Ghi chú:** `_chưa thực hiện_`
+  - **Commit / Ghi chú:** `f939eb0` — Tách `useAICompose`, rút gọn `App.tsx` từ `3.141` xuống `2.453` dòng (-688 dòng).
 
 ---
 
