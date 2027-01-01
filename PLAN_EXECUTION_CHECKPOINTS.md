@@ -37,7 +37,7 @@
 
 | Phase | Hạng mục chính | Số CP | Trạng thái | Ghi chú / Commit gần nhất |
 | :--- | :--- | :---: | :---: | :--- |
-| **Phase 0** | Gộp nhánh `main`, Rate-limit Worker & Khung Unit Test | 3 | 🔄 Đang chạy | Bắt đầu từ `CP-0.1` |
+| **Phase 0** | Gộp nhánh `main`, Rate-limit Worker & Khung Unit Test | 3 | 🔄 Đang chạy | Hoàn thành `CP-0.1`, `CP-0.2` (`b1b8092`) |
 | **Phase 1** | Nối `Custom Pose + #tag` với AI, Luồng `ShotRecipe` liên tục & Auto Face AF/AE | 4 | ⏳ Chưa bắt đầu | Ưu tiên tác động thực chiến cao nhất |
 | **Phase 2** | Tách gọn `App.tsx` (~3.000 dòng) thành 3 Custom Hooks | 3 | ⏳ Chưa bắt đầu | Giữ nền code sạch trước khi mở rộng |
 | **Phase 3** | Auto-category 0ms, AI tạo `steps[]` & Tag (`Flash`), Khớp vùng & On-Device Audit | 4 | ⏳ Chưa bắt đầu | Tích hợp biên soạn hướng dẫn 3 bước |
@@ -55,13 +55,13 @@
   - **Kiểm chứng:** `git log -n 1 main` trùng commit mới nhất; workflow `.github/workflows/build-ios-unsigned-ipa.yml` có mặt trên `main` (vẫn chỉ chạy khi `workflow_dispatch` hoặc push tag `v*`).
   - **Commit / Ghi chú:** Hoàn thành fast-forward `8c089a0..fc74aac` sang `main`.
 
-- [ ] **`CP-0.2` — Bảo vệ `backend/worker.ts` bằng Rate Limit theo IP + Soft `x-app-key`**
+- [x] **`CP-0.2` — Bảo vệ `backend/worker.ts` bằng Rate Limit theo IP + Soft `x-app-key`**
   - **File:** `backend/worker.ts`, `backend/wrangler.toml` (comment hướng dẫn), `src/services/aiCoach.ts`.
   - **Nội dung:**
     - Bổ sung bộ đếm Rate Limit trượt theo IP (`CF-Connecting-IP`) ngay trong Worker (kết hợp bộ nhớ Isolate + fallback nhẹ, giới hạn hợp lý ~25 request AI/phút/IP) trả mã `429` kèm thông báo tiếng Việt thân thiện khi vượt ngưỡng.
     - Hỗ trợ biến môi trường tuỳ chọn `env.APP_KEY`: nếu được cấu hình trên Worker thì kiểm tra header `x-app-key` từ `aiCoach.ts` (nếu chưa cấu hình secret thì vẫn tương thích ngược để không làm gãy bản IPA đang cài).
   - **Kiểm chứng:** `npx tsc --noEmit` pass; ghi chú nhắc deploy Worker (`npx wrangler deploy`).
-  - **Commit / Ghi chú:** `_chưa thực hiện_`
+  - **Commit / Ghi chú:** `b1b8092` — Thêm `guardAiEndpoint` (25 req/phút/IP + soft `x-app-key` tương thích ngược), nhắc chạy `npx wrangler deploy`.
 
 - [ ] **`CP-0.3` — Thiết lập khung Unit Test nhẹ (`node --test`) cho các hàm lõi**
   - **File:** `package.json` (script `"test"`), `src/services/__tests__/poseMatcher.test.ts`, `src/services/__tests__/scoringAndNormalize.test.ts`.
