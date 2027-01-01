@@ -40,7 +40,7 @@
 | **Phase 0** | Gộp nhánh `main`, Rate-limit Worker & Khung Unit Test | 3 | ✅ Hoàn thành | `CP-0.1` (`15b7b75`), `CP-0.2` (`b1b8092`), `CP-0.3` (`12de620`) |
 | **Phase 1** | Nối `Custom Pose + #tag` với AI, Luồng `ShotRecipe` liên tục & Auto Face AF/AE | 4 | ✅ Hoàn thành | `CP-1.1` (`54130c9`), `CP-1.2` (`d0563a5`), `CP-1.3` (`8fe11e4`), `CP-1.4` (`47f6453`) |
 | **Phase 2** | Tách gọn `App.tsx` (~3.000 dòng) thành 3 Custom Hooks | 3 | ✅ Hoàn thành | `CP-2.1` (`2fb979f`), `CP-2.2` (`60013f1`), `CP-2.3` (`f939eb0`) |
-| **Phase 3** | Auto-category 0ms, AI tạo `steps[]` & Tag (`Flash`), Khớp vùng & On-Device Audit | 4 | 🔄 Đang chạy | Hoàn thành `CP-3.1` (`3f1eb5e`), `CP-3.2` (`4a9057c`), `CP-3.3` (`0aeeba1`) |
+| **Phase 3** | Auto-category 0ms, AI tạo `steps[]` & Tag (`Flash`), Khớp vùng & On-Device Audit | 4 | ✅ Hoàn thành | `CP-3.1` (`3f1eb5e`), `CP-3.2` (`4a9057c`), `CP-3.3` (`0aeeba1`), `CP-3.4` (`c1336ac`) |
 | **Phase 4** | Tính năng "Wow": Reference Match ("Chụp giống ảnh mẫu") & Pose Pack JSON | 3 | ⏳ Chưa bắt đầu | Hội tụ toàn bộ sức mạnh Hybrid AI |
 | **Phase 5** | Tổng kiểm tra, Deploy Worker & Xuất IPA nghiệm thu trên iPhone 14 Pro Max | 2 | ⏳ Chưa bắt đầu | Chỉ xuất IPA khi có lệnh của user |
 
@@ -163,14 +163,14 @@
   - **Kiểm chứng:** `npx tsc --noEmit` & `npm test` pass (`15/15`).
   - **Commit / Ghi chú:** `0aeeba1` — Thêm `headMatched`/`bodyMatched` (ngưỡng `72`), truyền qua `HandsFreeBannerState` và `useHandsFreeCapture` (`poseOverlayHeadAccentColor`/`poseOverlayBodyAccentColor`), tô màu độc lập khung đầu vs xương thân trong `AnePoseSvgShapes`.
 
-- [ ] **`CP-3.4` — Kiểm định ảnh nháp On-Device miễn phí (`auditPhotoOnDeviceAsync`) & Học gu cục bộ mở rộng**
+- [x] **`CP-3.4` — Kiểm định ảnh nháp On-Device miễn phí (`auditPhotoOnDeviceAsync`) & Học gu cục bộ mở rộng**
   - **File:** `src/types.ts`, `src/services/draftStore.ts`, `src/components/AlbumScreen.tsx`, `src/services/tasteProfile.ts`, `App.tsx`.
   - **Nội dung:**
     - Lưu kèm `onDeviceAudit` (chạy nền nhẹ bằng `auditPhotoOnDeviceAsync` ngay trên chip iPhone sau khi chụp, 0 tốn mạng/quota) và `poseId` vào `DraftPhoto` (đồng thời bổ sung cơ chế re-resolve đường dẫn ảnh nháp trong `Documents/drafts/` giống `customPoseStore` để cài đè IPA qua SideStore không bao giờ mất ảnh nháp).
     - Hiển thị nhãn cảnh báo nhỏ tinh tế trong `AlbumScreen` nếu ảnh bị `Nhắm mắt` hoặc `Mờ rung` để bạn gái duyệt ảnh nhanh và chỉ bấm `"Chấm điểm AI"` cho những tấm đạt chuẩn.
     - Mở rộng `tasteProfile.ts` (100% cục bộ) ghi nhớ thêm `savedPoseCounts` và `savedProfileCounts` mỗi khi xuất ảnh sang Apple Photos, dùng để ưu tiên sắp xếp dáng hợp gu.
-  - **Kiểm chứng:** `npx tsc --noEmit` & `npm test` pass.
-  - **Commit / Ghi chú:** `_chưa thực hiện_`
+  - **Kiểm chứng:** `npx tsc --noEmit` & `npm test` pass (`15/15`).
+  - **Commit / Ghi chú:** `c1336ac` — Thêm `onDeviceAudit`/`poseId` vào `DraftPhoto`, `reResolveDraftUri` cho `Documents/drafts/`, chạy nền `auditPhotoOnDeviceAsync` sau khi chụp, nhãn cảnh báo nhỏ trên ô lưới `AlbumScreen` (`Nhắm mắt`/`Mờ rung`/`Thiếu sáng`/`Dư sáng`) và lưu cục bộ `savedPoseCounts`/`savedProfileCounts` trong `tasteProfile.ts`.
 
 ---
 
