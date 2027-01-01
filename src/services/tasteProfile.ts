@@ -6,6 +6,8 @@ const TASTE_KEY = '@shotcoachai/taste_v1';
 export const DEFAULT_TASTE_PROFILE: TasteProfile = {
   shotCounts: {},
   savedCounts: {},
+  savedPoseCounts: {},
+  savedProfileCounts: {},
   preferredStyle: 'natural',
   autoPersonalize: true,
 };
@@ -18,6 +20,8 @@ export async function loadTasteProfile(): Promise<TasteProfile> {
     return {
       shotCounts: parsed.shotCounts ?? {},
       savedCounts: parsed.savedCounts ?? {},
+      savedPoseCounts: parsed.savedPoseCounts ?? {},
+      savedProfileCounts: parsed.savedProfileCounts ?? {},
       preferredStyle: parsed.preferredStyle ?? 'natural',
       autoPersonalize: parsed.autoPersonalize ?? true,
     };
@@ -52,13 +56,24 @@ export async function recordTopicShot(
 export async function recordTopicSaved(
   profile: TasteProfile,
   contextHint: ContextHint,
+  extra?: { poseId?: string | null; profileId?: string | null },
 ): Promise<TasteProfile> {
+  const savedPoseCounts = { ...(profile.savedPoseCounts ?? {}) };
+  if (extra?.poseId) {
+    savedPoseCounts[extra.poseId] = (savedPoseCounts[extra.poseId] ?? 0) + 1;
+  }
+  const savedProfileCounts = { ...(profile.savedProfileCounts ?? {}) };
+  if (extra?.profileId) {
+    savedProfileCounts[extra.profileId] = (savedProfileCounts[extra.profileId] ?? 0) + 1;
+  }
   const next: TasteProfile = {
     ...profile,
     savedCounts: {
       ...profile.savedCounts,
       [contextHint]: (profile.savedCounts[contextHint] ?? 0) + 1,
     },
+    savedPoseCounts,
+    savedProfileCounts,
   };
   await saveTasteProfile(next);
   return next;
@@ -81,6 +96,8 @@ export async function resetTasteCounts(profile: TasteProfile): Promise<TasteProf
     ...profile,
     shotCounts: {},
     savedCounts: {},
+    savedPoseCounts: {},
+    savedProfileCounts: {},
   };
   await saveTasteProfile(next);
   return next;

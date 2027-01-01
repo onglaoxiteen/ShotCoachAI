@@ -55,6 +55,7 @@ import { AddCustomPoseModal } from './src/components/AddCustomPoseModal';
 import { TopicTipModal } from './src/components/TopicTipModal';
 import { PhotographerPickerModal } from './src/components/PhotographerPickerModal';
 import {
+  auditPhotoOnDeviceAsync,
   IS_NATIVE_VISION_AVAILABLE,
   NativeCameraHardwareInfo,
   ShotCoachVisionView,
@@ -735,6 +736,7 @@ function ShotCoachMainApp() {
           tempUri: croppedUri,
           contextHint,
           profileId: activeShotRecipe?.profileId ?? activeProfile.id,
+          poseId: activePoseId,
           aspectRatio,
           aperture,
           source: 'camera',
@@ -745,6 +747,16 @@ function ShotCoachMainApp() {
         setDrafts((prev) => [draft, ...prev]);
         recordTopicShot(tasteProfile, contextHint).then(setTasteProfile);
 
+        // Background 0-cost Apple Vision ANE audit (never blocks shutter or calls Cloud AI)
+        if (IS_NATIVE_VISION_AVAILABLE) {
+          auditPhotoOnDeviceAsync(draft.uri)
+            .then((audit) => {
+              if (!audit) return;
+              return updateDraftInStore(draft.id, { onDeviceAudit: audit }).then(setDrafts);
+            })
+            .catch(() => {});
+        }
+
         if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
         setSavedToast(true);
         toastTimerRef.current = setTimeout(() => setSavedToast(false), 1400);
@@ -754,6 +766,7 @@ function ShotCoachMainApp() {
       Alert.alert('Không chụp được ảnh', 'Vui lòng thử lại.');
     }
   }, [
+    activePoseId,
     activeProfile.id,
     activeShotRecipe?.profileId,
     aperture,
@@ -845,7 +858,10 @@ function ShotCoachMainApp() {
       for (const item of targets) {
         await MediaLibrary.Asset.create(item.uri);
         nextList = await updateDraftInStore(item.id, { savedToLibrary: true });
-        nextTaste = await recordTopicSaved(nextTaste, item.contextHint);
+        nextTaste = await recordTopicSaved(nextTaste, item.contextHint, {
+          poseId: item.poseId,
+          profileId: item.profileId,
+        });
       }
       setDrafts(nextList);
       setTasteProfile(nextTaste);

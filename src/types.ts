@@ -1,3 +1,5 @@
+import type { OnDevicePhotoAuditResult } from '../modules/shotcoach-vision/src';
+
 export type GridMode = 'thirds' | 'golden' | 'diagonal' | 'off';
 
 export type AspectRatioOption = '3:4' | '1:1' | '9:16';
@@ -266,6 +268,8 @@ export interface ActiveShotRecipe {
 export interface TasteProfile {
   shotCounts: Partial<Record<ContextHint, number>>;
   savedCounts: Partial<Record<ContextHint, number>>;
+  savedPoseCounts?: Record<string, number>;
+  savedProfileCounts?: Record<string, number>;
   preferredStyle: AestheticStyle;
   autoPersonalize: boolean;
 }
@@ -296,10 +300,12 @@ export interface DraftPhoto {
   savedToLibrary: boolean;
   contextHint: ContextHint;
   profileId?: string;
+  poseId?: string | null;
   aspectRatio?: AspectRatioOption;
   aperture?: AperturePreset;
   source: 'camera' | 'imported';
   aiResult?: AICoachResult | null;
+  onDeviceAudit?: OnDevicePhotoAuditResult | null;
 }
 
 export interface ContextOption {

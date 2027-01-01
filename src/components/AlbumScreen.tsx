@@ -311,7 +311,7 @@ export const AlbumScreen: React.FC<AlbumScreenProps> = ({
 
   // Run instant ~40ms offline Apple Neural Engine technical audit ("Bạn gái Audit")
   useEffect(() => {
-    if (!activeDraft || onDeviceAuditMap[activeDraft.id]) return;
+    if (!activeDraft || activeDraft.onDeviceAudit || onDeviceAuditMap[activeDraft.id]) return;
     let cancelled = false;
     auditPhotoOnDeviceAsync(activeDraft.uri).then((audit) => {
       if (!cancelled && audit) {
@@ -605,6 +605,18 @@ export const AlbumScreen: React.FC<AlbumScreenProps> = ({
           {drafts.map((draft) => {
             const checked = checkedIds.includes(draft.id);
             const score = draft.aiResult?.composition_score;
+            const audit = draft.onDeviceAudit ?? onDeviceAuditMap[draft.id];
+            const auditWarnLabel = audit?.hasIssue
+              ? audit.eyesClosed
+                ? 'Nhắm mắt'
+                : audit.sharpnessScore < 45
+                  ? 'Mờ rung'
+                  : audit.exposureState === 'underexposed'
+                    ? 'Thiếu sáng'
+                    : audit.exposureState === 'overexposed'
+                      ? 'Dư sáng'
+                      : 'Lưu ý'
+              : null;
             return (
               <Pressable
                 key={draft.id}
@@ -612,6 +624,14 @@ export const AlbumScreen: React.FC<AlbumScreenProps> = ({
                 onPress={() => (selectMode ? toggleCheck(draft.id) : openDetail(draft.id))}
               >
                 <Image source={{ uri: draft.uri }} style={styles.tileImg} />
+                {auditWarnLabel && (
+                  <View style={styles.tileWarn}>
+                    <Ionicons name="alert-circle" size={9.5} color="#FDA4AF" />
+                    <Text style={styles.tileWarnText} numberOfLines={1}>
+                      {auditWarnLabel}
+                    </Text>
+                  </View>
+                )}
                 {score !== undefined && (
                   <View style={styles.tileScore}>
                     <Text style={styles.tileScoreText}>{score}</Text>
@@ -1045,29 +1065,31 @@ export const AlbumScreen: React.FC<AlbumScreenProps> = ({
                         contentContainerStyle={styles.resultBody}
                         showsVerticalScrollIndicator={false}
                       >
-                        {onDeviceAuditMap[activeDraft.id] && (
-                          <View
-                            style={[
-                              styles.aneAuditPill,
-                              onDeviceAuditMap[activeDraft.id].hasIssue && styles.aneAuditPillWarn,
-                            ]}
-                          >
-                            <Ionicons
-                              name={
-                                onDeviceAuditMap[activeDraft.id].hasIssue
-                                  ? 'alert-circle-outline'
-                                  : 'hardware-chip-outline'
-                              }
-                              size={14}
-                              color={
-                                onDeviceAuditMap[activeDraft.id].hasIssue ? '#FB7185' : '#34D399'
-                              }
-                            />
-                            <Text style={styles.aneAuditText} numberOfLines={2}>
-                              Chip iPhone: {onDeviceAuditMap[activeDraft.id].summary}
-                            </Text>
-                          </View>
-                        )}
+                        {(activeDraft.onDeviceAudit ?? onDeviceAuditMap[activeDraft.id]) && (() => {
+                          const detailAudit =
+                            activeDraft.onDeviceAudit ?? onDeviceAuditMap[activeDraft.id];
+                          return (
+                            <View
+                              style={[
+                                styles.aneAuditPill,
+                                detailAudit.hasIssue && styles.aneAuditPillWarn,
+                              ]}
+                            >
+                              <Ionicons
+                                name={
+                                  detailAudit.hasIssue
+                                    ? 'alert-circle-outline'
+                                    : 'hardware-chip-outline'
+                                }
+                                size={14}
+                                color={detailAudit.hasIssue ? '#FB7185' : '#34D399'}
+                              />
+                              <Text style={styles.aneAuditText} numberOfLines={2}>
+                                Chip iPhone: {detailAudit.summary}
+                              </Text>
+                            </View>
+                          );
+                        })()}
                         {result.rubric && (
                           <RubricBreakdownCard
                             rubric={result.rubric}
@@ -1130,29 +1152,31 @@ export const AlbumScreen: React.FC<AlbumScreenProps> = ({
                   </>
                 ) : (
                   <View style={{ gap: 6 }}>
-                    {onDeviceAuditMap[activeDraft.id] && (
-                      <View
-                        style={[
-                          styles.aneAuditPill,
-                          onDeviceAuditMap[activeDraft.id].hasIssue && styles.aneAuditPillWarn,
-                        ]}
-                      >
-                        <Ionicons
-                          name={
-                            onDeviceAuditMap[activeDraft.id].hasIssue
-                              ? 'alert-circle-outline'
-                              : 'hardware-chip-outline'
-                          }
-                          size={14}
-                          color={
-                            onDeviceAuditMap[activeDraft.id].hasIssue ? '#FB7185' : '#34D399'
-                          }
-                        />
-                        <Text style={styles.aneAuditText} numberOfLines={2}>
-                          Audit nhanh trên chip: {onDeviceAuditMap[activeDraft.id].summary}
-                        </Text>
-                      </View>
-                    )}
+                    {(activeDraft.onDeviceAudit ?? onDeviceAuditMap[activeDraft.id]) && (() => {
+                      const detailAudit =
+                        activeDraft.onDeviceAudit ?? onDeviceAuditMap[activeDraft.id];
+                      return (
+                        <View
+                          style={[
+                            styles.aneAuditPill,
+                            detailAudit.hasIssue && styles.aneAuditPillWarn,
+                          ]}
+                        >
+                          <Ionicons
+                            name={
+                              detailAudit.hasIssue
+                                ? 'alert-circle-outline'
+                                : 'hardware-chip-outline'
+                            }
+                            size={14}
+                            color={detailAudit.hasIssue ? '#FB7185' : '#34D399'}
+                          />
+                          <Text style={styles.aneAuditText} numberOfLines={2}>
+                            Audit nhanh trên chip: {detailAudit.summary}
+                          </Text>
+                        </View>
+                      );
+                    })()}
                     <Text style={styles.unscoredHint}>
                       Ảnh chưa được chấm điểm. Chạm "Chấm điểm AI" bên dưới để phân tích sâu bố cục & gợi ý lọc màu.
                     </Text>
@@ -1314,6 +1338,26 @@ const styles = StyleSheet.create({
   tileImg: {
     width: '100%',
     height: '100%',
+  },
+  tileWarn: {
+    position: 'absolute',
+    top: 6,
+    left: 6,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    backgroundColor: 'rgba(32,12,18,0.84)',
+    borderRadius: 6,
+    paddingHorizontal: 5,
+    paddingVertical: 2,
+    borderWidth: 1,
+    borderColor: 'rgba(251,113,133,0.58)',
+    maxWidth: '68%',
+  },
+  tileWarnText: {
+    color: '#FECDD3',
+    fontSize: 9,
+    fontWeight: '700',
   },
   tileScore: {
     position: 'absolute',
