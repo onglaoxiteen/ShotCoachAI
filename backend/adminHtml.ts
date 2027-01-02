@@ -270,9 +270,33 @@ export function renderAdminHtml(): string {
             <div class="sub" id="poseInfraStatus">Đang kiểm tra kết nối D1 / R2...</div>
           </div>
           <div class="row">
+            <input id="importPosePackFile" type="file" accept=".json,application/json" style="display:none;" onchange="handleImportPosePackFile(event)" />
+            <button class="teal" onclick="togglePosePackImport()">Nhập Pose Pack JSON</button>
             <button onclick="loadAdminPoses()">Tải lại</button>
             <button class="primary" onclick="startNewPose()">+ Thêm Pose mới</button>
           </div>
+        </div>
+        <div id="posePackImportCard" class="hidden" style="margin-bottom:10px;padding:10px;border-radius:12px;border:1px solid rgba(94,234,212,0.35);background:rgba(94,234,212,0.06);">
+          <div class="row" style="justify-content:space-between;margin-bottom:6px;">
+            <strong style="font-size:12.5px;color:var(--teal);">Nhập Pose Pack (.json) từ iPhone → tự tách ảnh lên R2 &amp; lưu metadata/vector lên D1</strong>
+            <button onclick="document.getElementById('importPosePackFile').click()" style="padding:5px 10px;font-size:12px;">Chọn file .json</button>
+          </div>
+          <textarea id="posePackJsonInput" style="min-height:90px;font-family:monospace;font-size:11.5px;margin-bottom:8px;" placeholder='Dán nội dung Pose Pack JSON xuất từ iPhone ({"schemaVersion": 1, "poses": [...]})'></textarea>
+          <div class="row" style="justify-content:space-between;">
+            <div class="row" style="gap:6px;">
+              <span class="sub">Quyền mặc định:</span>
+              <select id="posePackDefaultAccess" style="padding:6px 9px;border-radius:8px;border:1px solid var(--border);background:rgba(0,0,0,0.35);color:var(--text);">
+                <option value="public">Công khai (public)</option>
+                <option value="vip">VIP (vip)</option>
+                <option value="hidden">Ẩn (hidden)</option>
+              </select>
+            </div>
+            <div class="row">
+              <button onclick="togglePosePackImport()">Đóng</button>
+              <button id="posePackRunBtn" class="primary" onclick="importPosePackFromTextarea()">Tách R2 &amp; Nhập vào D1</button>
+            </div>
+          </div>
+          <div id="posePackImportStatus" class="status"></div>
         </div>
         <div class="grid2" style="margin-bottom:8px;">
           <input id="poseSearch" placeholder="Tìm theo tên hoặc #tag..." oninput="renderPoseList()" />
@@ -960,6 +984,137 @@ async function deleteActivePose() {
     await loadAdminPoses();
   } catch (e) {
     setPoseStatus('err', 'Xoá lỗi: ' + e.message);
+  }
+}
+
+function togglePosePackImport() {
+  document.getElementById('posePackImportCard').classList.toggle('hidden');
+}
+
+function setPosePackStatus(cls, msg) {
+  const el = document.getElementById('posePackImportStatus');
+  el.className = 'status ' + cls;
+  el.textContent = msg;
+}
+
+function handleImportPosePackFile(event) {
+  const file = event.target.files && event.target.files[0];
+  event.target.value = '';
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    document.getElementById('posePackJsonInput').value = String(reader.result || '');
+    setPosePackStatus('', 'Đã đọc file "' + file.name + '". Bấm "Tách R2 & Nhập vào D1" để xử lý.');
+  };
+  reader.readAsText(file);
+}
+
+async function importPosePackFromTextarea() {
+  const raw = document.getElementById('posePackJsonInput').value.trim();
+  if (!raw) {
+    setPosePackStatus('err', 'Chưa có nội dung Pose Pack JSON.');
+    return;
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    setPosePackStatus('err', 'JSON không hợp lệ. Vui lòng kiểm tra lại file.');
+    return;
+  }
+  const items = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.poses) ? parsed.poses : null);
+  if (!items || !items.length) {
+    setPosePackStatus('err', 'Không tìm thấy danh sách "poses" trong JSON.');
+    return;
+  }
+
+  const defaultAccess = document.getElementById('posePackDefaultAccess').value || 'public';
+  const btn = document.getElementById('posePackRunBtn');
+  btn.disabled = true;
+
+  let okCount = 0;
+  let uploadedImages = 0;
+  let lastSavedId = null;
+
+  try {
+    for (let i = 0; i < items.length; i += 1) {
+      const p = items[i];
+      if (!p || !p.name) continue;
+      setPosePackStatus('', 'Đang xử lý ' + (i + 1) + '/' + items.length + ': ' + p.name + '...');
+
+      const rawId = (p.id || ('pose_cloud_' + Date.now() + '_' + i)).replace(/^pose_custom_/, 'pose_cloud_');
+      const assets = p.assets && typeof p.assets === 'object' ? p.assets : {};
+      let demoKey = null;
+      let silhouetteKey = null;
+      let sketchKey = null;
+
+      // Step 1: Automatically extract embedded base64 images & upload to Cloudflare R2
+      const assetJobs = [
+        { kind: 'demo', b64: assets.demoBase64, mime: 'image/jpeg' },
+        { kind: 'silhouette', b64: assets.silhouetteBase64, mime: 'image/png' },
+        { kind: 'sketch', b64: assets.sketchBase64, mime: 'image/png' },
+      ];
+      for (const job of assetJobs) {
+        if (!job.b64 || typeof job.b64 !== 'string') continue;
+        const up = await api('/v1/admin/poses/upload', {
+          method: 'POST',
+          body: JSON.stringify({
+            image_base64: job.b64,
+            mime_type: job.mime,
+            kind: job.kind,
+            pose_id: rawId,
+          }),
+        });
+        uploadedImages += 1;
+        if (job.kind === 'demo') demoKey = up.key;
+        if (job.kind === 'silhouette') silhouetteKey = up.key;
+        if (job.kind === 'sketch') sketchKey = up.key;
+      }
+
+      // Step 2: Save metadata, tags, steps[], all vector layers & R2 asset keys into Cloudflare D1
+      const payload = {
+        id: rawId,
+        name: String(p.name).trim(),
+        shortTip: typeof p.shortTip === 'string' ? p.shortTip : '',
+        category: typeof p.category === 'string' ? p.category : 'portrait',
+        peopleCount: typeof p.peopleCount === 'string' ? p.peopleCount : undefined,
+        personCount: typeof p.personCount === 'number' ? p.personCount : 1,
+        tags: Array.isArray(p.tags) ? p.tags : [],
+        steps: Array.isArray(p.steps) ? p.steps : [],
+        recommendedLens: typeof p.recommendedLens === 'string' ? p.recommendedLens : '1x',
+        recommendedAngle: typeof p.recommendedAngle === 'string' ? p.recommendedAngle : 'eye_level',
+        shapes: Array.isArray(p.shapes) ? p.shapes : [],
+        anglesShapes: Array.isArray(p.anglesShapes) ? p.anglesShapes : undefined,
+        formationShapes: Array.isArray(p.formationShapes) ? p.formationShapes : undefined,
+        previewAnglesShapes: Array.isArray(p.previewAnglesShapes) ? p.previewAnglesShapes : undefined,
+        previewFormationShapes: Array.isArray(p.previewFormationShapes) ? p.previewFormationShapes : undefined,
+        previewViewBoxW: typeof p.previewViewBoxW === 'number' ? p.previewViewBoxW : undefined,
+        previewViewBoxH: typeof p.previewViewBoxH === 'number' ? p.previewViewBoxH : undefined,
+        imageAspect: typeof p.imageAspect === 'number' ? p.imageAspect : undefined,
+        defaultRenderMode: typeof p.defaultRenderMode === 'string' ? p.defaultRenderMode : 'angles',
+        demoKey,
+        silhouetteKey,
+        sketchKey,
+        accessLevel: p.accessLevel || defaultAccess,
+        isActive: p.isActive !== false,
+        sortOrder: typeof p.sortOrder === 'number' ? p.sortOrder : 100,
+      };
+      const saved = await api('/v1/admin/poses', { method: 'POST', body: JSON.stringify(payload) });
+      okCount += 1;
+      lastSavedId = saved.pose?.id || rawId;
+    }
+
+    setPosePackStatus(
+      'ok',
+      'Hoàn tất! Đã nhập ' + okCount + ' pose vào D1 và tách tải ' + uploadedImages + ' ảnh lên R2.',
+    );
+    document.getElementById('posePackJsonInput').value = '';
+    await loadAdminPoses();
+    if (lastSavedId) selectPose(lastSavedId);
+  } catch (e) {
+    setPosePackStatus('err', 'Nhập Pose Pack lỗi: ' + e.message);
+  } finally {
+    btn.disabled = false;
   }
 }
 
