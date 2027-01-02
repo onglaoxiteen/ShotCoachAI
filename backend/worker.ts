@@ -21,6 +21,32 @@ interface KVNamespaceLike {
   put(key: string, value: string): Promise<void>;
 }
 
+interface D1PreparedStatementLike {
+  bind(...values: unknown[]): D1PreparedStatementLike;
+  all<T = Record<string, unknown>>(): Promise<{ results?: T[] }>;
+  first<T = Record<string, unknown>>(): Promise<T | null>;
+  run(): Promise<{ success?: boolean }>;
+}
+
+interface D1DatabaseLike {
+  prepare(query: string): D1PreparedStatementLike;
+}
+
+interface R2ObjectBodyLike {
+  body: ReadableStream | null;
+  httpMetadata?: { contentType?: string };
+}
+
+interface R2BucketLike {
+  get(key: string): Promise<R2ObjectBodyLike | null>;
+  put(
+    key: string,
+    value: ArrayBuffer | Uint8Array,
+    options?: { httpMetadata?: { contentType?: string } },
+  ): Promise<unknown>;
+  delete(key: string | string[]): Promise<void>;
+}
+
 export interface Env {
   GEMINI_API_KEY: string;
   /** Optional secret for /v1/admin/* endpoints and /admin Web Dashboard */
@@ -31,6 +57,10 @@ export interface Env {
   AI_RATE_LIMIT_PER_MIN?: string;
   /** Optional Cloudflare KV namespace binding for live remote Skill editing & rollback */
   SKILLS_KV?: KVNamespaceLike;
+  /** Optional Cloudflare D1 database binding for Cloud Pose Library CRUD & permissions */
+  POSES_DB?: D1DatabaseLike;
+  /** Optional Cloudflare R2 bucket binding for Pose demo/silhouette/sketch images */
+  POSES_R2?: R2BucketLike;
   /** Default: gemini-3.5-flash-lite (fast & cheap) */
   AI_MODEL?: string;
   ALLOWED_ORIGIN?: string;
@@ -178,7 +208,7 @@ const ipRequestTimestamps = new Map<string, number[]>();
 function buildCorsHeaders(origin: string) {
   return {
     'Access-Control-Allow-Origin': origin,
-    'Access-Control-Allow-Methods': 'POST, PUT, OPTIONS, GET',
+    'Access-Control-Allow-Methods': 'POST, PUT, DELETE, OPTIONS, GET',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization, x-admin-token, x-app-key',
   };
 }
@@ -617,6 +647,8 @@ export default {
           skills_version: active.version,
           profiles_count: active.profiles.length,
           kv_connected: !!env.SKILLS_KV,
+          d1_connected: !!env.POSES_DB,
+          r2_connected: !!env.POSES_R2,
           colo: cf?.colo || 'unknown',
         },
         200,
@@ -638,6 +670,416 @@ export default {
       return jsonResponse(active, 200, corsOrigin, {
         'Cache-Control': 'public, max-age=60',
       });
+    }
+
+    // -------------------------------------------------------------------------
+    // Cloud Pose Library (Cloudflare D1 + R2)
+    // -------------------------------------------------------------------------
+
+    // Stream R2 pose image asset (demo / silhouette / sketch)
+    if (request.method === 'GET' && url.pathname.startsWith('/v1/poses/assets/')) {
+      if (!env.POSES_R2) {
+        return jsonResponse({ error: 'R2 bucket POSES_R2 not configured' }, 503, corsOrigin);
+      }
+      const key = decodeURIComponent(url.pathname.slice('/v1/poses/assets/'.length));
+      if (!key || key.includes('..')) {
+        return jsonResponse({ error: 'Invalid asset key' }, 400, corsOrigin);
+      }
+      const obj = await env.POSES_R2.get(key);
+      if (!obj || !obj.body) {
+        return jsonResponse({ error: 'Asset not found' }, 404, corsOrigin);
+      }
+      const headers = new Headers(buildCorsHeaders(corsOrigin));
+      headers.set('Content-Type', obj.httpMetadata?.contentType || 'image/jpeg');
+      headers.set('Cache-Control', 'public, max-age=31536000, immutable');
+      return new Response(obj.body, { status: 200, headers });
+    }
+
+    // Helper: parse D1 row into mobile PoseTemplate-compatible JSON
+    const mapPoseRow = (row: Record<string, unknown>) => {
+      const safeJson = <T,>(val: unknown, fb: T): T => {
+        if (typeof val !== 'string' || !val.trim()) return fb;
+        try {
+          return JSON.parse(val) as T;
+        } catch {
+          return fb;
+        }
+      };
+      const origin = url.origin;
+      const toAssetUrl = (k: unknown) =>
+        typeof k === 'string' && k.trim()
+          ? `${origin}/v1/poses/assets/${encodeURIComponent(k.trim())}`
+          : undefined;
+      return {
+        id: String(row.id ?? ''),
+        name: String(row.name ?? ''),
+        shortTip: String(row.short_tip ?? ''),
+        category: String(row.category ?? 'portrait'),
+        peopleCount: String(row.people_count ?? '1 người'),
+        personCount: Number(row.person_count ?? 1),
+        tags: safeJson<string[]>(row.tags_json, []),
+        steps: safeJson<string[]>(row.steps_json, []),
+        recommendedLens: String(row.recommended_lens ?? '1x'),
+        recommendedAngle: String(row.recommended_angle ?? 'eye_level'),
+        shapes: safeJson<unknown[]>(row.shapes_json, []),
+        anglesShapes: safeJson<unknown[] | undefined>(row.angles_shapes_json, undefined),
+        formationShapes: safeJson<unknown[] | undefined>(row.formation_shapes_json, undefined),
+        previewAnglesShapes: safeJson<unknown[] | undefined>(row.preview_angles_shapes_json, undefined),
+        previewFormationShapes: safeJson<unknown[] | undefined>(row.preview_formation_shapes_json, undefined),
+        previewViewBoxW: row.preview_view_box_w != null ? Number(row.preview_view_box_w) : undefined,
+        previewViewBoxH: row.preview_view_box_h != null ? Number(row.preview_view_box_h) : undefined,
+        imageAspect: row.image_aspect != null ? Number(row.image_aspect) : undefined,
+        defaultRenderMode: String(row.default_render_mode ?? 'angles'),
+        demoKey: typeof row.demo_key === 'string' ? row.demo_key : undefined,
+        silhouetteKey: typeof row.silhouette_key === 'string' ? row.silhouette_key : undefined,
+        sketchKey: typeof row.sketch_key === 'string' ? row.sketch_key : undefined,
+        demoUri: toAssetUrl(row.demo_key),
+        silhouetteUri: toAssetUrl(row.silhouette_key),
+        sketchUri: toAssetUrl(row.sketch_key),
+        accessLevel: String(row.access_level ?? 'public'),
+        isActive: Number(row.is_active ?? 1) === 1,
+        sortOrder: Number(row.sort_order ?? 100),
+        isRemote: true,
+        isCustom: false,
+        createdAt: String(row.created_at ?? ''),
+        updatedAt: String(row.updated_at ?? ''),
+      };
+    };
+
+    // Public/App read: list active poses (excludes 'hidden'; includes 'vip' only when ?include_vip=1)
+    if (request.method === 'GET' && url.pathname === '/v1/poses') {
+      if (!env.POSES_DB) {
+        return jsonResponse(
+          { poses: [], d1Connected: false, r2Connected: !!env.POSES_R2 },
+          200,
+          corsOrigin,
+        );
+      }
+      const includeVip = url.searchParams.get('include_vip') === '1';
+      const sql = includeVip
+        ? `SELECT * FROM poses WHERE is_active = 1 AND access_level IN ('public', 'vip') ORDER BY sort_order ASC, updated_at DESC`
+        : `SELECT * FROM poses WHERE is_active = 1 AND access_level = 'public' ORDER BY sort_order ASC, updated_at DESC`;
+      const res = await env.POSES_DB.prepare(sql).all();
+      const poses = (res.results ?? []).map(mapPoseRow);
+      return jsonResponse(
+        { poses, d1Connected: true, r2Connected: !!env.POSES_R2 },
+        200,
+        corsOrigin,
+        { 'Cache-Control': 'public, max-age=60' },
+      );
+    }
+
+    // Admin: list all poses (including hidden & disabled)
+    if (request.method === 'GET' && url.pathname === '/v1/admin/poses') {
+      const err = verifyAdmin(request, env);
+      if (err) return jsonResponse({ error: err }, 401, corsOrigin);
+      if (!env.POSES_DB) {
+        return jsonResponse(
+          { poses: [], d1Connected: false, r2Connected: !!env.POSES_R2 },
+          200,
+          corsOrigin,
+        );
+      }
+      const res = await env.POSES_DB.prepare(
+        `SELECT * FROM poses ORDER BY sort_order ASC, updated_at DESC`,
+      ).all();
+      return jsonResponse(
+        {
+          poses: (res.results ?? []).map(mapPoseRow),
+          d1Connected: true,
+          r2Connected: !!env.POSES_R2,
+        },
+        200,
+        corsOrigin,
+      );
+    }
+
+    // Admin: upload image asset (demo/silhouette/sketch) to R2
+    if (request.method === 'POST' && url.pathname === '/v1/admin/poses/upload') {
+      const err = verifyAdmin(request, env);
+      if (err) return jsonResponse({ error: err }, 401, corsOrigin);
+      if (!env.POSES_R2) {
+        return jsonResponse(
+          { error: 'Worker chưa gắn R2 bucket POSES_R2. Xem backend/wrangler.toml.' },
+          503,
+          corsOrigin,
+        );
+      }
+      let upBody: {
+        image_base64?: string;
+        mime_type?: string;
+        kind?: string;
+        pose_id?: string;
+      };
+      try {
+        upBody = (await request.json()) as typeof upBody;
+      } catch {
+        return jsonResponse({ error: 'Invalid JSON body' }, 400, corsOrigin);
+      }
+      if (!upBody.image_base64 || typeof upBody.image_base64 !== 'string') {
+        return jsonResponse({ error: 'image_base64 is required' }, 400, corsOrigin);
+      }
+      if (upBody.image_base64.length > 5_500_000) {
+        return jsonResponse({ error: 'Image too large (max ~4MB)' }, 413, corsOrigin);
+      }
+      const kind =
+        upBody.kind === 'silhouette' || upBody.kind === 'sketch' ? upBody.kind : 'demo';
+      const mimeType = upBody.mime_type === 'image/png' ? 'image/png' : 'image/jpeg';
+      const ext = mimeType === 'image/png' ? 'png' : 'jpg';
+      const safePoseId = (upBody.pose_id || `p_${Date.now()}`)
+        .replace(/[^a-zA-Z0-9_-]/g, '')
+        .slice(0, 48);
+      const key = `poses/${safePoseId}_${kind}_${Date.now()}.${ext}`;
+
+      const rawBase64 = upBody.image_base64.replace(/^data:[^;]+;base64,/, '');
+      const binStr = atob(rawBase64);
+      const bytes = new Uint8Array(binStr.length);
+      for (let i = 0; i < binStr.length; i += 1) {
+        bytes[i] = binStr.charCodeAt(i);
+      }
+      await env.POSES_R2.put(key, bytes, { httpMetadata: { contentType: mimeType } });
+      return jsonResponse(
+        { key, url: `${url.origin}/v1/poses/assets/${encodeURIComponent(key)}` },
+        200,
+        corsOrigin,
+      );
+    }
+
+    // Admin: create/upsert pose in D1
+    if (request.method === 'POST' && url.pathname === '/v1/admin/poses') {
+      const err = verifyAdmin(request, env);
+      if (err) return jsonResponse({ error: err }, 401, corsOrigin);
+      if (!env.POSES_DB) {
+        return jsonResponse(
+          { error: 'Worker chưa gắn D1 database POSES_DB. Xem backend/wrangler.toml.' },
+          503,
+          corsOrigin,
+        );
+      }
+      let body: Record<string, unknown>;
+      try {
+        body = (await request.json()) as Record<string, unknown>;
+      } catch {
+        return jsonResponse({ error: 'Invalid JSON body' }, 400, corsOrigin);
+      }
+      const name = typeof body.name === 'string' ? body.name.trim() : '';
+      if (!name) {
+        return jsonResponse({ error: 'Tên dáng (name) là bắt buộc' }, 400, corsOrigin);
+      }
+      const now = new Date().toISOString();
+      const rawId = typeof body.id === 'string' ? body.id.trim().replace(/[^a-zA-Z0-9_-]/g, '') : '';
+      const id = rawId || `pose_cloud_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      const accessLevel =
+        body.accessLevel === 'vip' || body.accessLevel === 'hidden' ? body.accessLevel : 'public';
+      const isActive = body.isActive === false || body.isActive === 0 ? 0 : 1;
+      const personCount = clampInt(body.personCount, 0, 12, 1);
+      const peopleCount =
+        typeof body.peopleCount === 'string' && body.peopleCount.trim()
+          ? body.peopleCount.trim()
+          : personCount === 0
+            ? 'Mẫu ảnh'
+            : `${personCount} người`;
+      const sortOrder = clampInt(body.sortOrder, 0, 9999, 100);
+      const tags = Array.isArray(body.tags)
+        ? body.tags.map((t) => String(t).replace(/^#+/, '').trim()).filter(Boolean)
+        : [];
+      const steps = Array.isArray(body.steps)
+        ? body.steps.map((s) => String(s).trim()).filter(Boolean).slice(0, 5)
+        : [];
+      const shapes = Array.isArray(body.shapes) ? body.shapes : [];
+
+      await env.POSES_DB.prepare(
+        `INSERT INTO poses (
+          id, name, short_tip, category, people_count, person_count,
+          tags_json, steps_json, recommended_lens, recommended_angle,
+          shapes_json, angles_shapes_json, formation_shapes_json,
+          preview_angles_shapes_json, preview_formation_shapes_json,
+          preview_view_box_w, preview_view_box_h, image_aspect,
+          default_render_mode, demo_key, silhouette_key, sketch_key,
+          access_level, is_active, sort_order, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          name = excluded.name,
+          short_tip = excluded.short_tip,
+          category = excluded.category,
+          people_count = excluded.people_count,
+          person_count = excluded.person_count,
+          tags_json = excluded.tags_json,
+          steps_json = excluded.steps_json,
+          recommended_lens = excluded.recommended_lens,
+          recommended_angle = excluded.recommended_angle,
+          shapes_json = excluded.shapes_json,
+          angles_shapes_json = excluded.angles_shapes_json,
+          formation_shapes_json = excluded.formation_shapes_json,
+          preview_angles_shapes_json = excluded.preview_angles_shapes_json,
+          preview_formation_shapes_json = excluded.preview_formation_shapes_json,
+          preview_view_box_w = excluded.preview_view_box_w,
+          preview_view_box_h = excluded.preview_view_box_h,
+          image_aspect = excluded.image_aspect,
+          default_render_mode = excluded.default_render_mode,
+          demo_key = COALESCE(excluded.demo_key, poses.demo_key),
+          silhouette_key = COALESCE(excluded.silhouette_key, poses.silhouette_key),
+          sketch_key = COALESCE(excluded.sketch_key, poses.sketch_key),
+          access_level = excluded.access_level,
+          is_active = excluded.is_active,
+          sort_order = excluded.sort_order,
+          updated_at = excluded.updated_at`,
+      )
+        .bind(
+          id,
+          name,
+          typeof body.shortTip === 'string' ? body.shortTip.trim() : '',
+          typeof body.category === 'string' ? body.category : 'portrait',
+          peopleCount,
+          personCount,
+          JSON.stringify(tags),
+          JSON.stringify(steps),
+          typeof body.recommendedLens === 'string' ? body.recommendedLens : '1x',
+          typeof body.recommendedAngle === 'string' ? body.recommendedAngle : 'eye_level',
+          JSON.stringify(shapes),
+          body.anglesShapes ? JSON.stringify(body.anglesShapes) : null,
+          body.formationShapes ? JSON.stringify(body.formationShapes) : null,
+          body.previewAnglesShapes ? JSON.stringify(body.previewAnglesShapes) : null,
+          body.previewFormationShapes ? JSON.stringify(body.previewFormationShapes) : null,
+          typeof body.previewViewBoxW === 'number' ? body.previewViewBoxW : null,
+          typeof body.previewViewBoxH === 'number' ? body.previewViewBoxH : null,
+          typeof body.imageAspect === 'number' ? body.imageAspect : null,
+          typeof body.defaultRenderMode === 'string' ? body.defaultRenderMode : 'angles',
+          typeof body.demoKey === 'string' && body.demoKey.trim() ? body.demoKey.trim() : null,
+          typeof body.silhouetteKey === 'string' && body.silhouetteKey.trim()
+            ? body.silhouetteKey.trim()
+            : null,
+          typeof body.sketchKey === 'string' && body.sketchKey.trim() ? body.sketchKey.trim() : null,
+          accessLevel,
+          isActive,
+          sortOrder,
+          typeof body.createdAt === 'string' && body.createdAt ? body.createdAt : now,
+          now,
+        )
+        .run();
+
+      const saved = await env.POSES_DB.prepare(`SELECT * FROM poses WHERE id = ?`).bind(id).first();
+      return jsonResponse(
+        { ok: true, pose: saved ? mapPoseRow(saved) : { id } },
+        200,
+        corsOrigin,
+      );
+    }
+
+    // Admin: update pose (including quick access_level / is_active toggle)
+    if (request.method === 'PUT' && url.pathname.startsWith('/v1/admin/poses/')) {
+      const err = verifyAdmin(request, env);
+      if (err) return jsonResponse({ error: err }, 401, corsOrigin);
+      if (!env.POSES_DB) {
+        return jsonResponse(
+          { error: 'Worker chưa gắn D1 database POSES_DB.' },
+          503,
+          corsOrigin,
+        );
+      }
+      const id = decodeURIComponent(url.pathname.slice('/v1/admin/poses/'.length));
+      const existing = await env.POSES_DB.prepare(`SELECT * FROM poses WHERE id = ?`).bind(id).first();
+      if (!existing) {
+        return jsonResponse({ error: 'Pose not found' }, 404, corsOrigin);
+      }
+      let patch: Record<string, unknown>;
+      try {
+        patch = (await request.json()) as Record<string, unknown>;
+      } catch {
+        return jsonResponse({ error: 'Invalid JSON body' }, 400, corsOrigin);
+      }
+      const now = new Date().toISOString();
+      const accessLevel =
+        patch.accessLevel === 'public' || patch.accessLevel === 'vip' || patch.accessLevel === 'hidden'
+          ? patch.accessLevel
+          : String(existing.access_level ?? 'public');
+      const isActive =
+        patch.isActive === undefined
+          ? Number(existing.is_active ?? 1)
+          : patch.isActive
+            ? 1
+            : 0;
+      const sortOrder =
+        patch.sortOrder === undefined
+          ? Number(existing.sort_order ?? 100)
+          : clampInt(patch.sortOrder, 0, 9999, 100);
+
+      await env.POSES_DB.prepare(
+        `UPDATE poses SET
+          name = ?,
+          short_tip = ?,
+          category = ?,
+          tags_json = ?,
+          steps_json = ?,
+          recommended_lens = ?,
+          recommended_angle = ?,
+          shapes_json = ?,
+          access_level = ?,
+          is_active = ?,
+          sort_order = ?,
+          updated_at = ?
+        WHERE id = ?`,
+      )
+        .bind(
+          typeof patch.name === 'string' && patch.name.trim()
+            ? patch.name.trim()
+            : String(existing.name),
+          typeof patch.shortTip === 'string' ? patch.shortTip.trim() : String(existing.short_tip ?? ''),
+          typeof patch.category === 'string' ? patch.category : String(existing.category ?? 'portrait'),
+          Array.isArray(patch.tags)
+            ? JSON.stringify(
+                patch.tags.map((t) => String(t).replace(/^#+/, '').trim()).filter(Boolean),
+              )
+            : String(existing.tags_json ?? '[]'),
+          Array.isArray(patch.steps)
+            ? JSON.stringify(
+                patch.steps.map((s) => String(s).trim()).filter(Boolean).slice(0, 5),
+              )
+            : String(existing.steps_json ?? '[]'),
+          typeof patch.recommendedLens === 'string'
+            ? patch.recommendedLens
+            : String(existing.recommended_lens ?? '1x'),
+          typeof patch.recommendedAngle === 'string'
+            ? patch.recommendedAngle
+            : String(existing.recommended_angle ?? 'eye_level'),
+          Array.isArray(patch.shapes)
+            ? JSON.stringify(patch.shapes)
+            : String(existing.shapes_json ?? '[]'),
+          accessLevel,
+          isActive,
+          sortOrder,
+          now,
+          id,
+        )
+        .run();
+
+      const updated = await env.POSES_DB.prepare(`SELECT * FROM poses WHERE id = ?`).bind(id).first();
+      return jsonResponse({ ok: true, pose: updated ? mapPoseRow(updated) : { id } }, 200, corsOrigin);
+    }
+
+    // Admin: delete pose from D1 & clean up R2 assets
+    if (request.method === 'DELETE' && url.pathname.startsWith('/v1/admin/poses/')) {
+      const err = verifyAdmin(request, env);
+      if (err) return jsonResponse({ error: err }, 401, corsOrigin);
+      if (!env.POSES_DB) {
+        return jsonResponse(
+          { error: 'Worker chưa gắn D1 database POSES_DB.' },
+          503,
+          corsOrigin,
+        );
+      }
+      const id = decodeURIComponent(url.pathname.slice('/v1/admin/poses/'.length));
+      const existing = await env.POSES_DB.prepare(`SELECT * FROM poses WHERE id = ?`).bind(id).first();
+      if (existing && env.POSES_R2) {
+        const keys = [existing.demo_key, existing.silhouette_key, existing.sketch_key].filter(
+          (k): k is string => typeof k === 'string' && k.length > 0,
+        );
+        if (keys.length > 0) {
+          await env.POSES_R2.delete(keys).catch(() => {});
+        }
+      }
+      await env.POSES_DB.prepare(`DELETE FROM poses WHERE id = ?`).bind(id).run();
+      return jsonResponse({ ok: true, deletedId: id }, 200, corsOrigin);
     }
 
     // Admin: read active bundle + version history

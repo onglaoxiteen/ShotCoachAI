@@ -27,3 +27,22 @@ AI_RATE_LIMIT_PER_MIN = "25"
 #
 # 3. Set Admin password: npx wrangler secret put ADMIN_TOKEN
 # 4. Open: https://shotcoach-ai-proxy.<your-subdomain>.workers.dev/admin
+#
+# Optional (for Cloud Pose Library: Admin CRUD + permissions + image storage on Cloudflare D1 & R2):
+# 1. Create D1 database:
+#      npx wrangler d1 create shotcoach-poses
+#    Then apply schema:
+#      npx wrangler d1 execute shotcoach-poses --remote --file=./schema.sql
+# 2. Uncomment the block below and paste the returned "database_id":
+# [[d1_databases]]
+# binding = "POSES_DB"
+# database_name = "shotcoach-poses"
+# database_id = "YOUR_D1_DATABASE_ID"
+#
+# 3. Create R2 bucket for demo / silhouette / sketch assets:
+#      npx wrangler r2 bucket create shotcoach-pose-assets
+# 4. Uncomment the block below:
+# [[r2_buckets]]
+# binding = "POSES_R2"
+# bucket_name = "shotcoach-pose-assets"
+
