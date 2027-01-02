@@ -70,6 +70,7 @@ export interface PoseIndexCandidate {
   category: string;
   people: string;
   tags?: string[];
+  tip?: string;
   lens?: string;
   angle?: string;
   is_custom?: boolean;
@@ -227,6 +228,9 @@ export function buildPoseCandidatesForAI(params: {
     };
     if (pose.tags && pose.tags.length > 0) {
       candidate.tags = pose.tags.slice(0, 8);
+    }
+    if (pose.shortTip && pose.shortTip.trim().length > 0) {
+      candidate.tip = pose.shortTip.trim().slice(0, 80);
     }
     if (pose.isCustom) {
       candidate.is_custom = true;

@@ -133,6 +133,7 @@ interface IncomingPose {
   category: string;
   people: string;
   tags?: string[];
+  tip?: string;
   lens?: string;
   angle?: string;
   is_custom?: boolean;
@@ -499,9 +500,11 @@ function buildSystemPrompt(
       const opticsStr = p.lens || p.angle ? ` · ${[p.lens, p.angle].filter(Boolean).join('/')}` : '';
       const matchesProfilePref =
         prefIdSet.has(p.id) || cleanTags.some((t) => prefTagLowerSet.has(t.toLowerCase()));
+      const tipStr =
+        typeof p.tip === 'string' && p.tip.trim() ? ` — "${p.tip.trim().slice(0, 80)}"` : '';
       const customBadge = p.is_custom ? ' ★Dáng user tự lưu' : '';
       const profBadge = matchesProfilePref ? ` ★Ưu tiên của ${profile.name}` : '';
-      return `- ${p.id}: ${p.name} (${p.category}, ${p.people}${opticsStr})${tagsStr}${customBadge}${profBadge}`;
+      return `- ${p.id}: ${p.name} (${p.category}, ${p.people}${opticsStr})${tagsStr}${tipStr}${customBadge}${profBadge}`;
     })
     .join('\n');
 

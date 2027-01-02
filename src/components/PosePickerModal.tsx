@@ -183,7 +183,7 @@ export const PosePickerModal: React.FC<PosePickerModalProps> = ({
               color={isFav ? '#FB7185' : 'rgba(255,255,255,0.72)'}
             />
           </Pressable>
-          {pose.isCustom && (
+          {pose.isCustom && !(pose as { isRemote?: boolean }).isRemote && (
             <Pressable
               hitSlop={8}
               style={styles.deleteBtn}

@@ -666,7 +666,7 @@ function ShotCoachMainApp() {
     activePoseRenderMode,
     setActivePoseId,
     setActivePoseRenderMode,
-    customPoses,
+    customPoses: allLibraryPoses,
     favoritePoseIds,
   });
 
@@ -685,7 +685,7 @@ function ShotCoachMainApp() {
           rollDeg: 0,
           pitchDeg: 0,
           proxyUrl: settings.proxyUrl,
-          customPoses,
+          customPoses: allLibraryPoses,
           favoritePoseIds,
         });
         const updated = await updateDraftInStore(draft.id, { aiResult: result });
@@ -699,10 +699,10 @@ function ShotCoachMainApp() {
       }
     },
     [
+      allLibraryPoses,
       activeProfile.id,
       aperture,
       aspectRatio,
-      customPoses,
       favoritePoseIds,
       settings.proxyUrl,
       skillsBundle,
