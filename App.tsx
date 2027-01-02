@@ -56,6 +56,7 @@ import { TopicTipModal } from './src/components/TopicTipModal';
 import { PhotographerPickerModal } from './src/components/PhotographerPickerModal';
 import {
   auditPhotoOnDeviceAsync,
+  extractPoseFromPhotoOnDeviceAsync,
   IS_NATIVE_VISION_AVAILABLE,
   NativeCameraHardwareInfo,
   ShotCoachVisionView,
@@ -82,13 +83,18 @@ import {
   mergeUniqueTags,
   POSE_RENDER_MODE_LABELS,
   resolveEffectiveRenderMode,
+  saveCustomPose,
   saveFavoritePoseIds,
 } from './src/services/customPoseStore';
 import { useCameraSensors } from './src/hooks/useCameraSensors';
 import { useHandsFreeCapture } from './src/hooks/useHandsFreeCapture';
 import { useStageGestures } from './src/hooks/useStageGestures';
 import { useAICompose } from './src/hooks/useAICompose';
-import { analyzeCameraFrame } from './src/services/aiCoach';
+import {
+  analyzeCameraFrame,
+  analyzeReferencePhotoRecipe,
+  buildRecipeFromReference,
+} from './src/services/aiCoach';
 import {
   deleteDraftsFromStore,
   loadDrafts,
@@ -583,8 +589,10 @@ function ShotCoachMainApp() {
   const {
     aiResult,
     activeShotRecipe,
+    setActiveShotRecipe,
     isSpeaking,
     speakVietnamese,
+    smoothZoomToMultiplier,
     handleAimLocked,
     handleZoomFrameDone,
     runLiveCompose,
@@ -708,6 +716,117 @@ function ShotCoachMainApp() {
     }
     ensureConsentThenRun({ kind: 'compose' });
   };
+
+  const [referenceMatchLoading, setReferenceMatchLoading] = useState(false);
+
+  const handleStartReferenceMatch = useCallback(async () => {
+    if (!settings.aiConsentAccepted) {
+      setShowPosePicker(false);
+      setPendingConsentAction(null);
+      setShowConsentModal(true);
+      return;
+    }
+    if (!settings.proxyUrl.trim()) {
+      Alert.alert(
+        'Chưa cấu hình Worker',
+        'Vui lòng nhập URL Cloudflare Worker trong tab "Tôi" để phân tích ảnh mẫu.',
+      );
+      return;
+    }
+
+    const picked = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      quality: 0.9,
+    });
+    if (picked.canceled || !picked.assets[0]?.uri) return;
+    const pickedUri = picked.assets[0].uri;
+
+    setReferenceMatchLoading(true);
+    try {
+      const [cloudRecipe, extracted] = await Promise.all([
+        analyzeReferencePhotoRecipe({
+          imageUri: pickedUri,
+          proxyUrl: settings.proxyUrl,
+        }),
+        IS_NATIVE_VISION_AVAILABLE
+          ? extractPoseFromPhotoOnDeviceAsync(pickedUri)
+          : Promise.resolve(null),
+      ]);
+
+      let matchedPoseId: string | null = null;
+      let matchedPoseName: string | undefined;
+
+      if (extracted) {
+        const savedPose = await saveCustomPose({
+          name: cloudRecipe.sceneName || 'Dáng ảnh mẫu',
+          shortTip: cloudRecipe.poseTip || cloudRecipe.lightingTip || 'Căn khớp theo khung ảnh mẫu.',
+          category: extracted.suggestedCategory ?? 'portrait',
+          personCount: extracted.personCount,
+          imageAspect: extracted.imageAspect,
+          demoTempUri: extracted.demoUri ?? pickedUri,
+          cutoutTempUri: extracted.cutoutUri,
+          silhouetteTempUri: extracted.silhouetteUri,
+          sketchTempUri: extracted.sketchUri,
+          anglesShapes: extracted.anglesShapes,
+          formationShapes: extracted.formationShapes,
+          previewAnglesShapes: extracted.previewAnglesShapes,
+          previewFormationShapes: extracted.previewFormationShapes,
+          previewViewBoxW: extracted.previewViewBoxW,
+          previewViewBoxH: extracted.previewViewBoxH,
+          defaultRenderMode: extracted.recommendedMode,
+          tags: ['ảnh mẫu'],
+        });
+        setCustomPoses((prev) => [savedPose, ...prev]);
+        matchedPoseId = savedPose.id;
+        matchedPoseName = savedPose.name;
+        setActivePoseId(savedPose.id);
+        setActivePoseRenderMode(extracted.recommendedMode);
+      }
+
+      const shotRecipe = buildRecipeFromReference({
+        recipe: cloudRecipe,
+        poseId: matchedPoseId,
+        poseLabel: matchedPoseName,
+      });
+
+      setActiveShotRecipe(shotRecipe);
+      smoothZoomToMultiplier(shotRecipe.recommendedZoom);
+      setAperture(shotRecipe.recommendedAperture);
+      setGridMode(shotRecipe.recommendedGrid);
+      setShowPosePicker(false);
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+
+      const pitchNote =
+        shotRecipe.targetPitchDeg === 0
+          ? 'Ngang tầm 0°'
+          : shotRecipe.targetPitchDeg > 0
+            ? `Ngước nhẹ +${shotRecipe.targetPitchDeg}°`
+            : `Cúi nhẹ ${shotRecipe.targetPitchDeg}°`;
+      const tipLines = [
+        `${shotRecipe.recommendedLens} · ${shotRecipe.recommendedAperture === 'off' ? 'Xoá phông tắt' : shotRecipe.recommendedAperture} · ${pitchNote}`,
+        shotRecipe.lightingTip ? `Ánh sáng: ${shotRecipe.lightingTip}` : '',
+        shotRecipe.poseTip ? `Tạo dáng: ${shotRecipe.poseTip}` : '',
+        shotRecipe.filterRecommendation?.name
+          ? `Tông tham chiếu: ${shotRecipe.filterRecommendation.name}`
+          : '',
+      ].filter(Boolean);
+
+      Alert.alert(
+        `Đã áp dụng: ${shotRecipe.sceneName}`,
+        tipLines.join('\n'),
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Không thể phân tích ảnh mẫu lúc này.';
+      Alert.alert('Lỗi phân tích ảnh mẫu', msg);
+    } finally {
+      setReferenceMatchLoading(false);
+    }
+  }, [
+    setActiveShotRecipe,
+    settings.aiConsentAccepted,
+    settings.proxyUrl,
+    smoothZoomToMultiplier,
+  ]);
 
   // Shutter silently saves into the in-app Draft Library so user can keep shooting smoothly
   const takePhotoNow = useCallback(async () => {
@@ -1782,6 +1901,8 @@ function ShotCoachMainApp() {
           setShowPosePicker(false);
           setTimeout(() => setShowAddPoseModal(true), 220);
         }}
+        onStartReferenceMatch={handleStartReferenceMatch}
+        referenceMatchLoading={referenceMatchLoading}
         onDeleteCustomPose={(poseId) => {
           deleteCustomPose(poseId)
             .then((nextList) => {

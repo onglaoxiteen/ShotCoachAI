@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
   Image,
   Modal,
@@ -27,6 +28,8 @@ interface PosePickerModalProps {
   onSelectPose: (poseId: string | null) => void;
   onToggleFavorite: (poseId: string) => void;
   onOpenAddPose: () => void;
+  onStartReferenceMatch?: () => void;
+  referenceMatchLoading?: boolean;
   onDeleteCustomPose: (poseId: string) => void;
   onChangeOpacity: (next: number) => void;
   onClose: () => void;
@@ -108,6 +111,8 @@ export const PosePickerModal: React.FC<PosePickerModalProps> = ({
   onSelectPose,
   onToggleFavorite,
   onOpenAddPose,
+  onStartReferenceMatch,
+  referenceMatchLoading = false,
   onDeleteCustomPose,
   onChangeOpacity,
   onClose,
@@ -225,6 +230,23 @@ export const PosePickerModal: React.FC<PosePickerModalProps> = ({
                 >
                   <Ionicons name="eye-off-outline" size={14} color="#FB7185" />
                   <Text style={styles.clearText}>Tắt</Text>
+                </Pressable>
+              )}
+              {onStartReferenceMatch && (
+                <Pressable
+                  style={[styles.refBtn, referenceMatchLoading && { opacity: 0.7 }]}
+                  disabled={referenceMatchLoading}
+                  onPress={() => {
+                    Haptics.selectionAsync().catch(() => {});
+                    onStartReferenceMatch();
+                  }}
+                >
+                  {referenceMatchLoading ? (
+                    <ActivityIndicator size="small" color="#5EEAD4" />
+                  ) : (
+                    <Ionicons name="sparkles-outline" size={14} color="#5EEAD4" />
+                  )}
+                  <Text style={styles.refText}>Ảnh mẫu</Text>
                 </Pressable>
               )}
               <Pressable
@@ -387,6 +409,22 @@ const styles = StyleSheet.create({
     color: '#FB7185',
     fontSize: 12,
     fontWeight: '600',
+  },
+  refBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 5.5,
+    borderRadius: 999,
+    backgroundColor: 'rgba(94,234,212,0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(94,234,212,0.48)',
+  },
+  refText: {
+    color: '#99F6E4',
+    fontSize: 11.5,
+    fontWeight: '700',
   },
   addBtn: {
     flexDirection: 'row',
