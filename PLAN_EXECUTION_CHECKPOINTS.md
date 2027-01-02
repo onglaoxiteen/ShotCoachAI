@@ -43,6 +43,7 @@
 | **Phase 3** | Auto-category 0ms, AI tạo `steps[]` & Tag (`Flash`), Khớp vùng & On-Device Audit | 4 | ✅ Hoàn thành | `CP-3.1` (`3f1eb5e`), `CP-3.2` (`4a9057c`), `CP-3.3` (`0aeeba1`), `CP-3.4` (`c1336ac`) |
 | **Phase 4** | Tính năng "Wow": Reference Match ("Chụp giống ảnh mẫu") & Pose Pack JSON | 3 | ✅ Hoàn thành | `CP-4.1` (`8e25adf`), `CP-4.2` (`db4e56a`), `CP-4.3` (`32af675`) |
 | **Phase 5** | Tổng kiểm tra, Deploy Worker & Xuất IPA nghiệm thu trên iPhone 14 Pro Max | 2 | 🔄 Chờ xuất IPA | `CP-5.1` hoàn thành — chỉ gắn tag `CP-5.2` khi user yêu cầu |
+| **Phase 6** | Cloud Pose Library chuẩn (Cloudflare **D1 + R2** + Admin Tab + App Sync) | 3 | ✅ Hoàn thành | `CP-6.1` (`bb540a8`), `CP-6.2` (`3fa28ab`), `CP-6.3` (`b1bf18b`) |
 
 ---
 
@@ -210,3 +211,19 @@
 - [ ] **`CP-5.2` — Gắn tag phiên bản mới trên `main` để xuất bản Unsigned `.ipa` (chỉ khi người dùng yêu cầu)**
   - **Nội dung:** Sau khi người dùng xác nhận xuất IPA, tạo tag phiên bản mới (vd `v1.4.0-shot-recipe`) đẩy lên `origin` để GitHub Actions đóng gói `.ipa` cài qua SideStore trên iPhone 14 Pro Max.
   - **Commit / Ghi chú:** `_chưa thực hiện_`
+
+---
+
+### Phase 6 — Cloud Pose Library chuẩn (Cloudflare D1 + R2 + Admin Tab + App Sync)
+
+- [x] **`CP-6.1` — Schema D1 (`backend/schema.sql`), bindings `wrangler.toml` & API CRUD/Phân quyền trên `worker.ts`**
+  - **File:** `backend/schema.sql`, `backend/wrangler.toml`, `backend/worker.ts`.
+  - **Commit / Ghi chú:** `bb540a8` — Tạo bảng `poses` trên D1 (`access_level`: `public`/`vip`/`hidden`, `is_active`, `sort_order`, `tags_json`, `steps_json`, vector JSON, R2 asset keys), route `GET /v1/poses`, `GET /v1/poses/assets/*`, `GET/POST/PUT/DELETE /v1/admin/poses*`, `POST /v1/admin/poses/upload`.
+
+- [x] **`CP-6.2` — Tab `"Quản lý Pose & Phân quyền (D1 + R2)"` trong `/admin`**
+  - **File:** `backend/adminHtml.ts`.
+  - **Commit / Ghi chú:** `3fa28ab` — Thêm tab tách riêng trong `/admin` với CRUD đầy đủ, chọn quyền `public`/`vip`/`hidden`, bật/tắt `is_active`, thứ tự `sortOrder`, upload ảnh `demo`/`silhouette`/`sketch` lên R2, lọc theo tên/`#tag`/quyền/nhóm, và nút `✨ AI Tạo hướng dẫn & Tag` (`POST /v1/pose-guide`).
+
+- [x] **`CP-6.3` — Đồng bộ Pose Cloud về App (cache offline)**
+  - **File:** `src/services/remotePosesSync.ts`, `App.tsx`.
+  - **Commit / Ghi chú:** `b1bf18b` — Gọi `GET /v1/poses` đồng thời khi đồng bộ Skills, cache cục bộ trong `AsyncStorage` để dùng offline, tự gộp vào `activePose` và `PosePickerModal`. `tsc` 0 lỗi, `npm test` `16/16 pass`.
