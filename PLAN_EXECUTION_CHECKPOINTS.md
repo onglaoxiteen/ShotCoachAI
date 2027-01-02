@@ -42,8 +42,8 @@
 | **Phase 2** | Tách gọn `App.tsx` (~3.000 dòng) thành 3 Custom Hooks | 3 | ✅ Hoàn thành | `CP-2.1` (`2fb979f`), `CP-2.2` (`60013f1`), `CP-2.3` (`f939eb0`) |
 | **Phase 3** | Auto-category 0ms, AI tạo `steps[]` & Tag (`Flash`), Khớp vùng & On-Device Audit | 4 | ✅ Hoàn thành | `CP-3.1` (`3f1eb5e`), `CP-3.2` (`4a9057c`), `CP-3.3` (`0aeeba1`), `CP-3.4` (`c1336ac`) |
 | **Phase 4** | Tính năng "Wow": Reference Match ("Chụp giống ảnh mẫu") & Pose Pack JSON | 3 | ✅ Hoàn thành | `CP-4.1` (`8e25adf`), `CP-4.2` (`db4e56a`), `CP-4.3` (`32af675`) |
-| **Phase 5** | Tổng kiểm tra, Deploy Worker & Xuất IPA nghiệm thu trên iPhone 14 Pro Max | 2 | 🔄 Chờ xuất IPA | `CP-5.1` hoàn thành — chỉ gắn tag `CP-5.2` khi user yêu cầu |
-| **Phase 6** | Cloud Pose Library chuẩn (Cloudflare **D1 + R2** + Admin Tab + App Sync) | 3 | ✅ Hoàn thành | `CP-6.1` (`bb540a8`), `CP-6.2` (`3fa28ab`), `CP-6.3` (`b1bf18b`) |
+| **Phase 5** | Tổng kiểm tra, Deploy Worker & Xuất IPA nghiệm thu trên iPhone 14 Pro Max | 2 | ✅ Hoàn thành | `CP-5.1` QA OK, `CP-5.2` tag `v1.4.0-shot-recipe` |
+| **Phase 6** | Cloud Pose Library chuẩn (Cloudflare **D1 + R2** + Admin Tab + App Sync) | 4 | ✅ Hoàn thành | `CP-6.1` (`bb540a8`), `CP-6.2` (`3fa28ab`), `CP-6.3` (`b1bf18b`), `CP-6.4` (`968aed9`) |
 
 ---
 
@@ -208,9 +208,9 @@
     - Kiểm tra danh sách thay đổi trong `backend/` và hướng dẫn người dùng chạy `npx wrangler deploy` cập nhật Worker.
   - **Commit / Ghi chú:** `tsc` 0 lỗi, `npm test` `16/16 pass`, `defaultSkills.json` hợp lệ, Swift module (`expo-module.config.json`, `ShotCoachVision.podspec`, 4 file `.swift`) nguyên vẹn; cần user chạy `npx wrangler deploy` cho `backend/worker.ts`, `backend/adminHtml.ts`, `backend/wrangler.toml`.
 
-- [ ] **`CP-5.2` — Gắn tag phiên bản mới trên `main` để xuất bản Unsigned `.ipa` (chỉ khi người dùng yêu cầu)**
+- [x] **`CP-5.2` — Gắn tag phiên bản mới trên `main` để xuất bản Unsigned `.ipa` (chỉ khi người dùng yêu cầu)**
   - **Nội dung:** Sau khi người dùng xác nhận xuất IPA, tạo tag phiên bản mới (vd `v1.4.0-shot-recipe`) đẩy lên `origin` để GitHub Actions đóng gói `.ipa` cài qua SideStore trên iPhone 14 Pro Max.
-  - **Commit / Ghi chú:** `_chưa thực hiện_`
+  - **Commit / Ghi chú:** Đã gắn tag & push `v1.4.0-shot-recipe` theo yêu cầu người dùng để kích hoạt workflow `Build Unsigned iOS IPA (SideStore)`.
 
 ---
 
@@ -227,3 +227,7 @@
 - [x] **`CP-6.3` — Đồng bộ Pose Cloud về App (cache offline)**
   - **File:** `src/services/remotePosesSync.ts`, `App.tsx`.
   - **Commit / Ghi chú:** `b1bf18b` — Gọi `GET /v1/poses` đồng thời khi đồng bộ Skills, cache cục bộ trong `AsyncStorage` để dùng offline, tự gộp vào `activePose` và `PosePickerModal`. `tsc` 0 lỗi, `npm test` `16/16 pass`.
+
+- [x] **`CP-6.4` — Offline-first R2 image cache & Pose Pack JSON đầy đủ ảnh base64**
+  - **File:** `src/services/remotePosesSync.ts`, `src/services/customPoseStore.ts`, `App.tsx`, `src/services/__tests__/scoringAndNormalize.test.ts`.
+  - **Commit / Ghi chú:** `968aed9` — Tải/cache ảnh `demo`/`silhouette`/`sketch` từ R2 về `Documents/remote_poses/` (tự re-resolve UUID khi cài đè SideStore); chỉ tự sync Cloud Poses lần đầu khi cache trống (các lần sau đọc 100% offline, bấm "Đồng bộ" mới tải lại); bổ sung `serializePosePackWithAssets` & khôi phục ảnh base64 trong `importPosePack` để chia sẻ pose giữa các iPhone đầy đủ 100% cả ảnh lẫn `steps[]`, `#tags`, vector.
