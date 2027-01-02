@@ -1706,7 +1706,7 @@ function ShotCoachMainApp() {
                         <View style={styles.sideIconCircle}>
                           <Ionicons name="body-outline" size={22} color="#FFFFFF" />
                         </View>
-                        <Text style={styles.sideLabel}>Khung dáng</Text>
+                        <Text style={styles.sideLabel}>Pose</Text>
                       </Pressable>
                     ) : (
                       <Pressable
@@ -1725,7 +1725,7 @@ function ShotCoachMainApp() {
                       <View style={styles.sideIconCircle}>
                         <Ionicons name="body-outline" size={22} color="#FFFFFF" />
                       </View>
-                      <Text style={styles.sideLabel}>Khung dáng</Text>
+                      <Text style={styles.sideLabel}>Pose</Text>
                     </Pressable>
                   )}
 

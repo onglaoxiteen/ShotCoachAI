@@ -650,8 +650,8 @@ const styles = StyleSheet.create({
   },
   demoThumbWrap: {
     position: 'absolute',
-    left: 10,
-    bottom: 14,
+    right: 10,
+    top: 12,
   },
   demoThumbBtn: {
     width: 56,

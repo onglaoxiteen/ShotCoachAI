@@ -100,7 +100,6 @@ const PoseMiniPreview: React.FC<{ pose: PoseTemplate }> = ({ pose }) => {
   );
 };
 
-const OPACITY_STEPS = [0.3, 0.5, 0.65, 0.85, 1];
 
 export const PosePickerModal: React.FC<PosePickerModalProps> = ({
   visible,
@@ -218,7 +217,7 @@ export const PosePickerModal: React.FC<PosePickerModalProps> = ({
         <View style={styles.sheet}>
           <View style={styles.handle} />
           <View style={styles.header}>
-            <Text style={styles.title}>Thư viện khung dáng</Text>
+            <Text style={styles.title}>Thư viện Pose</Text>
             <View style={styles.headerActions}>
               {activePoseId && (
                 <Pressable
@@ -230,23 +229,6 @@ export const PosePickerModal: React.FC<PosePickerModalProps> = ({
                 >
                   <Ionicons name="eye-off-outline" size={14} color="#FB7185" />
                   <Text style={styles.clearText}>Tắt</Text>
-                </Pressable>
-              )}
-              {onStartReferenceMatch && (
-                <Pressable
-                  style={[styles.refBtn, referenceMatchLoading && { opacity: 0.7 }]}
-                  disabled={referenceMatchLoading}
-                  onPress={() => {
-                    Haptics.selectionAsync().catch(() => {});
-                    onStartReferenceMatch();
-                  }}
-                >
-                  {referenceMatchLoading ? (
-                    <ActivityIndicator size="small" color="#5EEAD4" />
-                  ) : (
-                    <Ionicons name="sparkles-outline" size={14} color="#5EEAD4" />
-                  )}
-                  <Text style={styles.refText}>Ảnh mẫu</Text>
                 </Pressable>
               )}
               <Pressable
@@ -261,6 +243,32 @@ export const PosePickerModal: React.FC<PosePickerModalProps> = ({
               </Pressable>
             </View>
           </View>
+
+          {onStartReferenceMatch && (
+            <Pressable
+              style={[styles.refBanner, referenceMatchLoading && { opacity: 0.72 }]}
+              disabled={referenceMatchLoading}
+              onPress={() => {
+                Haptics.selectionAsync().catch(() => {});
+                onStartReferenceMatch();
+              }}
+            >
+              <View style={styles.refBannerIcon}>
+                {referenceMatchLoading ? (
+                  <ActivityIndicator size="small" color="#111114" />
+                ) : (
+                  <Ionicons name="sparkles" size={18} color="#111114" />
+                )}
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.refBannerTitle}>Chụp theo ảnh mẫu</Text>
+                <Text style={styles.refBannerSub} numberOfLines={2}>
+                  Có sẵn ảnh bạn thích? Chọn 1 chạm → Tự cài lens, xoá phông, góc máy &amp; khung Pose
+                </Text>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color="#5EEAD4" />
+            </Pressable>
+          )}
 
           <ScrollView
             horizontal
@@ -295,26 +303,6 @@ export const PosePickerModal: React.FC<PosePickerModalProps> = ({
               );
             })}
           </ScrollView>
-
-          <View style={styles.opacityRow}>
-            <Text style={styles.opacityLabel}>Độ mờ khung nét</Text>
-            <View style={styles.opacitySteps}>
-              {OPACITY_STEPS.map((step) => {
-                const selected = Math.abs(opacity - step) < 0.08;
-                return (
-                  <Pressable
-                    key={step}
-                    style={[styles.stepBtn, selected && styles.stepBtnActive]}
-                    onPress={() => onChangeOpacity(step)}
-                  >
-                    <Text style={[styles.stepText, selected && styles.stepTextActive]}>
-                      {Math.round(step * 100)}%
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          </View>
 
           <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
             {filteredCustom.length > 0 && (
@@ -410,21 +398,36 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
   },
-  refBtn: {
+  refBanner: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 5.5,
-    borderRadius: 999,
-    backgroundColor: 'rgba(94,234,212,0.14)',
+    gap: 11,
+    marginBottom: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 14,
+    backgroundColor: 'rgba(94,234,212,0.12)',
     borderWidth: 1,
-    borderColor: 'rgba(94,234,212,0.48)',
+    borderColor: 'rgba(94,234,212,0.42)',
   },
-  refText: {
-    color: '#99F6E4',
-    fontSize: 11.5,
+  refBannerIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#5EEAD4',
+  },
+  refBannerTitle: {
+    color: '#FFFFFF',
+    fontSize: 13.5,
     fontWeight: '700',
+  },
+  refBannerSub: {
+    color: 'rgba(204,251,241,0.82)',
+    fontSize: 11.5,
+    lineHeight: 15,
+    marginTop: 1,
   },
   addBtn: {
     flexDirection: 'row',
