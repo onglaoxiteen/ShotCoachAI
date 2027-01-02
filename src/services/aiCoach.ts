@@ -993,6 +993,9 @@ export async function analyzeReferencePhotoRecipe(params: {
       subjectBox: normalizeBox(data.subjectBox, { xmin: 220, ymin: 120, xmax: 780, ymax: 920 }),
       lightingTip: typeof data.lightingTip === 'string' ? data.lightingTip.trim() : '',
       poseTip: typeof data.poseTip === 'string' ? data.poseTip.trim() : '',
+      steps: Array.isArray(data.steps)
+        ? data.steps.map((s) => String(s).trim()).filter(Boolean).slice(0, 3)
+        : undefined,
       filterLabel:
         typeof data.filterLabel === 'string' && data.filterLabel.trim()
           ? data.filterLabel.trim()

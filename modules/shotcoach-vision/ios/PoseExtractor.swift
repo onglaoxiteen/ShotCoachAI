@@ -42,34 +42,68 @@ enum PoseExtractor {
     let bodyObservations = poseReq.results ?? []
     let faceObservations = faceReq.results ?? []
 
-    // Sort detected people largest-first using shoulder/hip span or head position
-    let sortedBodies = bodyObservations.sorted { a, b in
+    // Sort detected people largest-first using bounding-box area
+    var sortedBodies = bodyObservations.sorted { a, b in
       return estimatedBodyArea(a) > estimatedBodyArea(b)
     }
 
-    let personCount = max(sortedBodies.count, faceObservations.count)
+    // Filter out tiny distant background passersby so street photos stay focused on the main subject(s)
+    if let primaryBody = sortedBodies.first {
+      let primaryArea = estimatedBodyArea(primaryBody)
+      if primaryArea > 0.005 {
+        sortedBodies = sortedBodies.filter { b in
+          estimatedBodyArea(b) >= primaryArea * 0.28
+        }
+      }
+    }
+
+    var sortedFaces = faceObservations.sorted { a, b in
+      let aa = a.boundingBox.width * a.boundingBox.height
+      let ab = b.boundingBox.width * b.boundingBox.height
+      return aa > ab
+    }
+    if let primaryFace = sortedFaces.first {
+      let primaryFaceArea = primaryFace.boundingBox.width * primaryFace.boundingBox.height
+      if primaryFaceArea > 0.001 {
+        sortedFaces = sortedFaces.filter { f in
+          (f.boundingBox.width * f.boundingBox.height) >= primaryFaceArea * 0.25
+        }
+      }
+    }
+    // When we have a clear foreground body (e.g. 1 street model), drop distant faces whose
+    // height is tiny compared to the body height (prevents blurry background walkers turning it into a group pose)
+    if !sortedBodies.isEmpty {
+      let primaryBodyHeight = estimatedBodyHeight(sortedBodies[0])
+      if primaryBodyHeight > 0.15 {
+        sortedFaces = sortedFaces.filter { f in
+          f.boundingBox.height >= primaryBodyHeight * 0.08
+        }
+      }
+    }
+
+    let personCount = max(sortedBodies.count, sortedFaces.count)
 
     // Build camera-centered SVG shapes in [0..100] x [0..160] coordinate space
     let imgSize = CGSize(width: imgW, height: imgH)
     let cameraAnglesMapper = makeSvgMapper(
       bodies: Array(sortedBodies.prefix(2)),
-      faces: faceObservations,
+      faces: sortedFaces,
       imgSize: imgSize
     )
     let cameraFormationMapper = makeSvgMapper(
       bodies: Array(sortedBodies.prefix(10)),
-      faces: Array(faceObservations.prefix(10)),
+      faces: Array(sortedFaces.prefix(10)),
       imgSize: imgSize
     )
     let anglesShapes = buildLimbAngleShapes(
       bodies: Array(sortedBodies.prefix(2)),
-      faces: faceObservations,
+      faces: sortedFaces,
       imgSize: imgSize,
       mapper: cameraAnglesMapper
     )
     let formationShapes = buildFormationShapes(
       bodies: Array(sortedBodies.prefix(10)),
-      faces: Array(faceObservations.prefix(10)),
+      faces: Array(sortedFaces.prefix(10)),
       imgSize: imgSize,
       mapper: cameraFormationMapper
     )
@@ -86,7 +120,7 @@ enum PoseExtractor {
     }
     let previewAnglesShapes = buildLimbAngleShapes(
       bodies: Array(sortedBodies.prefix(2)),
-      faces: faceObservations,
+      faces: sortedFaces,
       imgSize: imgSize,
       mapper: previewMapper,
       strokeScale: 0.72,
@@ -94,7 +128,7 @@ enum PoseExtractor {
     )
     let previewFormationShapes = buildFormationShapes(
       bodies: Array(sortedBodies.prefix(10)),
-      faces: Array(faceObservations.prefix(10)),
+      faces: Array(sortedFaces.prefix(10)),
       imgSize: imgSize,
       mapper: previewMapper,
       strokeScale: 0.72,
@@ -468,6 +502,15 @@ enum PoseExtractor {
       return 0
     }
     return (maxX - minX) * (maxY - minY)
+  }
+
+  private static func estimatedBodyHeight(_ body: VNHumanBodyPoseObservation) -> CGFloat {
+    guard let pts = try? body.recognizedPoints(.all) else { return 0 }
+    let valid = pts.values.filter { $0.confidence >= 0.25 }
+    guard valid.count >= 2 else { return 0 }
+    let ys = valid.map { $0.location.y }
+    guard let minY = ys.min(), let maxY = ys.max() else { return 0 }
+    return maxY - minY
   }
 
   /// Xiaohongshu-style outer limb angle paths (arms, legs, subtle torso sides & face-anchored head circle).

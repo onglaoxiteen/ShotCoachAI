@@ -807,6 +807,7 @@ function ShotCoachMainApp() {
           previewViewBoxH: extracted.previewViewBoxH,
           defaultRenderMode: extracted.recommendedMode,
           tags: ['ảnh mẫu'],
+          steps: cloudRecipe.steps,
         });
         setCustomPoses((prev) => [savedPose, ...prev]);
         matchedPoseId = savedPose.id;
@@ -827,26 +828,6 @@ function ShotCoachMainApp() {
       setGridMode(shotRecipe.recommendedGrid);
       setShowPosePicker(false);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-
-      const pitchNote =
-        shotRecipe.targetPitchDeg === 0
-          ? 'Ngang tầm 0°'
-          : shotRecipe.targetPitchDeg > 0
-            ? `Ngước nhẹ +${shotRecipe.targetPitchDeg}°`
-            : `Cúi nhẹ ${shotRecipe.targetPitchDeg}°`;
-      const tipLines = [
-        `${shotRecipe.recommendedLens} · ${shotRecipe.recommendedAperture === 'off' ? 'Xoá phông tắt' : shotRecipe.recommendedAperture} · ${pitchNote}`,
-        shotRecipe.lightingTip ? `Ánh sáng: ${shotRecipe.lightingTip}` : '',
-        shotRecipe.poseTip ? `Tạo dáng: ${shotRecipe.poseTip}` : '',
-        shotRecipe.filterRecommendation?.name
-          ? `Tông tham chiếu: ${shotRecipe.filterRecommendation.name}`
-          : '',
-      ].filter(Boolean);
-
-      Alert.alert(
-        `Đã áp dụng: ${shotRecipe.sceneName}`,
-        tipLines.join('\n'),
-      );
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Không thể phân tích ảnh mẫu lúc này.';
       Alert.alert('Lỗi phân tích ảnh mẫu', msg);
@@ -1282,6 +1263,36 @@ function ShotCoachMainApp() {
                   <View style={styles.draftToast}>
                     <Ionicons name="checkmark-circle" size={14} color="#34D399" />
                     <Text style={styles.draftToastText}>Đã lưu vào Thư viện</Text>
+                  </View>
+                </View>
+              )}
+
+              {/* Non-blocking Reference Match recipe pill (replaces old blocking Alert popup) */}
+              {!isComposeMode && activeShotRecipe?.source === 'reference_match' && (
+                <View pointerEvents="box-none" style={styles.refRecipeWrap}>
+                  <View style={styles.refRecipePill}>
+                    <Ionicons name="sparkles" size={12} color="#5EEAD4" />
+                    <Text style={styles.refRecipeText} numberOfLines={1}>
+                      {activeShotRecipe.sceneName || 'Ảnh mẫu'} · {activeShotRecipe.recommendedLens}
+                      {activeShotRecipe.recommendedAperture !== 'off'
+                        ? ` · ${activeShotRecipe.recommendedAperture}`
+                        : ''}
+                      {activeShotRecipe.targetPitchDeg !== 0
+                        ? ` · ${activeShotRecipe.targetPitchDeg > 0 ? '+' : ''}${activeShotRecipe.targetPitchDeg}°`
+                        : ''}
+                      {activeShotRecipe.filterRecommendation?.name
+                        ? ` · ${activeShotRecipe.filterRecommendation.name}`
+                        : ''}
+                    </Text>
+                    <Pressable
+                      hitSlop={8}
+                      onPress={() => {
+                        setActiveShotRecipe(null);
+                        Haptics.selectionAsync().catch(() => {});
+                      }}
+                    >
+                      <Ionicons name="close-circle" size={15} color="rgba(255,255,255,0.65)" />
+                    </Pressable>
                   </View>
                 </View>
               )}
@@ -2112,6 +2123,31 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 96,
     fontWeight: '800',
+  },
+  refRecipeWrap: {
+    position: 'absolute',
+    top: 12,
+    left: 14,
+    right: 14,
+    alignItems: 'center',
+  },
+  refRecipePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    maxWidth: '96%',
+    paddingHorizontal: 11,
+    paddingVertical: 5.5,
+    borderRadius: 999,
+    backgroundColor: 'rgba(10,12,16,0.78)',
+    borderWidth: 1,
+    borderColor: 'rgba(94,234,212,0.45)',
+  },
+  refRecipeText: {
+    color: '#E4E4E7',
+    fontSize: 11,
+    fontWeight: '600',
+    flexShrink: 1,
   },
   draftToastWrap: {
     position: 'absolute',

@@ -376,8 +376,31 @@ final class VisionFrameAnalyzer: NSObject, AVCaptureVideoDataOutputSampleBufferD
       ("rightAnkle", .rightAnkle)
     ]
 
-    let poseObservations = poseReq.results ?? []
+    var poseObservations = poseReq.results ?? []
+    var poseUsedOrientation: CGImagePropertyOrientation = .up
     let humanRectCount = (humanRectReq.results ?? []).filter { $0.confidence >= 0.45 }.count
+
+    // Fallback when phone is rotated sideways (landscape) or subject is lying upside-down:
+    // VNDetectFaceRectanglesRequest still catches the face while portrait-only body pose returns empty.
+    if poseObservations.isEmpty && (!faceObservations.isEmpty || humanRectCount > 0) {
+      let fallbackOrientations: [CGImagePropertyOrientation] = [.right, .left, .down]
+      for altOrientation in fallbackOrientations {
+        let altPoseReq = VNDetectHumanBodyPoseRequest()
+        let altHandler = VNImageRequestHandler(
+          cvPixelBuffer: pixelBuffer,
+          orientation: altOrientation,
+          options: [:]
+        )
+        if (try? altHandler.perform([altPoseReq])) != nil,
+           let altResults = altPoseReq.results,
+           !altResults.isEmpty {
+          poseObservations = altResults
+          poseUsedOrientation = altOrientation
+          break
+        }
+      }
+    }
+
     var poseSkeletons: [[[String: Any]]] = []
     var jointsList: [[String: Any]] = []
     var liveWarnings: [String] = []
@@ -392,6 +415,19 @@ final class VisionFrameAnalyzer: NSObject, AVCaptureVideoDataOutputSampleBufferD
       liveWarnings.append("Đỉnh đầu hơi sát mép trên")
     }
 
+    let mapPosePointToUp: (CGPoint) -> CGPoint = { pt in
+      switch poseUsedOrientation {
+      case .right:
+        return CGPoint(x: 1.0 - pt.y, y: pt.x)
+      case .left:
+        return CGPoint(x: pt.y, y: 1.0 - pt.x)
+      case .down:
+        return CGPoint(x: 1.0 - pt.x, y: 1.0 - pt.y)
+      default:
+        return pt
+      }
+    }
+
     for (idx, bodyObs) in poseObservations.prefix(8).enumerated() {
       guard let points = try? bodyObs.recognizedPoints(.all) else { continue }
       var personJoints: [[String: Any]] = []
@@ -400,8 +436,9 @@ final class VisionFrameAnalyzer: NSObject, AVCaptureVideoDataOutputSampleBufferD
 
       for (name, key) in trackedJoints {
         guard let pt = points[key], pt.confidence >= 0.24 else { continue }
+        let upVisionPt = mapPosePointToUp(pt.location)
         let viewPt = Self.visionPointToViewPoint(
-          visionPoint: pt.location,
+          visionPoint: upVisionPt,
           uprightSize: uprightSize,
           viewSize: currentViewSize
         )
