@@ -41,7 +41,7 @@
 | **Phase 1** | Nối `Custom Pose + #tag` với AI, Luồng `ShotRecipe` liên tục & Auto Face AF/AE | 4 | ✅ Hoàn thành | `CP-1.1` (`54130c9`), `CP-1.2` (`d0563a5`), `CP-1.3` (`8fe11e4`), `CP-1.4` (`47f6453`) |
 | **Phase 2** | Tách gọn `App.tsx` (~3.000 dòng) thành 3 Custom Hooks | 3 | ✅ Hoàn thành | `CP-2.1` (`2fb979f`), `CP-2.2` (`60013f1`), `CP-2.3` (`f939eb0`) |
 | **Phase 3** | Auto-category 0ms, AI tạo `steps[]` & Tag (`Flash`), Khớp vùng & On-Device Audit | 4 | ✅ Hoàn thành | `CP-3.1` (`3f1eb5e`), `CP-3.2` (`4a9057c`), `CP-3.3` (`0aeeba1`), `CP-3.4` (`c1336ac`) |
-| **Phase 4** | Tính năng "Wow": Reference Match ("Chụp giống ảnh mẫu") & Pose Pack JSON | 3 | 🔄 Đang chạy | Hoàn thành `CP-4.1` (`8e25adf`), `CP-4.2` (`db4e56a`) |
+| **Phase 4** | Tính năng "Wow": Reference Match ("Chụp giống ảnh mẫu") & Pose Pack JSON | 3 | ✅ Hoàn thành | `CP-4.1` (`8e25adf`), `CP-4.2` (`db4e56a`), `CP-4.3` (`32af675`) |
 | **Phase 5** | Tổng kiểm tra, Deploy Worker & Xuất IPA nghiệm thu trên iPhone 14 Pro Max | 2 | ⏳ Chưa bắt đầu | Chỉ xuất IPA khi có lệnh của user |
 
 ---
@@ -191,11 +191,11 @@
   - **Kiểm chứng:** `npx tsc --noEmit` & `npm test` pass (`15/15`).
   - **Commit / Ghi chú:** `db4e56a` — Thêm nút gọn `"Ảnh mẫu"` cạnh `"+ Thêm dáng"` trong `PosePickerModal.tsx`, chạy song song `analyzeReferencePhotoRecipe` + `extractPoseFromPhotoOnDeviceAsync`, tự lưu pose 1:1 và đổ thẳng vào `ActiveShotRecipe` (lens, khẩu, lưới, góc nghiêng, filter tham chiếu).
 
-- [ ] **`CP-4.3` — Nhập / Xuất Gói Khung Dáng (`Pose Pack .json`) kèm `steps[]`**
+- [x] **`CP-4.3` — Nhập / Xuất Gói Khung Dáng (`Pose Pack .json`) kèm `steps[]`**
   - **File:** `src/services/customPoseStore.ts`, `src/components/ProfileSettingsScreen.tsx` (hoặc `PosePickerModal.tsx`), `backend/adminHtml.ts` (công cụ hỗ trợ Admin biên soạn nhanh nếu cần).
   - **Nội dung:** Hỗ trợ xuất các dáng tự thêm (vector ANE + `#tag` + 3 bước hướng dẫn `steps[]` + metadata) ra file `.json` và nhập gói `Pose Pack .json` do Admin biên soạn vào máy chỉ bằng 1 chạm chọn file (tương tự tính năng nhập file JSON Skills).
-  - **Kiểm chứng:** `npx tsc --noEmit` & `npm test` pass.
-  - **Commit / Ghi chú:** `_chưa thực hiện_`
+  - **Kiểm chứng:** `npx tsc --noEmit` & `npm test` pass (`16/16`).
+  - **Commit / Ghi chú:** `32af675` — Thêm `serializePosePack`, `parsePosePackJson`, `importPosePack` (bảo toàn `steps[]`, `tags[]`, vector; tự bỏ `file://` cục bộ), card xuất/nhập JSON dùng `Share.share` + Modal dán JSON không cần thêm native module tại `ProfileSettingsScreen.tsx`, và unit test round-trip.
 
 ---
 
