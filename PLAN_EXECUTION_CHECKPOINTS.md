@@ -42,7 +42,7 @@
 | **Phase 2** | Tách gọn `App.tsx` (~3.000 dòng) thành 3 Custom Hooks | 3 | ✅ Hoàn thành | `CP-2.1` (`2fb979f`), `CP-2.2` (`60013f1`), `CP-2.3` (`f939eb0`) |
 | **Phase 3** | Auto-category 0ms, AI tạo `steps[]` & Tag (`Flash`), Khớp vùng & On-Device Audit | 4 | ✅ Hoàn thành | `CP-3.1` (`3f1eb5e`), `CP-3.2` (`4a9057c`), `CP-3.3` (`0aeeba1`), `CP-3.4` (`c1336ac`) |
 | **Phase 4** | Tính năng "Wow": Reference Match ("Chụp giống ảnh mẫu") & Pose Pack JSON | 3 | ✅ Hoàn thành | `CP-4.1` (`8e25adf`), `CP-4.2` (`db4e56a`), `CP-4.3` (`32af675`) |
-| **Phase 5** | Tổng kiểm tra, Deploy Worker & Xuất IPA nghiệm thu trên iPhone 14 Pro Max | 2 | ⏳ Chưa bắt đầu | Chỉ xuất IPA khi có lệnh của user |
+| **Phase 5** | Tổng kiểm tra, Deploy Worker & Xuất IPA nghiệm thu trên iPhone 14 Pro Max | 2 | 🔄 Chờ xuất IPA | `CP-5.1` hoàn thành — chỉ gắn tag `CP-5.2` khi user yêu cầu |
 
 ---
 
@@ -201,11 +201,11 @@
 
 ### Phase 5 — Tổng Kiểm tra, Deploy Worker & Xuất IPA Nghiệm thu
 
-- [ ] **`CP-5.1` — Tổng kiểm tra toàn bộ hệ thống & Đồng bộ Cloudflare Worker**
+- [x] **`CP-5.1` — Tổng kiểm tra toàn bộ hệ thống & Đồng bộ Cloudflare Worker**
   - **Nội dung:**
     - Chạy `npx tsc --noEmit`, `npm test`, và kiểm tra tính tương thích autolinking của module Swift `ShotCoachVision`.
     - Kiểm tra danh sách thay đổi trong `backend/` và hướng dẫn người dùng chạy `npx wrangler deploy` cập nhật Worker.
-  - **Commit / Ghi chú:** `_chưa thực hiện_`
+  - **Commit / Ghi chú:** `tsc` 0 lỗi, `npm test` `16/16 pass`, `defaultSkills.json` hợp lệ, Swift module (`expo-module.config.json`, `ShotCoachVision.podspec`, 4 file `.swift`) nguyên vẹn; cần user chạy `npx wrangler deploy` cho `backend/worker.ts`, `backend/adminHtml.ts`, `backend/wrangler.toml`.
 
 - [ ] **`CP-5.2` — Gắn tag phiên bản mới trên `main` để xuất bản Unsigned `.ipa` (chỉ khi người dùng yêu cầu)**
   - **Nội dung:** Sau khi người dùng xác nhận xuất IPA, tạo tag phiên bản mới (vd `v1.4.0-shot-recipe`) đẩy lên `origin` để GitHub Actions đóng gói `.ipa` cài qua SideStore trên iPhone 14 Pro Max.
