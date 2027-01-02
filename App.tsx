@@ -105,6 +105,11 @@ import {
   updateDraftInStore,
 } from './src/services/draftStore';
 import { loadCachedSkills, syncRemoteSkills } from './src/services/skillsSync';
+import {
+  loadCachedRemotePoses,
+  RemotePoseTemplate,
+  syncRemotePoses,
+} from './src/services/remotePosesSync';
 import { DEFAULT_SETTINGS, loadSettings, saveSettings } from './src/services/storage';
 import {
   DEFAULT_TASTE_PROFILE,
@@ -245,6 +250,7 @@ function ShotCoachMainApp() {
   const [activePoseId, setActivePoseId] = useState<string | null>(null);
   const [activePoseRenderMode, setActivePoseRenderMode] = useState<PoseRenderMode | null>(null);
   const [customPoses, setCustomPoses] = useState<PoseTemplate[]>([]);
+  const [remotePoses, setRemotePoses] = useState<RemotePoseTemplate[]>([]);
   const [favoritePoseIds, setFavoritePoseIds] = useState<string[]>([]);
   const [savedPoseTags, setSavedPoseTags] = useState<string[]>([]);
   const [showAddPoseModal, setShowAddPoseModal] = useState(false);
@@ -266,11 +272,15 @@ function ShotCoachMainApp() {
   const sensors = useCameraSensors(
     cameraActive && (settings.showHorizon || isComposeMode || Boolean(activePoseId)),
   );
+  const allLibraryPoses = useMemo(
+    () => [...customPoses, ...remotePoses],
+    [customPoses, remotePoses],
+  );
   const activePose = useMemo(
     () =>
-      (activePoseId ? customPoses.find((p) => p.id === activePoseId) : undefined) ??
+      (activePoseId ? allLibraryPoses.find((p) => p.id === activePoseId) : undefined) ??
       getPoseById(activePoseId),
-    [activePoseId, customPoses],
+    [activePoseId, allLibraryPoses],
   );
   const activeProfile = useMemo(
     () => findProfileById(skillsBundle, activeProfileId),
@@ -288,9 +298,15 @@ function ShotCoachMainApp() {
       if (!targetUrl.trim()) return;
       setSyncingSkills(true);
       try {
-        const res = await syncRemoteSkills(targetUrl, currentVer ?? skillsBundle.version);
+        const [res, posesRes] = await Promise.all([
+          syncRemoteSkills(targetUrl, currentVer ?? skillsBundle.version),
+          syncRemotePoses(targetUrl).catch(() => null),
+        ]);
         setSkillsBundle(res.bundle);
         setSkillsSource(res.source);
+        if (posesRes && posesRes.d1Connected) {
+          setRemotePoses(posesRes.poses);
+        }
       } finally {
         setSyncingSkills(false);
       }
@@ -305,6 +321,7 @@ function ShotCoachMainApp() {
       loadTasteProfile(),
       loadDrafts(),
       loadCustomPoses(),
+      loadCachedRemotePoses(),
       loadFavoritePoseIds(),
       loadPoseTags(),
     ]).then(
@@ -314,6 +331,7 @@ function ShotCoachMainApp() {
         loadedTaste,
         loadedDrafts,
         loadedCustomPoses,
+        loadedRemotePoses,
         loadedFavs,
         loadedTags,
       ]) => {
@@ -338,6 +356,7 @@ function ShotCoachMainApp() {
         setTasteProfile(loadedTaste);
         setDrafts(loadedDrafts);
         setCustomPoses(loadedCustomPoses);
+        setRemotePoses(loadedRemotePoses);
         setFavoritePoseIds(loadedFavs);
         setSavedPoseTags(loadedTags);
         if (normalizedSettings.proxyUrl.trim()) {
@@ -1901,7 +1920,7 @@ function ShotCoachMainApp() {
       <PosePickerModal
         visible={showPosePicker}
         activePoseId={activePoseId}
-        customPoses={customPoses}
+        customPoses={allLibraryPoses}
         favoriteIds={favoritePoseIds}
         opacity={settings.poseOpacity}
         onSelectPose={(id) => {
