@@ -296,3 +296,226 @@ export const POSE_RENDER_MODE_LABELS: Record<PoseRenderMode, string> = {
   angles: 'Đường góc',
   formation: 'Đội hình',
 };
+
+export interface PosePackPayload {
+  schemaVersion: 1;
+  packName: string;
+  exportedAt: string;
+  poses: PoseTemplate[];
+}
+
+const VALID_PACK_CATEGORIES = new Set<Exclude<PoseCategory, 'all'>>([
+  'portrait',
+  'full_body',
+  'seated',
+  'cafe',
+  'travel',
+  'couple',
+  'group',
+  'dynamic',
+]);
+
+/**
+ * Exports custom poses into a portable Pose Pack JSON string (vectors + #tags + steps[] + metadata),
+ * stripping device-local file:// URIs so packs can be shared cleanly between iPhones.
+ */
+export function serializePosePack(
+  poses: PoseTemplate[],
+  packName = 'ShotCoach AI Pose Pack',
+): string {
+  const portablePoses: PoseTemplate[] = poses.map((p) => ({
+    id: p.id,
+    name: p.name,
+    shortTip: p.shortTip,
+    category: p.category,
+    peopleCount: p.peopleCount,
+    personCount: p.personCount,
+    tags: mergeUniqueTags(p.tags),
+    steps: Array.isArray(p.steps)
+      ? p.steps.map((s) => String(s).trim()).filter(Boolean).slice(0, 5)
+      : undefined,
+    recommendedLens: p.recommendedLens,
+    recommendedAngle: p.recommendedAngle,
+    shapes: p.shapes ?? [],
+    isCustom: true,
+    imageAspect: p.imageAspect,
+    anglesShapes: p.anglesShapes,
+    formationShapes: p.formationShapes,
+    previewAnglesShapes: p.previewAnglesShapes,
+    previewFormationShapes: p.previewFormationShapes,
+    previewViewBoxW: p.previewViewBoxW,
+    previewViewBoxH: p.previewViewBoxH,
+    defaultRenderMode: p.defaultRenderMode === 'angles' || p.defaultRenderMode === 'formation'
+      ? p.defaultRenderMode
+      : 'angles',
+    createdAt: p.createdAt,
+  }));
+
+  const payload: PosePackPayload = {
+    schemaVersion: 1,
+    packName: packName.trim() || 'ShotCoach AI Pose Pack',
+    exportedAt: new Date().toISOString(),
+    poses: portablePoses,
+  };
+  return JSON.stringify(payload, null, 2);
+}
+
+/**
+ * Parses and validates a Pose Pack JSON string (accepts either a full PosePackPayload object
+ * or a raw PoseTemplate array). Preserves steps[], tags[], and vector shapes.
+ */
+export function parsePosePackJson(rawJson: string): PoseTemplate[] {
+  const trimmed = rawJson.trim();
+  if (!trimmed) {
+    throw new Error('Nội dung JSON trống. Vui lòng dán Pose Pack JSON hợp lệ.');
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    throw new Error('JSON không hợp lệ. Vui lòng kiểm tra dấu ngoặc hoặc dấu phẩy.');
+  }
+
+  const rawList: unknown[] | null = Array.isArray(parsed)
+    ? parsed
+    : parsed && typeof parsed === 'object' && Array.isArray((parsed as { poses?: unknown }).poses)
+      ? (parsed as { poses: unknown[] }).poses
+      : null;
+
+  if (!rawList || rawList.length === 0) {
+    throw new Error('Không tìm thấy danh sách "poses" trong gói JSON.');
+  }
+
+  const out: PoseTemplate[] = [];
+  rawList.forEach((entry, idx) => {
+    if (!entry || typeof entry !== 'object') return;
+    const obj = entry as Record<string, unknown>;
+    const rawName = typeof obj.name === 'string' ? obj.name.trim() : '';
+    if (!rawName) return;
+
+    const rawCat = String(obj.category ?? 'portrait') as Exclude<PoseCategory, 'all'>;
+    const category = VALID_PACK_CATEGORIES.has(rawCat) ? rawCat : 'portrait';
+    const rawId = typeof obj.id === 'string' && obj.id.trim() ? obj.id.trim() : '';
+    const id = rawId.startsWith('pose_custom_')
+      ? rawId
+      : `pose_custom_pack_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 5)}`;
+
+    const rawPersonCount =
+      typeof obj.personCount === 'number' && Number.isFinite(obj.personCount)
+        ? Math.max(0, Math.round(obj.personCount))
+        : 1;
+    const peopleCount =
+      typeof obj.peopleCount === 'string' && obj.peopleCount.trim()
+        ? obj.peopleCount.trim()
+        : rawPersonCount === 0
+          ? 'Mẫu ảnh'
+          : `${rawPersonCount} người`;
+
+    const tags = Array.isArray(obj.tags)
+      ? mergeUniqueTags(obj.tags.map((t) => String(t)))
+      : [];
+    const steps = Array.isArray(obj.steps)
+      ? obj.steps
+          .map((s) => String(s).trim())
+          .filter(Boolean)
+          .slice(0, 5)
+      : undefined;
+
+    const shapes = Array.isArray(obj.shapes) ? (obj.shapes as PoseJointPath[]) : [];
+    const anglesShapes = Array.isArray(obj.anglesShapes)
+      ? (obj.anglesShapes as PoseJointPath[])
+      : undefined;
+    const formationShapes = Array.isArray(obj.formationShapes)
+      ? (obj.formationShapes as PoseJointPath[])
+      : undefined;
+    const previewAnglesShapes = Array.isArray(obj.previewAnglesShapes)
+      ? (obj.previewAnglesShapes as PoseJointPath[])
+      : undefined;
+    const previewFormationShapes = Array.isArray(obj.previewFormationShapes)
+      ? (obj.previewFormationShapes as PoseJointPath[])
+      : undefined;
+
+    out.push({
+      id,
+      name: rawName,
+      shortTip:
+        typeof obj.shortTip === 'string' && obj.shortTip.trim()
+          ? obj.shortTip.trim()
+          : 'Căn theo khung và thả lỏng tự nhiên.',
+      category,
+      peopleCount,
+      personCount: rawPersonCount,
+      tags,
+      steps: steps && steps.length > 0 ? steps : undefined,
+      recommendedLens:
+        obj.recommendedLens === '0.5x' ||
+        obj.recommendedLens === '1x' ||
+        obj.recommendedLens === '2x' ||
+        obj.recommendedLens === '3x'
+          ? obj.recommendedLens
+          : '1x',
+      recommendedAngle:
+        obj.recommendedAngle === 'low_angle' ||
+        obj.recommendedAngle === 'eye_level' ||
+        obj.recommendedAngle === 'high_angle' ||
+        obj.recommendedAngle === 'top_down' ||
+        obj.recommendedAngle === 'over_shoulder'
+          ? obj.recommendedAngle
+          : 'eye_level',
+      shapes: shapes.length > 0 ? shapes : anglesShapes ?? formationShapes ?? [],
+      isCustom: true,
+      imageAspect:
+        typeof obj.imageAspect === 'number' && obj.imageAspect > 0.2
+          ? obj.imageAspect
+          : undefined,
+      anglesShapes,
+      formationShapes,
+      previewAnglesShapes,
+      previewFormationShapes,
+      previewViewBoxW:
+        typeof obj.previewViewBoxW === 'number' ? obj.previewViewBoxW : undefined,
+      previewViewBoxH:
+        typeof obj.previewViewBoxH === 'number' ? obj.previewViewBoxH : undefined,
+      defaultRenderMode:
+        obj.defaultRenderMode === 'formation' ? 'formation' : 'angles',
+      createdAt:
+        typeof obj.createdAt === 'string' ? obj.createdAt : new Date().toISOString(),
+    });
+  });
+
+  if (out.length === 0) {
+    throw new Error('Không có dáng hợp lệ nào trong Pose Pack JSON.');
+  }
+
+  return out;
+}
+
+export async function importPosePack(rawJson: string): Promise<{
+  importedCount: number;
+  poses: PoseTemplate[];
+}> {
+  const incoming = parsePosePackJson(rawJson);
+  const current = await loadCustomPoses();
+  const byId = new Map<string, PoseTemplate>();
+  for (const p of current) {
+    byId.set(p.id, p);
+  }
+  let importedCount = 0;
+  for (const p of incoming) {
+    if (!byId.has(p.id)) {
+      importedCount += 1;
+    }
+    byId.set(p.id, p);
+  }
+  const next = Array.from(byId.values());
+  await AsyncStorage.setItem(CUSTOM_POSES_KEY, JSON.stringify(next));
+
+  const incomingTags = incoming.flatMap((p) => p.tags ?? []);
+  if (incomingTags.length > 0) {
+    const existingTags = await loadPoseTags();
+    await savePoseTags(mergeUniqueTags(incomingTags, existingTags));
+  }
+
+  return { importedCount, poses: next };
+}

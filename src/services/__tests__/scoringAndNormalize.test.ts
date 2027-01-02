@@ -13,7 +13,12 @@ import {
   buildPoseCandidatesForAI,
   DEFAULT_SOFT_APP_KEY,
 } from '../aiCoach';
-import { mergeUniqueTags, normalizeTag } from '../customPoseStore';
+import {
+  mergeUniqueTags,
+  normalizeTag,
+  parsePosePackJson,
+  serializePosePack,
+} from '../customPoseStore';
 
 describe('computeWeightedScore & PhotographerProfile weights', () => {
   it('computes exact 0..100 score with equal 25/25/25/25 weights', () => {
@@ -195,5 +200,43 @@ describe('Normalization & Header Helpers', () => {
       maxCandidates: 15,
     });
     assert.equal(cafeProfileCandidates[0]?.id, 'pose_custom_aodai_cafe');
+  });
+
+  it('round-trips Pose Pack JSON preserving steps[], tags[], and stripping local file:// URIs', () => {
+    const samplePose: PoseTemplate = {
+      id: 'pose_custom_pack_demo',
+      name: 'Nghiêng vai cầm ly cafe',
+      shortTip: 'Xoay vai nhẹ 30 độ về phía cửa sổ.',
+      category: 'cafe',
+      peopleCount: '1 người',
+      personCount: 1,
+      tags: ['cafe', 'cầm ly', 'ngồi ghế'],
+      steps: [
+        'Ngồi lệch 30 độ hướng ra ánh sáng cửa sổ.',
+        'Một tay cầm ly ngang ngực, tay kia đặt nhẹ lên bàn.',
+        'Nghiêng đầu nhẹ và nhìn chếch khỏi ống kính.',
+      ],
+      recommendedLens: '2x',
+      recommendedAngle: 'eye_level',
+      shapes: [{ type: 'circle', cx: 50, cy: 36, r: 10 }],
+      isCustom: true,
+      demoUri: 'file:///var/mobile/Containers/Data/demo.jpg',
+      silhouetteUri: 'file:///var/mobile/Containers/Data/sil.png',
+    };
+
+    const json = serializePosePack([samplePose], 'Test Pack');
+    assert.ok(!json.includes('file:///'), 'Expected local file:// URIs to be stripped from portable Pose Pack');
+
+    const parsed = parsePosePackJson(json);
+    assert.equal(parsed.length, 1);
+    assert.equal(parsed[0].id, 'pose_custom_pack_demo');
+    assert.equal(parsed[0].name, 'Nghiêng vai cầm ly cafe');
+    assert.deepEqual(parsed[0].tags, ['cafe', 'cầm ly', 'ngồi ghế']);
+    assert.deepEqual(parsed[0].steps, samplePose.steps);
+    assert.equal(parsed[0].shapes.length, 1);
+    assert.equal(parsed[0].demoUri, undefined);
+
+    assert.throws(() => parsePosePackJson('{bad json'));
+    assert.throws(() => parsePosePackJson('{"poses": []}'));
   });
 });

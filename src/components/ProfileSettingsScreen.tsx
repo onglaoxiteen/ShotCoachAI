@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -34,6 +35,7 @@ interface ProfileSettingsScreenProps {
   tasteProfile: TasteProfile;
   draftCount: number;
   savedCount: number;
+  customPoseCount?: number;
   skillsVersion: string;
   skillsSource: 'remote' | 'cache' | 'default';
   syncingSkills?: boolean;
@@ -42,6 +44,8 @@ interface ProfileSettingsScreenProps {
   onUpdateSettings: (next: AppSettings) => void;
   onResetTaste: () => void;
   onClearSavedDrafts: () => void;
+  onExportPosePack?: () => void;
+  onImportPosePack?: (rawJson: string) => Promise<void>;
 }
 
 const GRID_OPTIONS: { id: GridMode; label: string }[] = [
@@ -56,6 +60,7 @@ export const ProfileSettingsScreen: React.FC<ProfileSettingsScreenProps> = ({
   tasteProfile,
   draftCount,
   savedCount,
+  customPoseCount = 0,
   skillsVersion,
   skillsSource,
   syncingSkills,
@@ -64,10 +69,15 @@ export const ProfileSettingsScreen: React.FC<ProfileSettingsScreenProps> = ({
   onUpdateSettings,
   onResetTaste,
   onClearSavedDrafts,
+  onExportPosePack,
+  onImportPosePack,
 }) => {
   const [proxyInput, setProxyInput] = useState(settings.proxyUrl);
   const [checking, setChecking] = useState(false);
   const [healthNote, setHealthNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [showImportModal, setShowImportModal] = useState(false);
+  const [importJsonText, setImportJsonText] = useState('');
+  const [importingPack, setImportingPack] = useState(false);
 
   useEffect(() => {
     setProxyInput(settings.proxyUrl);
@@ -457,6 +467,110 @@ export const ProfileSettingsScreen: React.FC<ProfileSettingsScreenProps> = ({
           </Pressable>
         </View>
 
+        {(onExportPosePack || onImportPosePack) && (
+          <>
+            <Text style={styles.sectionLabel}>Gói khung dáng (Pose Pack .json)</Text>
+            <View style={styles.groupCard}>
+              <View style={styles.row}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.rowTitle}>Dáng tự lưu trên máy</Text>
+                  <Text style={styles.rowSub}>
+                    {customPoseCount} dáng · Xuất/nhập kèm vector ANE, #tag & 3 bước hướng dẫn
+                  </Text>
+                </View>
+              </View>
+              <View style={styles.sep} />
+              <View style={[styles.row, { gap: 10 }]}>
+                {onExportPosePack && (
+                  <Pressable
+                    style={[styles.packBtn, customPoseCount === 0 && { opacity: 0.45 }]}
+                    disabled={customPoseCount === 0}
+                    onPress={onExportPosePack}
+                  >
+                    <Ionicons name="share-outline" size={15} color="#111114" />
+                    <Text style={styles.packBtnText}>Xuất JSON</Text>
+                  </Pressable>
+                )}
+                {onImportPosePack && (
+                  <Pressable
+                    style={[styles.packBtn, styles.packBtnSecondary]}
+                    onPress={() => {
+                      setImportJsonText('');
+                      setShowImportModal(true);
+                    }}
+                  >
+                    <Ionicons name="download-outline" size={15} color="#5EEAD4" />
+                    <Text style={[styles.packBtnText, { color: '#5EEAD4' }]}>Nhập JSON</Text>
+                  </Pressable>
+                )}
+              </View>
+            </View>
+          </>
+        )}
+
+        <Modal
+          visible={showImportModal}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setShowImportModal(false)}
+        >
+          <View style={styles.modalBackdrop}>
+            <View style={styles.modalCard}>
+              <View style={styles.modalHeader}>
+                <Text style={styles.modalTitle}>Nhập Pose Pack (.json)</Text>
+                <Pressable onPress={() => setShowImportModal(false)}>
+                  <Ionicons name="close" size={20} color="rgba(255,255,255,0.65)" />
+                </Pressable>
+              </View>
+              <Text style={styles.rowSub}>
+                Dán nội dung file Pose Pack JSON (gồm vector, #tag và steps[]) để thêm vào thư viện dáng.
+              </Text>
+              <TextInput
+                value={importJsonText}
+                onChangeText={setImportJsonText}
+                placeholder='{"schemaVersion": 1, "poses": [...]}'
+                placeholderTextColor="rgba(255,255,255,0.32)"
+                multiline
+                autoCapitalize="none"
+                autoCorrect={false}
+                style={styles.jsonInput}
+              />
+              <View style={styles.modalActions}>
+                <Pressable
+                  style={[styles.packBtn, styles.packBtnSecondary, { flex: 1 }]}
+                  onPress={() => setShowImportModal(false)}
+                >
+                  <Text style={[styles.packBtnText, { color: '#E4E4E7' }]}>Huỷ</Text>
+                </Pressable>
+                <Pressable
+                  style={[styles.packBtn, { flex: 1 }, importingPack && { opacity: 0.6 }]}
+                  disabled={importingPack}
+                  onPress={async () => {
+                    if (!onImportPosePack) return;
+                    setImportingPack(true);
+                    try {
+                      await onImportPosePack(importJsonText);
+                      setShowImportModal(false);
+                      setImportJsonText('');
+                    } catch (err) {
+                      const msg = err instanceof Error ? err.message : 'Không nhập được Pose Pack.';
+                      Alert.alert('Lỗi nhập Pose Pack', msg);
+                    } finally {
+                      setImportingPack(false);
+                    }
+                  }}
+                >
+                  {importingPack ? (
+                    <ActivityIndicator size="small" color="#111114" />
+                  ) : (
+                    <Text style={styles.packBtnText}>Nhập gói dáng</Text>
+                  )}
+                </Pressable>
+              </View>
+            </View>
+          </View>
+        </Modal>
+
         {/* Section: Thông tin */}
         <Text style={styles.sectionLabel}>Thông tin</Text>
         <View style={styles.groupCard}>
@@ -718,5 +832,66 @@ const styles = StyleSheet.create({
     color: 'rgba(255,255,255,0.68)',
     fontSize: 12.5,
     lineHeight: 18,
+  },
+  packBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    borderRadius: 10,
+    backgroundColor: '#F5C451',
+  },
+  packBtnSecondary: {
+    backgroundColor: 'rgba(94,234,212,0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(94,234,212,0.42)',
+  },
+  packBtnText: {
+    color: '#111114',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.72)',
+    justifyContent: 'center',
+    paddingHorizontal: 20,
+  },
+  modalCard: {
+    backgroundColor: '#16161B',
+    borderRadius: 18,
+    padding: 16,
+    gap: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.12)',
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  modalTitle: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  jsonInput: {
+    minHeight: 150,
+    maxHeight: 240,
+    borderRadius: 12,
+    padding: 12,
+    backgroundColor: '#0D0D11',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.14)',
+    color: '#F4F4F5',
+    fontSize: 12,
+    textAlignVertical: 'top',
+  },
+  modalActions: {
+    flexDirection: 'row',
+    gap: 10,
   },
 });

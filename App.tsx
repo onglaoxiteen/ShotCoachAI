@@ -13,6 +13,7 @@ import {
   StyleSheet,
   Text,
   View,
+  Share,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -77,6 +78,7 @@ import { getPoseById } from './src/data/poseCatalog';
 import {
   deleteCustomPose,
   getAvailableRenderModes,
+  importPosePack,
   loadCustomPoses,
   loadFavoritePoseIds,
   loadPoseTags,
@@ -85,6 +87,7 @@ import {
   resolveEffectiveRenderMode,
   saveCustomPose,
   saveFavoritePoseIds,
+  serializePosePack,
 } from './src/services/customPoseStore';
 import { useCameraSensors } from './src/hooks/useCameraSensors';
 import { useHandsFreeCapture } from './src/hooks/useHandsFreeCapture';
@@ -1804,6 +1807,24 @@ function ShotCoachMainApp() {
             resetTasteCounts(tasteProfile).then(setTasteProfile);
           }}
           onClearSavedDrafts={handleClearSavedDrafts}
+          customPoseCount={customPoses.length}
+          onExportPosePack={() => {
+            if (customPoses.length === 0) return;
+            const json = serializePosePack(customPoses, 'ShotCoach AI Pose Pack');
+            Share.share({
+              title: 'ShotCoach AI Pose Pack (.json)',
+              message: json,
+            }).catch(() => {});
+          }}
+          onImportPosePack={async (rawJson) => {
+            const { importedCount, poses } = await importPosePack(rawJson);
+            setCustomPoses(poses);
+            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+            Alert.alert(
+              'Đã nhập Pose Pack',
+              `Đã thêm mới ${importedCount} dáng (tổng cộng ${poses.length} dáng tự lưu trên máy).`,
+            );
+          }}
         />
       )}
 
