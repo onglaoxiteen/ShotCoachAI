@@ -996,6 +996,12 @@ export async function analyzeReferencePhotoRecipe(params: {
       steps: Array.isArray(data.steps)
         ? data.steps.map((s) => String(s).trim()).filter(Boolean).slice(0, 3)
         : undefined,
+      tags: Array.isArray(data.tags)
+        ? data.tags
+            .map((t) => String(t).replace(/^#+/, '').trim())
+            .filter(Boolean)
+            .slice(0, 6)
+        : undefined,
       filterLabel:
         typeof data.filterLabel === 'string' && data.filterLabel.trim()
           ? data.filterLabel.trim()

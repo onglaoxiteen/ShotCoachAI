@@ -275,6 +275,7 @@ export interface ReferenceRecipeResult {
   lightingTip: string;
   poseTip: string;
   steps?: string[];
+  tags?: string[];
   filterLabel: string;
   filterParams: {
     warmth: number;

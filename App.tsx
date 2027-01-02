@@ -806,7 +806,7 @@ function ShotCoachMainApp() {
           previewViewBoxW: extracted.previewViewBoxW,
           previewViewBoxH: extracted.previewViewBoxH,
           defaultRenderMode: extracted.recommendedMode,
-          tags: ['ảnh mẫu'],
+          tags: mergeUniqueTags(cloudRecipe.tags, ['ảnh mẫu']),
           steps: cloudRecipe.steps,
         });
         setCustomPoses((prev) => [savedPose, ...prev]);

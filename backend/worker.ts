@@ -1367,8 +1367,9 @@ Quy tắc:
 7. lightingTip: 1 câu ngắn hướng dẫn chọn ánh sáng giống ảnh mẫu (<= 16 chữ).
 8. poseTip: 1 câu ngắn hướng dẫn tạo dáng giống ảnh mẫu (<= 16 chữ).
 9. steps: ĐÚNG 3 bước ngắn gọn tạo dáng theo ảnh mẫu (mỗi bước <= 16 chữ: Bước 1 Thân/Chân, Bước 2 Tay/Đạo cụ, Bước 3 Góc mặt/Ánh nhìn).
-10. filterLabel: Tên tông màu tham chiếu (2–4 chữ, vd: "Ấm film nhẹ", "Hàn Quốc dịu").
-11. filterParams: { warmth (-0.3..0.3), exposure (-0.25..0.25), contrast (0.85..1.25), saturation (0.75..1.25), fade (0..0.18), tint (-0.12..0.12) }.`;
+10. tags: 3 đến 5 thẻ tag tiếng Việt viết thường, không dấu # (vd: ["áo dài", "sen", "ngồi bậc thang", "nắng dịu"]).
+11. filterLabel: Tên tông màu tham chiếu (2–4 chữ, vd: "Ấm film nhẹ", "Hàn Quốc dịu").
+12. filterParams: { warmth (-0.3..0.3), exposure (-0.25..0.25), contrast (0.85..1.25), saturation (0.75..1.25), fade (0..0.18), tint (-0.12..0.12) }.`;
 
       const refSchema = {
         type: 'OBJECT',
@@ -1382,6 +1383,7 @@ Quy tắc:
           'lightingTip',
           'poseTip',
           'steps',
+          'tags',
           'filterLabel',
           'filterParams',
         ],
@@ -1407,6 +1409,12 @@ Quy tắc:
             type: 'ARRAY',
             minItems: 3,
             maxItems: 3,
+            items: { type: 'STRING' },
+          },
+          tags: {
+            type: 'ARRAY',
+            minItems: 2,
+            maxItems: 6,
             items: { type: 'STRING' },
           },
           filterLabel: { type: 'STRING' },
@@ -1511,6 +1519,12 @@ Quy tắc:
             poseTip: typeof parsed.poseTip === 'string' ? parsed.poseTip.trim() : '',
             steps: Array.isArray(parsed.steps)
               ? parsed.steps.map((s) => String(s).trim()).filter(Boolean).slice(0, 3)
+              : [],
+            tags: Array.isArray(parsed.tags)
+              ? parsed.tags
+                  .map((t) => String(t).replace(/^#+/, '').trim())
+                  .filter(Boolean)
+                  .slice(0, 6)
               : [],
             filterLabel: typeof parsed.filterLabel === 'string' ? parsed.filterLabel.trim() : 'Tông ảnh mẫu',
             filterParams: {
