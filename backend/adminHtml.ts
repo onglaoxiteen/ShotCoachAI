@@ -75,6 +75,14 @@ export function renderAdminHtml(): string {
     padding: 8px 10px; border-radius: 10px; background: rgba(255,255,255,0.03); margin-bottom: 6px;
     font-size: 12.5px;
   }
+  .tabs { display: flex; gap: 8px; margin-bottom: 14px; }
+  .tab-btn { background: rgba(255,255,255,0.05); color: var(--muted); border: 1px solid var(--border); }
+  .tab-btn.active { background: var(--gold); color: #111114; border-color: var(--gold); }
+  .pill { display: inline-block; font-size: 10.5px; font-weight: 700; padding: 2px 7px; border-radius: 999px; margin-right: 4px; }
+  .pill-public { background: rgba(52,211,153,0.16); color: var(--green); }
+  .pill-vip { background: rgba(245,196,81,0.18); color: var(--gold); }
+  .pill-hidden { background: rgba(251,113,133,0.16); color: var(--red); }
+  .pose-thumb { width: 42px; height: 54px; border-radius: 8px; object-fit: cover; background: rgba(255,255,255,0.06); flex-shrink: 0; }
   .hidden { display: none; }
 </style>
 </head>
@@ -103,6 +111,12 @@ export function renderAdminHtml(): string {
   </div>
 
   <div id="appBox" class="hidden">
+    <div class="tabs">
+      <button id="tabSkillsBtn" class="tab-btn active" onclick="switchAdminTab('skills')">Skills &amp; Hồ sơ AI (KV)</button>
+      <button id="tabPosesBtn" class="tab-btn" onclick="switchAdminTab('poses')">Quản lý Pose &amp; Phân quyền (D1 + R2)</button>
+    </div>
+
+    <div id="skillsTabPane">
     <div class="card">
       <div class="row" style="justify-content:space-between;margin-bottom:10px;">
         <strong>Cấu hình chung (Global Rubric & Xu hướng)</strong>
@@ -246,6 +260,158 @@ export function renderAdminHtml(): string {
       </div>
       <div id="historyList" class="sub">Chưa có lịch sử lưu trên KV.</div>
     </div>
+    </div> <!-- /skillsTabPane -->
+
+    <div id="posesTabPane" class="hidden">
+      <div class="card">
+        <div class="row" style="justify-content:space-between;margin-bottom:10px;">
+          <div>
+            <strong>Kho Pose Cloud (Cloudflare D1 + R2)</strong>
+            <div class="sub" id="poseInfraStatus">Đang kiểm tra kết nối D1 / R2...</div>
+          </div>
+          <div class="row">
+            <button onclick="loadAdminPoses()">Tải lại</button>
+            <button class="primary" onclick="startNewPose()">+ Thêm Pose mới</button>
+          </div>
+        </div>
+        <div class="grid2" style="margin-bottom:8px;">
+          <input id="poseSearch" placeholder="Tìm theo tên hoặc #tag..." oninput="renderPoseList()" />
+          <div class="row" style="gap:6px;">
+            <select id="poseFilterAccess" onchange="renderPoseList()" style="flex:1;padding:8px 10px;border-radius:10px;border:1px solid var(--border);background:rgba(0,0,0,0.28);color:var(--text);">
+              <option value="all">Mọi quyền</option>
+              <option value="public">Công khai (public)</option>
+              <option value="vip">VIP (vip)</option>
+              <option value="hidden">Ẩn (hidden)</option>
+            </select>
+            <select id="poseFilterCat" onchange="renderPoseList()" style="flex:1;padding:8px 10px;border-radius:10px;border:1px solid var(--border);background:rgba(0,0,0,0.28);color:var(--text);">
+              <option value="all">Mọi nhóm</option>
+              <option value="portrait">portrait</option>
+              <option value="full_body">full_body</option>
+              <option value="seated">seated</option>
+              <option value="cafe">cafe</option>
+              <option value="travel">travel</option>
+              <option value="couple">couple</option>
+              <option value="group">group</option>
+              <option value="dynamic">dynamic</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <div class="cols">
+        <div class="card">
+          <strong style="display:block;margin-bottom:10px;">Danh sách Pose (<span id="poseCount">0</span>)</strong>
+          <div id="poseList" class="sub">Chưa có dữ liệu.</div>
+        </div>
+
+        <div class="card">
+          <div class="row" style="justify-content:space-between;margin-bottom:10px;">
+            <strong id="poseEditorTitle">Thêm Pose mới</strong>
+            <div class="row">
+              <button id="aiGuideBtn" class="teal" onclick="generatePoseGuideAdmin()">✨ AI Tạo hướng dẫn &amp; Tag</button>
+              <button id="deletePoseBtn" class="danger hidden" onclick="deleteActivePose()">Xoá Pose</button>
+              <button class="primary" onclick="saveActivePose()">Lưu lên D1</button>
+            </div>
+          </div>
+
+          <div class="grid2" style="margin-bottom:8px;">
+            <div><label>ID (tự sinh nếu bỏ trống)</label><input id="pf_id" placeholder="vd: pose_cloud_cafe_01" /></div>
+            <div><label>Tên dáng *</label><input id="pf_name" placeholder="vd: Ngồi cafe cầm ly nghiêng vai" /></div>
+          </div>
+
+          <div class="grid2" style="margin-bottom:8px;">
+            <div>
+              <label>Phân quyền truy cập (access_level)</label>
+              <select id="pf_accessLevel" style="width:100%;padding:9px 11px;border-radius:10px;border:1px solid var(--border);background:rgba(0,0,0,0.28);color:var(--text);">
+                <option value="public">Công khai (public — mọi máy)</option>
+                <option value="vip">VIP (vip — chỉ hiện khi mở quyền)</option>
+                <option value="hidden">Ẩn (hidden — chỉ Admin thấy)</option>
+              </select>
+            </div>
+            <div class="grid2" style="gap:8px;">
+              <div>
+                <label>Trạng thái</label>
+                <select id="pf_isActive" style="width:100%;padding:9px 11px;border-radius:10px;border:1px solid var(--border);background:rgba(0,0,0,0.28);color:var(--text);">
+                  <option value="1">Bật (Hiển thị)</option>
+                  <option value="0">Tắt (Tạm ẩn)</option>
+                </select>
+              </div>
+              <div>
+                <label>Thứ tự</label>
+                <input id="pf_sortOrder" type="number" value="100" />
+              </div>
+            </div>
+          </div>
+
+          <div class="grid2" style="margin-bottom:8px;">
+            <div>
+              <label>Nhóm dáng (category)</label>
+              <select id="pf_category" style="width:100%;padding:9px 11px;border-radius:10px;border:1px solid var(--border);background:rgba(0,0,0,0.28);color:var(--text);">
+                <option value="portrait">portrait</option>
+                <option value="full_body">full_body</option>
+                <option value="seated">seated</option>
+                <option value="cafe">cafe</option>
+                <option value="travel">travel</option>
+                <option value="couple">couple</option>
+                <option value="group">group</option>
+                <option value="dynamic">dynamic</option>
+              </select>
+            </div>
+            <div class="grid2" style="gap:8px;">
+              <div><label>Số người</label><input id="pf_personCount" type="number" min="0" max="12" value="1" /></div>
+              <div>
+                <label>Ống kính</label>
+                <select id="pf_lens" style="width:100%;padding:9px 11px;border-radius:10px;border:1px solid var(--border);background:rgba(0,0,0,0.28);color:var(--text);">
+                  <option value="0.5x">0.5x</option>
+                  <option value="1x">1x</option>
+                  <option value="2x">2x</option>
+                  <option value="3x">3x</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <div style="margin-bottom:8px;">
+            <label>Tags (cách nhau dấu phẩy, không cần #)</label>
+            <input id="pf_tags" placeholder="vd: cafe, cầm ly, ngồi ghế, nắng xiên" />
+          </div>
+          <div style="margin-bottom:8px;">
+            <label>Mẹo ngắn (shortTip)</label>
+            <input id="pf_shortTip" placeholder="vd: Xoay vai nhẹ 30 độ về phía cửa sổ." />
+          </div>
+
+          <div style="margin-bottom:8px;">
+            <label>3 bước tạo dáng (steps[] — mỗi dòng 1 bước)</label>
+            <input id="pf_step1" placeholder="Bước 1: Thân / Chân / Góc vai" style="margin-bottom:5px;" />
+            <input id="pf_step2" placeholder="Bước 2: Tay / Đạo cụ" style="margin-bottom:5px;" />
+            <input id="pf_step3" placeholder="Bước 3: Góc mặt / Ánh nhìn" />
+          </div>
+
+          <div style="margin-bottom:8px;">
+            <label>Ảnh trên Cloudflare R2 (demo / silhouette / sketch)</label>
+            <div class="row" style="gap:8px;margin-top:4px;">
+              <input id="pf_demoFile" type="file" accept="image/*" style="display:none;" onchange="uploadPoseAsset('demo', event)" />
+              <input id="pf_silFile" type="file" accept="image/png,image/*" style="display:none;" onchange="uploadPoseAsset('silhouette', event)" />
+              <input id="pf_sketchFile" type="file" accept="image/png,image/*" style="display:none;" onchange="uploadPoseAsset('sketch', event)" />
+              <button onclick="document.getElementById('pf_demoFile').click()">Tải ảnh Demo</button>
+              <button onclick="document.getElementById('pf_silFile').click()">Tải Viền dáng</button>
+              <button onclick="document.getElementById('pf_sketchFile').click()">Tải Sketch</button>
+            </div>
+            <div class="row" style="gap:10px;margin-top:6px;">
+              <img id="pf_demoPreview" class="pose-thumb hidden" />
+              <span id="pf_assetStatus" class="sub">Chưa chọn ảnh mới.</span>
+            </div>
+          </div>
+
+          <div>
+            <label>Vector khung xương JSON (shapes — tuỳ chọn hoặc dán từ Pose Pack)</label>
+            <textarea id="pf_shapesJson" style="min-height:80px;font-family:monospace;font-size:11.5px;" placeholder='[{"type":"circle","cx":50,"cy":36,"r":10}]'></textarea>
+          </div>
+
+          <div id="poseSaveStatus" class="status"></div>
+        </div>
+      </div>
+    </div> <!-- /posesTabPane -->
   </div>
 </div>
 
@@ -517,6 +683,284 @@ async function rollback(version) {
     setStatus('ok', 'Đã khôi phục về v' + version + '!');
     await loadAdminData();
   } catch (e) { setStatus('err', 'Rollback lỗi: ' + e.message); }
+}
+
+// -------------------------------------------------------------------------
+// Cloud Pose Manager (D1 + R2)
+// -------------------------------------------------------------------------
+let adminPoses = [];
+let editingPoseId = null;
+let pendingAssetKeys = { demoKey: null, silhouetteKey: null, sketchKey: null };
+let pendingDemoBase64 = null;
+let pendingDemoMime = 'image/jpeg';
+
+function switchAdminTab(tab) {
+  const isPoses = tab === 'poses';
+  document.getElementById('skillsTabPane').classList.toggle('hidden', isPoses);
+  document.getElementById('posesTabPane').classList.toggle('hidden', !isPoses);
+  document.getElementById('tabSkillsBtn').classList.toggle('active', !isPoses);
+  document.getElementById('tabPosesBtn').classList.toggle('active', isPoses);
+  if (isPoses) loadAdminPoses();
+}
+
+function setPoseStatus(cls, msg) {
+  const el = document.getElementById('poseSaveStatus');
+  el.className = 'status ' + cls;
+  el.textContent = msg;
+}
+
+async function loadAdminPoses() {
+  try {
+    const data = await api('/v1/admin/poses');
+    adminPoses = Array.isArray(data.poses) ? data.poses : [];
+    const infra = document.getElementById('poseInfraStatus');
+    infra.textContent =
+      'D1: ' + (data.d1Connected ? 'Đã kết nối ✓' : 'Chưa gắn POSES_DB') +
+      ' · R2: ' + (data.r2Connected ? 'Đã kết nối ✓' : 'Chưa gắn POSES_R2');
+    renderPoseList();
+  } catch (e) {
+    setPoseStatus('err', 'Lỗi tải Pose: ' + e.message);
+  }
+}
+
+function renderPoseList() {
+  const q = (document.getElementById('poseSearch').value || '').trim().toLowerCase();
+  const fAccess = document.getElementById('poseFilterAccess').value;
+  const fCat = document.getElementById('poseFilterCat').value;
+
+  const filtered = adminPoses.filter(p => {
+    if (fAccess !== 'all' && p.accessLevel !== fAccess) return false;
+    if (fCat !== 'all' && p.category !== fCat) return false;
+    if (q) {
+      const hay = ((p.name || '') + ' ' + (p.tags || []).join(' ')).toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  document.getElementById('poseCount').textContent = String(filtered.length);
+  const box = document.getElementById('poseList');
+  if (!filtered.length) {
+    box.innerHTML = '<div class="sub">Chưa có Pose nào khớp bộ lọc.</div>';
+    return;
+  }
+
+  box.innerHTML = filtered.map(p => {
+    const accessClass = p.accessLevel === 'vip' ? 'pill-vip' : p.accessLevel === 'hidden' ? 'pill-hidden' : 'pill-public';
+    const accessLabel = p.accessLevel === 'vip' ? 'VIP' : p.accessLevel === 'hidden' ? 'Ẩn' : 'Công khai';
+    const offLabel = p.isActive ? '' : '<span class="pill pill-hidden">Tắt</span>';
+    const thumb = p.demoUri ? \`<img class="pose-thumb" src="\${p.demoUri}" />\` : '<div class="pose-thumb"></div>';
+    const activeCls = editingPoseId === p.id ? ' active' : '';
+    return \`
+      <div class="prof-item\${activeCls}" onclick="selectPose('\${p.id}')">
+        \${thumb}
+        <div style="flex:1;min-width:0;">
+          <div class="prof-name">\${p.name}</div>
+          <div class="prof-role">\${p.category} · \${p.peopleCount || '1 người'} · #\${(p.tags || []).slice(0,3).join(' #')}</div>
+          <div style="margin-top:4px;"><span class="pill \${accessClass}">\${accessLabel}</span>\${offLabel}</div>
+        </div>
+      </div>
+    \`;
+  }).join('');
+}
+
+function startNewPose() {
+  editingPoseId = null;
+  pendingAssetKeys = { demoKey: null, silhouetteKey: null, sketchKey: null };
+  pendingDemoBase64 = null;
+  document.getElementById('poseEditorTitle').textContent = 'Thêm Pose mới';
+  document.getElementById('deletePoseBtn').classList.add('hidden');
+  document.getElementById('pf_id').value = '';
+  document.getElementById('pf_id').disabled = false;
+  document.getElementById('pf_name').value = '';
+  document.getElementById('pf_accessLevel').value = 'public';
+  document.getElementById('pf_isActive').value = '1';
+  document.getElementById('pf_sortOrder').value = '100';
+  document.getElementById('pf_category').value = 'portrait';
+  document.getElementById('pf_personCount').value = '1';
+  document.getElementById('pf_lens').value = '1x';
+  document.getElementById('pf_tags').value = '';
+  document.getElementById('pf_shortTip').value = '';
+  document.getElementById('pf_step1').value = '';
+  document.getElementById('pf_step2').value = '';
+  document.getElementById('pf_step3').value = '';
+  document.getElementById('pf_shapesJson').value = '[]';
+  document.getElementById('pf_demoPreview').classList.add('hidden');
+  document.getElementById('pf_assetStatus').textContent = 'Chưa chọn ảnh mới.';
+  setPoseStatus('', '');
+  renderPoseList();
+}
+
+function selectPose(id) {
+  const p = adminPoses.find(x => x.id === id);
+  if (!p) return;
+  editingPoseId = p.id;
+  pendingAssetKeys = { demoKey: p.demoKey || null, silhouetteKey: p.silhouetteKey || null, sketchKey: p.sketchKey || null };
+  pendingDemoBase64 = null;
+  document.getElementById('poseEditorTitle').textContent = 'Chỉnh sửa: ' + p.name;
+  document.getElementById('deletePoseBtn').classList.remove('hidden');
+  document.getElementById('pf_id').value = p.id;
+  document.getElementById('pf_id').disabled = true;
+  document.getElementById('pf_name').value = p.name || '';
+  document.getElementById('pf_accessLevel').value = p.accessLevel || 'public';
+  document.getElementById('pf_isActive').value = p.isActive ? '1' : '0';
+  document.getElementById('pf_sortOrder').value = String(p.sortOrder ?? 100);
+  document.getElementById('pf_category').value = p.category || 'portrait';
+  document.getElementById('pf_personCount').value = String(p.personCount ?? 1);
+  document.getElementById('pf_lens').value = p.recommendedLens || '1x';
+  document.getElementById('pf_tags').value = (p.tags || []).join(', ');
+  document.getElementById('pf_shortTip').value = p.shortTip || '';
+  const st = p.steps || [];
+  document.getElementById('pf_step1').value = st[0] || '';
+  document.getElementById('pf_step2').value = st[1] || '';
+  document.getElementById('pf_step3').value = st[2] || '';
+  document.getElementById('pf_shapesJson').value = JSON.stringify(p.shapes || [], null, 2);
+  const prev = document.getElementById('pf_demoPreview');
+  if (p.demoUri) {
+    prev.src = p.demoUri;
+    prev.classList.remove('hidden');
+  } else {
+    prev.classList.add('hidden');
+  }
+  document.getElementById('pf_assetStatus').textContent =
+    'Demo: ' + (p.demoKey ? '✓' : '—') + ' · Viền: ' + (p.silhouetteKey ? '✓' : '—') + ' · Sketch: ' + (p.sketchKey ? '✓' : '—');
+  setPoseStatus('', '');
+  renderPoseList();
+}
+
+async function uploadPoseAsset(kind, event) {
+  const file = event.target.files && event.target.files[0];
+  event.target.value = '';
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = async () => {
+    const dataUrl = String(reader.result || '');
+    const mimeType = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
+    const base64 = dataUrl.replace(/^data:[^;]+;base64,/, '');
+    if (kind === 'demo') {
+      pendingDemoBase64 = base64;
+      pendingDemoMime = mimeType;
+      const prev = document.getElementById('pf_demoPreview');
+      prev.src = dataUrl;
+      prev.classList.remove('hidden');
+    }
+    try {
+      setPoseStatus('', 'Đang tải ảnh ' + kind + ' lên R2...');
+      const res = await api('/v1/admin/poses/upload', {
+        method: 'POST',
+        body: JSON.stringify({
+          image_base64: base64,
+          mime_type: mimeType,
+          kind,
+          pose_id: document.getElementById('pf_id').value.trim() || editingPoseId || undefined,
+        }),
+      });
+      if (kind === 'demo') pendingAssetKeys.demoKey = res.key;
+      if (kind === 'silhouette') pendingAssetKeys.silhouetteKey = res.key;
+      if (kind === 'sketch') pendingAssetKeys.sketchKey = res.key;
+      document.getElementById('pf_assetStatus').textContent = 'Đã tải ' + kind + ' lên R2 ✓';
+      setPoseStatus('ok', 'Upload R2 thành công: ' + res.key);
+    } catch (e) {
+      setPoseStatus('err', 'Upload R2 lỗi: ' + e.message);
+    }
+  };
+  reader.readAsDataURL(file);
+}
+
+async function generatePoseGuideAdmin() {
+  if (!pendingDemoBase64) {
+    setPoseStatus('err', 'Vui lòng chọn "Tải ảnh Demo" trước để AI phân tích.');
+    return;
+  }
+  const btn = document.getElementById('aiGuideBtn');
+  btn.disabled = true;
+  setPoseStatus('', 'Đang gọi Gemini Flash tạo tên, #tag & 3 bước...');
+  try {
+    const res = await fetch('/v1/pose-guide', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-app-key': 'shotcoach-ios-v1' },
+      body: JSON.stringify({
+        image_base64: pendingDemoBase64,
+        mime_type: pendingDemoMime,
+        person_count: Number(document.getElementById('pf_personCount').value || 1),
+        suggested_category: document.getElementById('pf_category').value,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+    if (data.suggestedName) document.getElementById('pf_name').value = data.suggestedName;
+    if (data.category) document.getElementById('pf_category').value = data.category;
+    if (Array.isArray(data.tags)) document.getElementById('pf_tags').value = data.tags.join(', ');
+    if (data.shortTip) document.getElementById('pf_shortTip').value = data.shortTip;
+    const st = data.steps || [];
+    document.getElementById('pf_step1').value = st[0] || '';
+    document.getElementById('pf_step2').value = st[1] || '';
+    document.getElementById('pf_step3').value = st[2] || '';
+    setPoseStatus('ok', 'AI đã điền xong hướng dẫn (' + (data.model_used || 'Gemini Flash') + '). Nhớ bấm "Lưu lên D1"!');
+  } catch (e) {
+    setPoseStatus('err', 'AI tạo hướng dẫn lỗi: ' + e.message);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function saveActivePose() {
+  const name = document.getElementById('pf_name').value.trim();
+  if (!name) { setPoseStatus('err', 'Tên dáng là bắt buộc.'); return; }
+  let shapes = [];
+  const rawShapes = document.getElementById('pf_shapesJson').value.trim();
+  if (rawShapes) {
+    try { shapes = JSON.parse(rawShapes); } catch { setPoseStatus('err', 'Vector shapes JSON không hợp lệ.'); return; }
+  }
+  const steps = [
+    document.getElementById('pf_step1').value.trim(),
+    document.getElementById('pf_step2').value.trim(),
+    document.getElementById('pf_step3').value.trim(),
+  ].filter(Boolean);
+  const tags = document.getElementById('pf_tags').value
+    .split(',').map(s => s.replace(/^#+/, '').trim()).filter(Boolean);
+
+  const payload = {
+    id: editingPoseId || document.getElementById('pf_id').value.trim() || undefined,
+    name,
+    shortTip: document.getElementById('pf_shortTip').value.trim(),
+    category: document.getElementById('pf_category').value,
+    personCount: Number(document.getElementById('pf_personCount').value || 1),
+    recommendedLens: document.getElementById('pf_lens').value,
+    tags,
+    steps,
+    shapes,
+    accessLevel: document.getElementById('pf_accessLevel').value,
+    isActive: document.getElementById('pf_isActive').value === '1',
+    sortOrder: Number(document.getElementById('pf_sortOrder').value || 100),
+    demoKey: pendingAssetKeys.demoKey,
+    silhouetteKey: pendingAssetKeys.silhouetteKey,
+    sketchKey: pendingAssetKeys.sketchKey,
+  };
+
+  try {
+    setPoseStatus('', 'Đang lưu Pose lên Cloudflare D1...');
+    const res = await api('/v1/admin/poses', { method: 'POST', body: JSON.stringify(payload) });
+    setPoseStatus('ok', 'Đã lưu Pose "' + (res.pose?.name || name) + '" lên D1!');
+    editingPoseId = res.pose?.id || editingPoseId;
+    await loadAdminPoses();
+    if (editingPoseId) selectPose(editingPoseId);
+  } catch (e) {
+    setPoseStatus('err', 'Lưu lỗi: ' + e.message);
+  }
+}
+
+async function deleteActivePose() {
+  if (!editingPoseId) return;
+  if (!confirm('Xoá vĩnh viễn Pose "' + editingPoseId + '" khỏi D1 và R2?')) return;
+  try {
+    await api('/v1/admin/poses/' + encodeURIComponent(editingPoseId), { method: 'DELETE' });
+    startNewPose();
+    setPoseStatus('ok', 'Đã xoá Pose khỏi D1 & R2.');
+    await loadAdminPoses();
+  } catch (e) {
+    setPoseStatus('err', 'Xoá lỗi: ' + e.message);
+  }
 }
 
 if (token) login();
