@@ -87,7 +87,7 @@ import {
   resolveEffectiveRenderMode,
   saveCustomPose,
   saveFavoritePoseIds,
-  serializePosePack,
+  serializePosePackWithAssets,
 } from './src/services/customPoseStore';
 import { useCameraSensors } from './src/hooks/useCameraSensors';
 import { useHandsFreeCapture } from './src/hooks/useHandsFreeCapture';
@@ -106,6 +106,7 @@ import {
 } from './src/services/draftStore';
 import { loadCachedSkills, syncRemoteSkills } from './src/services/skillsSync';
 import {
+  hasSyncedRemotePoses,
   loadCachedRemotePoses,
   RemotePoseTemplate,
   syncRemotePoses,
@@ -293,14 +294,17 @@ function ShotCoachMainApp() {
   );
 
   const handleSyncSkills = useCallback(
-    async (explicitUrl?: string, currentVer?: string) => {
+    async (explicitUrl?: string, currentVer?: string, options?: { syncPoses?: boolean }) => {
       const targetUrl = explicitUrl ?? settings.proxyUrl;
       if (!targetUrl.trim()) return;
+      const shouldSyncPoses = options?.syncPoses ?? true;
       setSyncingSkills(true);
       try {
         const [res, posesRes] = await Promise.all([
           syncRemoteSkills(targetUrl, currentVer ?? skillsBundle.version),
-          syncRemotePoses(targetUrl).catch(() => null),
+          shouldSyncPoses
+            ? syncRemotePoses(targetUrl).catch(() => null)
+            : Promise.resolve(null),
         ]);
         setSkillsBundle(res.bundle);
         setSkillsSource(res.source);
@@ -322,6 +326,7 @@ function ShotCoachMainApp() {
       loadDrafts(),
       loadCustomPoses(),
       loadCachedRemotePoses(),
+      hasSyncedRemotePoses(),
       loadFavoritePoseIds(),
       loadPoseTags(),
     ]).then(
@@ -332,6 +337,7 @@ function ShotCoachMainApp() {
         loadedDrafts,
         loadedCustomPoses,
         loadedRemotePoses,
+        alreadySyncedRemotePoses,
         loadedFavs,
         loadedTags,
       ]) => {
@@ -360,7 +366,11 @@ function ShotCoachMainApp() {
         setFavoritePoseIds(loadedFavs);
         setSavedPoseTags(loadedTags);
         if (normalizedSettings.proxyUrl.trim()) {
-          handleSyncSkills(normalizedSettings.proxyUrl, cachedBundle.version);
+          // Offline-first: only auto-sync Cloud Poses on first launch (when never synced yet).
+          // Subsequent launches read 100% from local offline cache; user taps "Đồng bộ" to refresh.
+          handleSyncSkills(normalizedSettings.proxyUrl, cachedBundle.version, {
+            syncPoses: !alreadySyncedRemotePoses,
+          });
         }
       },
     );
@@ -1827,13 +1837,20 @@ function ShotCoachMainApp() {
           }}
           onClearSavedDrafts={handleClearSavedDrafts}
           customPoseCount={customPoses.length}
-          onExportPosePack={() => {
+          onExportPosePack={async () => {
             if (customPoses.length === 0) return;
-            const json = serializePosePack(customPoses, 'ShotCoach AI Pose Pack');
-            Share.share({
-              title: 'ShotCoach AI Pose Pack (.json)',
-              message: json,
-            }).catch(() => {});
+            try {
+              const json = await serializePosePackWithAssets(
+                customPoses,
+                'ShotCoach AI Pose Pack',
+              );
+              await Share.share({
+                title: 'ShotCoach AI Pose Pack (.json)',
+                message: json,
+              });
+            } catch {
+              Alert.alert('Không xuất được Pose Pack', 'Vui lòng thử lại.');
+            }
           }}
           onImportPosePack={async (rawJson) => {
             const { importedCount, poses } = await importPosePack(rawJson);

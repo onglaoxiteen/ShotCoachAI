@@ -238,5 +238,28 @@ describe('Normalization & Header Helpers', () => {
 
     assert.throws(() => parsePosePackJson('{bad json'));
     assert.throws(() => parsePosePackJson('{"poses": []}'));
+
+    // Verify full-fidelity embedded base64 asset preservation
+    const withAssetsJson = JSON.stringify({
+      schemaVersion: 1,
+      packName: 'Full Pack',
+      exportedAt: new Date().toISOString(),
+      poses: [
+        {
+          ...samplePose,
+          defaultRenderMode: 'silhouette',
+          assets: {
+            demoBase64: 'ZGVtbw==',
+            silhouetteBase64: 'c2ls',
+            sketchBase64: 'c2tldGNo',
+          },
+        },
+      ],
+    });
+    const parsedWithAssets = parsePosePackJson(withAssetsJson);
+    assert.equal(parsedWithAssets[0].defaultRenderMode, 'silhouette');
+    assert.equal(parsedWithAssets[0].assets?.demoBase64, 'ZGVtbw==');
+    assert.equal(parsedWithAssets[0].assets?.silhouetteBase64, 'c2ls');
+    assert.equal(parsedWithAssets[0].assets?.sketchBase64, 'c2tldGNo');
   });
 });

@@ -297,11 +297,21 @@ export const POSE_RENDER_MODE_LABELS: Record<PoseRenderMode, string> = {
   formation: 'Đội hình',
 };
 
+export interface PosePackEmbeddedAssets {
+  demoBase64?: string;
+  silhouetteBase64?: string;
+  sketchBase64?: string;
+}
+
+export interface PosePackItem extends PoseTemplate {
+  assets?: PosePackEmbeddedAssets;
+}
+
 export interface PosePackPayload {
   schemaVersion: 1;
   packName: string;
   exportedAt: string;
-  poses: PoseTemplate[];
+  poses: PosePackItem[];
 }
 
 const VALID_PACK_CATEGORIES = new Set<Exclude<PoseCategory, 'all'>>([
@@ -315,6 +325,34 @@ const VALID_PACK_CATEGORIES = new Set<Exclude<PoseCategory, 'all'>>([
   'dynamic',
 ]);
 
+async function readLocalAssetBase64(uri?: string): Promise<string | undefined> {
+  if (!uri || /^https?:\/\//i.test(uri)) return undefined;
+  try {
+    const f = new File(uri);
+    if (!f.exists) return undefined;
+    const b64 = await f.base64();
+    return b64 && b64.length > 0 ? b64 : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function writeLocalAssetBase64(
+  base64: string | undefined,
+  filename: string,
+): Promise<string | undefined> {
+  if (!base64 || typeof base64 !== 'string') return undefined;
+  const clean = base64.replace(/^data:[^;]+;base64,/, '').trim();
+  if (!clean) return undefined;
+  try {
+    const dest = new File(getCustomPosesDir(), filename);
+    await dest.write(clean, { encoding: 'base64' });
+    return dest.uri;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Exports custom poses into a portable Pose Pack JSON string (vectors + #tags + steps[] + metadata),
  * stripping device-local file:// URIs so packs can be shared cleanly between iPhones.
@@ -323,7 +361,7 @@ export function serializePosePack(
   poses: PoseTemplate[],
   packName = 'ShotCoach AI Pose Pack',
 ): string {
-  const portablePoses: PoseTemplate[] = poses.map((p) => ({
+  const portablePoses: PosePackItem[] = poses.map((p) => ({
     id: p.id,
     name: p.name,
     shortTip: p.shortTip,
@@ -361,10 +399,75 @@ export function serializePosePack(
 }
 
 /**
- * Parses and validates a Pose Pack JSON string (accepts either a full PosePackPayload object
- * or a raw PoseTemplate array). Preserves steps[], tags[], and vector shapes.
+ * Full-fidelity Pose Pack export: embeds local demo/silhouette/sketch images as base64
+ * alongside vectors, #tags, steps[], and metadata so another iPhone receives 100% identical poses.
  */
-export function parsePosePackJson(rawJson: string): PoseTemplate[] {
+export async function serializePosePackWithAssets(
+  poses: PoseTemplate[],
+  packName = 'ShotCoach AI Pose Pack',
+): Promise<string> {
+  const portablePoses: PosePackItem[] = await Promise.all(
+    poses.map(async (p) => {
+      const [demoBase64, silhouetteBase64, sketchBase64] = await Promise.all([
+        readLocalAssetBase64(p.demoUri),
+        readLocalAssetBase64(p.silhouetteUri),
+        readLocalAssetBase64(p.sketchUri),
+      ]);
+      const hasAssets = Boolean(demoBase64 || silhouetteBase64 || sketchBase64);
+      const item: PosePackItem = {
+        id: p.id,
+        name: p.name,
+        shortTip: p.shortTip,
+        category: p.category,
+        peopleCount: p.peopleCount,
+        personCount: p.personCount,
+        tags: mergeUniqueTags(p.tags),
+        steps: Array.isArray(p.steps)
+          ? p.steps.map((s) => String(s).trim()).filter(Boolean).slice(0, 5)
+          : undefined,
+        recommendedLens: p.recommendedLens,
+        recommendedAngle: p.recommendedAngle,
+        shapes: p.shapes ?? [],
+        isCustom: true,
+        imageAspect: p.imageAspect,
+        anglesShapes: p.anglesShapes,
+        formationShapes: p.formationShapes,
+        previewAnglesShapes: p.previewAnglesShapes,
+        previewFormationShapes: p.previewFormationShapes,
+        previewViewBoxW: p.previewViewBoxW,
+        previewViewBoxH: p.previewViewBoxH,
+        defaultRenderMode: hasAssets
+          ? (p.defaultRenderMode ?? 'angles')
+          : p.defaultRenderMode === 'angles' || p.defaultRenderMode === 'formation'
+            ? p.defaultRenderMode
+            : 'angles',
+        createdAt: p.createdAt,
+      };
+      if (hasAssets) {
+        item.assets = {
+          ...(demoBase64 ? { demoBase64 } : {}),
+          ...(silhouetteBase64 ? { silhouetteBase64 } : {}),
+          ...(sketchBase64 ? { sketchBase64 } : {}),
+        };
+      }
+      return item;
+    }),
+  );
+
+  const payload: PosePackPayload = {
+    schemaVersion: 1,
+    packName: packName.trim() || 'ShotCoach AI Pose Pack',
+    exportedAt: new Date().toISOString(),
+    poses: portablePoses,
+  };
+  return JSON.stringify(payload);
+}
+
+/**
+ * Parses and validates a Pose Pack JSON string (accepts either a full PosePackPayload object
+ * or a raw PoseTemplate array). Preserves steps[], tags[], vector shapes, and optional embedded assets.
+ */
+export function parsePosePackJson(rawJson: string): PosePackItem[] {
   const trimmed = rawJson.trim();
   if (!trimmed) {
     throw new Error('Nội dung JSON trống. Vui lòng dán Pose Pack JSON hợp lệ.');
@@ -387,7 +490,7 @@ export function parsePosePackJson(rawJson: string): PoseTemplate[] {
     throw new Error('Không tìm thấy danh sách "poses" trong gói JSON.');
   }
 
-  const out: PoseTemplate[] = [];
+  const out: PosePackItem[] = [];
   rawList.forEach((entry, idx) => {
     if (!entry || typeof entry !== 'object') return;
     const obj = entry as Record<string, unknown>;
@@ -436,6 +539,35 @@ export function parsePosePackJson(rawJson: string): PoseTemplate[] {
       ? (obj.previewFormationShapes as PoseJointPath[])
       : undefined;
 
+    const rawAssets = obj.assets && typeof obj.assets === 'object'
+      ? (obj.assets as Record<string, unknown>)
+      : null;
+    const assets: PosePackEmbeddedAssets | undefined = rawAssets
+      ? {
+          ...(typeof rawAssets.demoBase64 === 'string' ? { demoBase64: rawAssets.demoBase64 } : {}),
+          ...(typeof rawAssets.silhouetteBase64 === 'string'
+            ? { silhouetteBase64: rawAssets.silhouetteBase64 }
+            : {}),
+          ...(typeof rawAssets.sketchBase64 === 'string'
+            ? { sketchBase64: rawAssets.sketchBase64 }
+            : {}),
+        }
+      : undefined;
+
+    const hasAssets = Boolean(
+      assets?.demoBase64 || assets?.silhouetteBase64 || assets?.sketchBase64,
+    );
+
+    const rawMode = String(obj.defaultRenderMode ?? 'angles') as PoseRenderMode;
+    const defaultRenderMode: PoseRenderMode =
+      rawMode === 'silhouette' && assets?.silhouetteBase64
+        ? 'silhouette'
+        : rawMode === 'sketch' && assets?.sketchBase64
+          ? 'sketch'
+          : rawMode === 'formation'
+            ? 'formation'
+            : 'angles';
+
     out.push({
       id,
       name: rawName,
@@ -477,10 +609,10 @@ export function parsePosePackJson(rawJson: string): PoseTemplate[] {
         typeof obj.previewViewBoxW === 'number' ? obj.previewViewBoxW : undefined,
       previewViewBoxH:
         typeof obj.previewViewBoxH === 'number' ? obj.previewViewBoxH : undefined,
-      defaultRenderMode:
-        obj.defaultRenderMode === 'formation' ? 'formation' : 'angles',
+      defaultRenderMode,
       createdAt:
         typeof obj.createdAt === 'string' ? obj.createdAt : new Date().toISOString(),
+      ...(hasAssets ? { assets } : {}),
     });
   });
 
@@ -495,23 +627,42 @@ export async function importPosePack(rawJson: string): Promise<{
   importedCount: number;
   poses: PoseTemplate[];
 }> {
-  const incoming = parsePosePackJson(rawJson);
+  const incomingItems = parsePosePackJson(rawJson);
   const current = await loadCustomPoses();
   const byId = new Map<string, PoseTemplate>();
   for (const p of current) {
     byId.set(p.id, p);
   }
+
   let importedCount = 0;
-  for (const p of incoming) {
-    if (!byId.has(p.id)) {
+  for (const item of incomingItems) {
+    const { assets, ...poseMeta } = item;
+    const safeId = poseMeta.id.replace(/[^a-zA-Z0-9_-]/g, '') || `pose_${Date.now()}`;
+    const [demoUri, silhouetteUri, sketchUri] = assets
+      ? await Promise.all([
+          writeLocalAssetBase64(assets.demoBase64, `${safeId}_demo.jpg`),
+          writeLocalAssetBase64(assets.silhouetteBase64, `${safeId}_sil.png`),
+          writeLocalAssetBase64(assets.sketchBase64, `${safeId}_sketch.png`),
+        ])
+      : [undefined, undefined, undefined];
+
+    const restoredPose: PoseTemplate = {
+      ...poseMeta,
+      ...(demoUri ? { demoUri } : {}),
+      ...(silhouetteUri ? { silhouetteUri } : {}),
+      ...(sketchUri ? { sketchUri } : {}),
+    };
+
+    if (!byId.has(restoredPose.id)) {
       importedCount += 1;
     }
-    byId.set(p.id, p);
+    byId.set(restoredPose.id, restoredPose);
   }
+
   const next = Array.from(byId.values());
   await AsyncStorage.setItem(CUSTOM_POSES_KEY, JSON.stringify(next));
 
-  const incomingTags = incoming.flatMap((p) => p.tags ?? []);
+  const incomingTags = incomingItems.flatMap((p) => p.tags ?? []);
   if (incomingTags.length > 0) {
     const existingTags = await loadPoseTags();
     await savePoseTags(mergeUniqueTags(incomingTags, existingTags));
